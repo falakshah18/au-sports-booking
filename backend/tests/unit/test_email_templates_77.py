@@ -101,7 +101,9 @@ def test_cancel_every_cause_one_and_three(cause: CancellationCause) -> None:
     assert three.subject == "3 of your sports bookings at Ahmedabad University were cancelled"
     assert three.text.count("- Badminton") == 3
     rebook = cause in {"STAFF_CANCEL", "BLOCK", "COURT_CLOSED", "SPORT_CLOSED"}
-    assert ("don't count towards your daily limit" in one.text) is rebook
+    # Singular for one booking, plural for several (raters, 22 Dec 2026).
+    assert ("This booking doesn't count towards your daily limit" in one.text) is rebook
+    assert ("These bookings don't count towards your daily limit" in three.text) is rebook
     assert ("/book\n" in one.text) is rebook
     assert ("/my-bookings" in one.text) is not rebook
 

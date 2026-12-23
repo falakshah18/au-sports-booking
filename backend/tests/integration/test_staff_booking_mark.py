@@ -149,7 +149,8 @@ async def test_history_and_both_exports_say_who_booked(
     assert header[7:10] == ["Student email", "Booked by", "Status"]
     by_id = {row[0]: row for row in rows[1:]}
     assert by_id[staff_booking][8] == "Staff"
-    assert by_id[staff_booking][9] == "CANCELLED_BY_USER"
+    # Status in words (raters, 22 Dec 2026); a staff member's own cancel is never "by student".
+    assert by_id[staff_booking][9] == "Cancelled by staff member"
     assert by_id[staff_booking][10] == "Cancelled by staff member"
     assert by_id[str(student_booking.id)][8] == "Student"
     assert by_id[str(student_booking.id)][10] == "Upcoming"
@@ -161,10 +162,11 @@ async def test_history_and_both_exports_say_who_booked(
     cells = [[c.value for c in row] for row in sheet.iter_rows()]
     assert cells[0][8] == "Booked by"
     xlsx_by_id = {row[0]: row for row in cells[1:]}
-    assert (xlsx_by_id[staff_booking][8], xlsx_by_id[staff_booking][10]) == (
-        "Staff",
-        "Cancelled by staff member",
-    )
+    assert (
+        xlsx_by_id[staff_booking][8],
+        xlsx_by_id[staff_booking][9],
+        xlsx_by_id[staff_booking][10],
+    ) == ("Staff", "Cancelled by staff member", "Cancelled by staff member")
     assert xlsx_by_id[str(student_booking.id)][8] == "Student"
     assert sheet.auto_filter.ref == f"A1:N{len(cells)}"
 

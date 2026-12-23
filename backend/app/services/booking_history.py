@@ -231,7 +231,13 @@ def export_filename(filters: HistoryFilters, extension: str) -> str:
 
 
 def status_words(record: HistoryRecord) -> str:
-    """The "Status" cell in words, as History writes it (not ``CANCELLED_BY_ADMIN``)."""
+    """The "Status" cell in words, as History writes it (not ``CANCELLED_BY_ADMIN``).
+
+    A staff member's own booking that they cancelled is "Cancelled by staff member", as in the
+    Outcome column, never "Cancelled by student" (ADR-017).
+    """
+    if record.booked_by_staff and record.status is BookingStatus.CANCELLED_BY_USER:
+        return CANCELLED_BY_STAFF_MEMBER
     return _STATUS_CELL[record.status]
 
 
