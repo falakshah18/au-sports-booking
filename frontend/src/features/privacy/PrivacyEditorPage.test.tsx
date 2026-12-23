@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toIstDateString } from '@/lib/time';
 import { mockNow } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
@@ -349,6 +349,7 @@ describe('PrivacyEditorPage — raters, 22 Dec 2026', () => {
   });
 
   it('leaving with a draft asks first; leaving on purpose drops it', async () => {
+    const errors = vi.spyOn(console, 'error');
     const { box, router, user } = await openEditor();
     setText(box, '## Mine\nMy text.');
     await router.navigate('/admin');
@@ -362,5 +363,17 @@ describe('PrivacyEditorPage — raters, 22 Dec 2026', () => {
       WAIT,
     );
     expect(again.value).toBe(DEFAULT_NOTICE);
+    // Leaving went once: no "Invalid blocker state transition" thrown during render (23 Dec 2026).
+    expect(blockerErrors(errors)).toEqual([]);
+    errors.mockRestore();
   });
 });
+
+/** "Invalid blocker state transition" errors React Router logged (a second proceed()). */
+function blockerErrors(spy: { mock: { calls: unknown[][] } }) {
+  return spy.mock.calls.filter((call) =>
+    call.some((arg) =>
+      String(arg instanceof Error ? arg.message : arg).includes('Invalid blocker state transition'),
+    ),
+  );
+}

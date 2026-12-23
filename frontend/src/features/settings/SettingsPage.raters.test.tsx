@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
@@ -191,6 +191,7 @@ describe('Booking rules — two Super admins (optimistic concurrency)', () => {
 
 describe('Booking rules — leaving with unsaved edits', () => {
   it('a link away asks first; Keep editing stays, Leave goes', async () => {
+    const errors = vi.spyOn(console, 'error');
     const { user, router } = renderPage();
     await user.selectOptions(
       await screen.findByRole('combobox', { name: 'Each booking lasts' }),
@@ -213,6 +214,9 @@ describe('Booking rules — leaving with unsaved edits', () => {
     await act(() => router.navigate('/admin/settings'));
     expect(await screen.findByRole('combobox', { name: 'Each booking lasts' })).toHaveValue('60');
     expect(saveBar()).not.toBeInTheDocument();
+    // Leaving went once: no "Invalid blocker state transition" thrown during render (23 Dec 2026).
+    expect(blockerErrors(errors)).toEqual([]);
+    errors.mockRestore();
   });
 
   it('Back (a POP) is asked about too', async () => {
@@ -306,3 +310,12 @@ describe('Booking rules — break it', () => {
     expect(saveButton()).not.toHaveAttribute('aria-busy');
   });
 });
+
+/** "Invalid blocker state transition" errors React Router logged (a second proceed()). */
+function blockerErrors(spy: { mock: { calls: unknown[][] } }) {
+  return spy.mock.calls.filter((call) =>
+    call.some((arg) =>
+      String(arg instanceof Error ? arg.message : arg).includes('Invalid blocker state transition'),
+    ),
+  );
+}

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { NavigationType, useBlocker } from 'react-router';
 import { ConfirmDialog } from '@/components/ui';
 
@@ -46,10 +46,24 @@ export function UnsavedChangesGuard({ when, what, onLeave }: UnsavedChangesGuard
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [when]);
 
+  // proceed() once per held navigation. "Leave without saving" drops the draft (onLeave), so
+  // `when` turns false while the router is already proceeding; a render with the old, still
+  // "blocked" snapshot then called proceed() again and React Router threw "Invalid blocker state
+  // transition" during render (23 Dec 2026).
+  const proceeded = useRef(false);
+  useEffect(() => {
+    if (blocker.state === 'unblocked') proceeded.current = false;
+  }, [blocker.state]);
+  function proceed() {
+    if (proceeded.current || blocker.state !== 'blocked') return;
+    proceeded.current = true;
+    blocker.proceed();
+  }
+
   // Saved or discarded meanwhile: nothing left to lose, so let the navigation go.
   useEffect(() => {
-    if (blocker.state === 'blocked' && !when) blocker.proceed();
-  }, [blocker, when]);
+    if (blocker.state === 'blocked' && !when) proceed();
+  });
 
   return (
     <ConfirmDialog
@@ -63,8 +77,9 @@ export function UnsavedChangesGuard({ when, what, onLeave }: UnsavedChangesGuard
       confirmLabel="Leave without saving"
       cancelLabel="Keep editing"
       onConfirm={() => {
+        // Marked as going before onLeave drops the draft, so the effect above can't go again.
+        proceed();
         onLeave?.();
-        blocker.proceed?.();
       }}
       onCancel={() => blocker.reset?.()}
     />
