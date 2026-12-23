@@ -77,7 +77,7 @@ All paths start with `/api/v1`, except the two link-preview routes at the end. "
 | GET | `/sports` | Signed in | `slots.read_sports` | Active sports with their active courts. |
 | GET | `/slots` | Signed in | `slots.read_slots` | Availability grid for one sport and date. Never says who booked. |
 | POST | `/bookings` | Student, Admin, Super admin | `bookings.create_booking` | Book one whole court for one slot. Rate limited (10 per minute). |
-| POST | `/bookings/{booking_id}/cancel` | Student, Admin, Super admin (own bookings only) | `bookings.cancel_booking` | Cancel the caller's own booking, inside the self-cancel window; one already cancelled answers `409 BOOKING_ALREADY_CANCELLED`. Rate limited (10 per minute). |
+| POST | `/bookings/{booking_id}/cancel` | Student, Admin, Super admin (own bookings only) | `bookings.cancel_booking` | Cancel the caller's own booking, inside the self-cancel window. A repeat of the caller's own cancel answers the same `200` and writes nothing; one cancelled by staff or a block answers `409 BOOKING_ALREADY_CANCELLED`. Rate limited (10 per minute). |
 
 `GET /slots/summary?date=` (`slots.read_slot_summary`, added 22 Dec 2026 to cut requests): any
 signed-in user (`401` otherwise). The free count of every active sport for one day, for the Book
@@ -224,7 +224,7 @@ Every error body is `{"error_code", "message"}`, plus `details` or `request_id` 
 | `NOT_FOUND` | 404 | `api.v1.admin_id_photos`, `services.admin_users`, `services.blocks`, `services.booking_overrides`, `services.bookings`, `services.email_outbox_admin` (+7 more) |
 | `INVALID_WINDOW` | 400 | `services.bookings`, `services.my_bookings`, `services.slot_grid` |
 | `CANCELLATION_WINDOW_CLOSED` | 400 | `services.bookings` |
-| `BOOKING_ALREADY_CANCELLED` | 409 | `services.bookings` (a self-cancel of a booking that is no longer `CONFIRMED`, 23 Dec 2026) |
+| `BOOKING_ALREADY_CANCELLED` | 409 | `services.bookings` (a self-cancel of a booking staff or a block cancelled, `CANCELLED_BY_ADMIN`; the caller's own repeat cancel is `200`, 23 Dec 2026) |
 | `INVALID_OVERRIDE` | 400 | `services.booking_overrides` |
 | `INVALID_SETTINGS` | 400 | `services.settings_rules` |
 | `INVALID_ONBOARDING` | 400 | `api.v1.me`, `services.admin_users`, `services.onboarding` |
@@ -1508,7 +1508,7 @@ Audit helper used by every staff mutation (logging.md "Database Audit Trail").
 
 #### `services/audit_summaries.py`
 
-One plain-English sentence per Activity log row (logging.md "Reading the Activity log"; #71). Since 22 Dec 2026 a sport line uses the name stored in the row (`after.name`: the name it was added with, or a rename's new name) before the sport's current name, so renaming a sport does not rewrite older lines.
+One plain-English sentence per Activity log row (logging.md "Reading the Activity log"; #71). Since 22 Dec 2026 a sport line uses the name stored in the row (`after.name`: the name it was added with, or a rename's new name), then `details.sport_name` (stored by `update_sport` on every `SPORT_UPDATED` row since 23 Dec 2026, so a close, reopen or courts line keeps the name it had), and only then the sport's current name (rows written before that), so renaming a sport does not rewrite older lines.
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
@@ -1583,7 +1583,7 @@ Booking History for staff: list, filters and CSV / Excel export (#70, api-design
 | `list_history` | One page of History, newest start first; `user_summary` when `user_id` is filtered. | - | api.v1.admin_bookings |
 | `count_for_export` | The number of rows an export would hold; `422` above `MAX_EXPORT_ROWS`. | VALIDATION_ERROR | api.v1.admin_bookings |
 | `export_filename` | `ahmedabad-university-sports-history_<from>_<to>.<ext>` (see `spreadsheets.export_filename`). | - | api.v1.admin_bookings |
-| `status_words` | The "Status" cell in words: `Confirmed`, `Cancelled by student`, `Cancelled by office`. | - | - |
+| `status_words` | The "Status" cell in words: `Confirmed`, `Cancelled by student`, `Cancelled by office`, and `Cancelled by staff member` for a staff member's own booking they cancelled (ADR-017). | - | - |
 | `booked_by` | The "Booked by" cell: `Staff` or `Student`. | - | - |
 | `csv_chunks` | The CSV file (UTF-8 with a BOM) in chunks of up to ~500 rows, header first. | - | api.v1.admin_bookings |
 | `xlsx_file` | The workbook (bold frozen header, column widths, auto-filter, IST date and time cells, quote-prefixed text cells), rewound for reading. | - | api.v1.admin_bookings |
@@ -1607,7 +1607,7 @@ Staff override of one booking (booking-engine.md §4): cancel with a reason (#57
 |---|---|---|---|
 | `book_spot` | Book one spot for `student` in `[start, end)` on `venue_id` and commit. | ALREADY_BOOKED_THIS_SLOT, INVALID_WINDOW, NOT_FOUND, QUOTA_EXCEEDED, SLOT_FULL, SLOT_UNAVAILABLE, TERMS_NOT_ACCEPTED, UNAUTHENTICATED, mapped | api.v1.bookings, e2e_fixtures, services.manual_booking |
 | `cancel_student_bookings` | Cancel `user`'s `CONFIRMED` bookings that end after `after` and return them. | - | services.admin_users, services.id_photos, services.staff, services.verification_expiry |
-| `cancel_own_booking` | `POST /bookings/{id}/cancel`: a student cancels their own spot (commits). | BOOKING_ALREADY_CANCELLED, CANCELLATION_WINDOW_CLOSED, FEATURE_DISABLED, NOT_FOUND | api.v1.bookings |
+| `cancel_own_booking` | `POST /bookings/{id}/cancel`: a student cancels their own spot (commits). A repeat of their own cancel answers the same `200` and writes nothing (`booking.cancel_repeated` in the log). | BOOKING_ALREADY_CANCELLED, CANCELLATION_WINDOW_CLOSED, FEATURE_DISABLED, NOT_FOUND | api.v1.bookings |
 
 #### `services/bootstrap.py`
 
@@ -1923,7 +1923,7 @@ Sports & courts: the Super admin adds sports and sets how many whole courts each
 |---|---|---|---|
 | `list_admin_sports` | Every sport, open or closed, by name: its open courts and its upcoming bookings. | - | api.v1.admin_sports |
 | `create_sport` | Add an open sport with `court_count` whole courts, all in one transaction. | - | api.v1.admin_sports, seed.courts |
-| `update_sport` | Rename a sport, set its number of courts, close or reopen it. | NOT_FOUND | api.v1.admin_sports |
+| `update_sport` | Rename a sport, set its number of courts, close or reopen it. Every `SPORT_UPDATED` row stores the sport's name in `details.sport_name`. | NOT_FOUND | api.v1.admin_sports |
 
 #### `services/spreadsheets.py`
 
