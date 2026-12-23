@@ -147,6 +147,14 @@ bash deploy/gcp/deploy.sh
 - [ ] The sports office runs user acceptance testing (UAT) and signs off.
 - [ ] Transfer the project and billing to Ahmedabad University.
 
+Billing and monitoring (from the [cost model](07-operations/cost-model.md#8-optimisation-ranked), 22 Dec 2026; open item 52):
+
+- [ ] Raise or remove the Firebase spend cap on Cloud Run (₹100 a month) before 1 Jan 2027; it was lifted for December 2026 only.
+- [ ] Raise the budget alert from ₹500 to about ₹1,500 a month.
+- [ ] Destroy the two disabled secret versions (`database-url` v1, `smtp-password` v1).
+- [ ] Delete the leftover Cloud Run job `worker`.
+- [x] Uptime check `api-health` points at `/api/v1/health` (corrected 23 Dec 2026).
+
 ---
 
 ## Other open issues

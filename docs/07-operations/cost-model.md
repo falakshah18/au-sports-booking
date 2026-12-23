@@ -179,7 +179,7 @@ The fixed cost changes from month to month only with the number of days: INR 969
 |---|---|---|---|---|
 | 1 | Raise or remove the Firebase-generated INR 100 spend cap on Cloud Run (Billing > Budgets and caps). It was lifted for December 2026 only. | Prevents an outage like 20 Dec 2026 | None | Do now (billing owner) |
 | 2 | Raise the alerts-only budget from INR 500 to INR 1,500 (alerts at 50, 90, 100 and 150%). INR 500 is below the fixed floor, so it alerts every month. | INR 0; alerts that mean something | None | Do now (billing owner) |
-| 3 | Fix the uptime check `api-health`: Git Bash rewrote its path to `/C:/Users/<user>/AppData/Local/Programs/Git/api/v1/health`, which Hosting answers with the app page (200), so it can never fail. Set the path to `/api/v1/health`. | INR 0 (about INR 10 more Cloud Run usage, inside the free tier) | None | Do now |
+| 3 | Fix the uptime check `api-health`: Git Bash rewrote its path to `/C:/Users/<user>/AppData/Local/Programs/Git/api/v1/health`, which Hosting answers with the app page (200), so it could never fail. Set the path to `/api/v1/health`. | INR 0 (about INR 10 more Cloud Run usage, inside the free tier) | None | **Done 23 Dec 2026** |
 | 4 | Destroy the 2 disabled secret versions (`database-url` v1, `smtp-password` v1): disabled versions are billed (7 active, 6 free). | INR 6 | Permanent; check `latest` works first | Do |
 | 5 | Delete the leftover Cloud Run job `worker` (created 20 Dec 2026, last run 20 Dec). | INR 0; tidier | None | Do |
 | 6 | Stay on db-f1-micro; watch its memory (daily peak 100%) and the api's response times, and move to db-g1-small only if pages slow down at peak. | Avoids INR 1,988 a month | Shared-core tiers have no SLA | Watch |
@@ -206,9 +206,9 @@ Other risks: Gmail's 400-a-day limit can delay approval emails on a launch day w
 | Logging | `_Default` 30 days, `exclude-search-terms` | Same | None |
 | Build source bucket | Delete after 30 days | Same | None |
 | `EMAIL_DAILY_LIMIT` | `deploy.sh` default 1,500 | 400 (from `production.env`) | Matches the Gmail sender's limit |
-| Uptime check `api-health` | Not scripted | Wrong path (section 8, item 3) | The health alert never fires |
+| Uptime check `api-health` | Not scripted | Wrong path on 22 Dec; corrected to `/api/v1/health` on 23 Dec 2026 (section 8, item 3) | None since the fix |
 | Budget and spend cap | README: INR 500 alerts-only budget; INR 100 cap to raise or remove | Not readable from the owner's account | Billing owner to check |
-| Cost in docs | ADR-016 and `deploy/gcp/README.md`: "about $10 a month" | USD 11.36 (INR 1,052) at Mumbai list prices | Mumbai prices are about 20% above Iowa's; use this page's figure |
+| Cost in docs | ADR-016 and `deploy/gcp/README.md`: "about $10 a month" (the README, the handover guide and the launch checklist now quote this page; the ADRs keep their figure as a record) | USD 11.36 (INR 1,052) at Mumbai list prices | Mumbai prices are about 20% above Iowa's; use this page's figure |
 
 ## 10. How to re-measure and regenerate
 

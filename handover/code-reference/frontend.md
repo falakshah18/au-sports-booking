@@ -6,6 +6,8 @@ code in this repository. Where a statement could not be checked it says `unverif
 student and staff panels in the AU Native look, and the University always named "Ahmedabad
 University" (never "AU") in what users read. Updated again the same day for agreeing again
 whenever the terms or the privacy notice change, and the **Back** link on `/terms` and `/privacy`.
+Updated on 23 Dec 2026 for `feat/live-test-install-cost`: the install popup (6.12), the live
+cross-browser suite (section 11) and the fixes from the live rater tests on every panel.
 
 Install and run commands are in [`frontend/README.md`](../../frontend/README.md). The API the app
 calls is described in [`docs/03-architecture/api-design.md`](../../docs/03-architecture/api-design.md).
@@ -36,7 +38,7 @@ calls is described in [`docs/03-architecture/api-design.md`](../../docs/03-archi
 | Styling       | Tailwind CSS 4 (theme tokens in `src/styles/index.css`), `clsx`                  |
 | Routing       | React Router 8, `createBrowserRouter`, every page lazy-loaded                    |
 | Server state  | TanStack Query 5 (no `useEffect` fetching)                                       |
-| Icons, fonts  | `lucide-react`; Playfair Display and Source Sans 3 self-hosted via `@fontsource`; Roboto only on the reading pages (terms, privacy notice and its editor, the ID-check status notices) |
+| Icons, fonts  | `lucide-react`; Playfair Display and Source Sans 3 self-hosted via `@fontsource` (the reading pages used Roboto from 21 to 23 Dec 2026; `@fontsource/roboto` is still in `package.json` but unused, open item 50) |
 | Sign-in       | `@react-oauth/google` (Google Identity Services)                                 |
 | Photos        | `browser-image-compression`, `heic2any` (dev builds only, see 6.2)               |
 | Tests         | Vitest, Testing Library, MSW, axe-core, Playwright                               |
@@ -48,11 +50,15 @@ nginx (`deploy/nginx/Dockerfile` builds `dist/` and copies it in).
 
 ```
 frontend/
-  index.html            shell; preloads two font files; has the CSP nonce meta tag and the app name
+  index.html            shell; preloads three font files (Source Sans 3 400 and 600, Playfair Display 700)
+                        and the sign-in photo for the screen's shape; CSP nonce meta tag; the only <title>
   public/               mockServiceWorker.js (dev only; the build deletes it from dist/), robots.txt,
                         favicon.ico (written by `pnpm brand:build`), 404.html (Firebase's page for missing files)
   scripts/              check-dist.mjs, check-budget.mjs, build-brand-assets.mjs
   e2e/                  Playwright specs, helpers, fixtures, stack.ts (start/stop the Docker stack)
+  e2e-live/             read-only Playwright checks of the deployed site (playwright.live.config.ts, section 11)
+  playwright.config.ts, playwright.mocks.config.ts, playwright.live.config.ts
+                        Docker stack; `pnpm e2e:mocks` (install popup on `pnpm dev:mocks`); the live site
   src/
     main.tsx            entry: fonts, CSS, optional mock backend (dev), render, register service worker (prod)
     App.tsx             QueryClientProvider, ToastProvider, RouterProvider, UpdateNotifier
@@ -136,8 +142,12 @@ title is written with `useDocumentTitle` (`lib/useDocumentTitle.ts`), which rena
 ### Session
 
 `auth/SessionProvider.tsx` runs `GET /me` (TanStack Query key `['me']`) and exposes it through
-`useSession()`. Status is `loading`, `authenticated`, `unauthenticated` or `error`. `signOut()` calls
-`POST /auth/logout`, clears the query cache and the in-memory photo draft, and goes to `/login`.
+`useSession()`. Status is `loading`, `authenticated`, `unauthenticated` or `error`. Since 23 Dec 2026
+the production app sends `GET /me` on load only when `hasSessionHint()` finds the `csrf_token`
+cookie or the `au-sports:signed-in` flag (`lib/api/sessionHint.ts`, `meQueryOptions`); without
+either the visitor is `unauthenticated` at once, with no request (auth.md). The provider keeps the
+flag in step with the session. `signOut()` calls `POST /auth/logout`, clears the query cache and
+the photo draft (memory and IndexedDB, 6.2), and goes to `/login`.
 
 `auth/useSessionEvents.ts` listens to two window events the API client fires:
 
@@ -526,7 +536,7 @@ Import from `@/components/ui`. Components: `Avatar`, `Banner`, `Button` and `But
 `FullPageSpinner`, `Stepper`, `Tag`, `Toggle`, `VisuallyHidden`, and toasts (`ToastProvider`,
 `useToast`; they sit above the bottom tabs only where tabs are shown: `BottomTabs` carries
 `data-bottom-tabs` and `index.css` sets `--toast-offset` from it; a staff decision bar carries
-`data-action-bar`, which lifts them above it too, `--toast-offset-lg` on desktop; while a `Sheet` is open the toasts render inside it, in a slot just above its footer, through `toast/toastHost.ts`, keeping the time they had left). `Sheet` (native variant) scrolls the photo, title and details in one focusable region with the footer always on screen, and keeps clear of the notch and home indicator (`env(safe-area-inset-*)`); `closeOnBack` (student sheets) adds a history entry so Back closes it (`useCloseOnBack.ts`). Helpers: `buttonClasses`, `slotStatus` (what a slot looks like), `useFocusTrap`, and
+`data-action-bar`, which lifts them above it too, `--toast-offset-lg` on desktop; while a `Sheet` is open the toasts render inside it, in a slot just above its footer, through `toast/toastHost.ts`, keeping the time they had left; `toast/useToastsShowing.ts` says whether any toast is on screen, so the install popup waits). `Sheet` (native variant) scrolls the photo, title and details in one focusable region with the footer always on screen, and keeps clear of the notch and home indicator (`env(safe-area-inset-*)`); `closeOnBack` (student sheets) adds a history entry so Back closes it (`useCloseOnBack.ts`). Helpers: `buttonClasses`, `slotStatus` (what a slot looks like), `useFocusTrap`, and
 `SurfaceContext` / `useSurface` (`'native'` gives `Banner`, `EmptyState` and `Skeleton` the AU Native
 look; the student and staff shells both provide it).
 The kit's rules: every icon-only button has a label, tap targets are at least 44 px, colour is never
@@ -569,7 +579,7 @@ showed; "try again" works at once) (raters, 22 Dec 2026: a double tap sent write
 | `useMediaQuery.ts`, `cn.ts`, `initials.ts` | Breakpoint hook (desktop is 1024 px and up), class joiner, avatar initials.           |
 | `useSingleFlight.ts`                       | `run(start)` guard for a write: a ref set before `mutate`, released by `done` or when `isPending` goes false, so a double tap sends one request (raters, 22 Dec 2026). |
 | `useSessionDraft.ts`                       | An unsaved draft kept in `sessionStorage` (`au-draft:<key>`) per user, so a session that ends mid-edit (or a reload) does not lose it; `restored` says it came back. |
-| `components/UnsavedChangesGuard.tsx`       | Leave guard for editors: `useBlocker` on a route change by a link or Back (not a `replace` redirect such as `/login` or going home after a `403 FORBIDDEN_ROLE`) and `beforeunload`, with "Leave without saving?" / **Keep editing**. Booking rules, Rules & regulations and the privacy editor use it. |
+| `src/components/UnsavedChangesGuard.tsx` (not in `lib`) | Leave guard for editors: `useBlocker` on a route change by a link or Back (not a `replace` redirect such as `/login` or going home after a `403 FORBIDDEN_ROLE`) and `beforeunload`, with "Leave without saving?" / **Keep editing**. Booking rules, Rules & regulations and the privacy editor use it. |
 
 ### Styles
 
@@ -577,8 +587,9 @@ showed; "try again" works at once) (raters, 22 Dec 2026: a double tap sent write
 and status tokens exist (AU red `#801214`, gold, charcoal, grey tones, green, amber, danger, blue and
 the slot colours). The student and staff shells (`.student-shell`, `.staff-shell`) share a warm paper
 ground (`paper`, `#faf8f5`) and 6 px corners (`rounded-au`). Fonts: Playfair Display for page titles
-and greetings, Source Sans 3 for the rest; `font-au-body` (Roboto, the body face of ahduni.edu.in) is
-used on the reading pages and loaded only there.
+and greetings, Source Sans 3 for the rest; `font-au-body` is used on the reading pages and, since
+23 Dec 2026, is the body font itself (`--font-au-body: var(--font-sans)`; it was Roboto 400, loaded
+only there, from 21 to 23 Dec 2026).
 `src/styles/contrast.test.ts` checks the token pairs for contrast.
 
 ## 8. Mock mode
@@ -751,12 +762,31 @@ Specs in `e2e/`: `a11y` (axe on every route, role and state), `sign-in-google-sc
 `pnpm e2e:mocks`). Helpers are in `e2e/helpers/` (API, auth,
 fixtures, mail catcher, outbox, axe). `e2e/fixtures/` holds two sample ID photos.
 
+`pnpm e2e:mocks` (`playwright.mocks.config.ts`) runs `install-popup` alone against `pnpm dev:mocks`:
+`android-chromium` (Pixel 7) and `iphone-webkit` (iPhone 16), one worker; the signed-in cases
+(student home, staff page) run only there.
+
+### Live site checks (`e2e-live/`)
+
+`playwright.live.config.ts` checks the deployed site (`LIVE_URL`, default the production host),
+signed out and read-only: `GET`s, one CORS preflight and three unauthenticated `POST`s that must be
+refused; nothing signs in or submits a form. Specs: `pages`, `a11y`, `pwa`, `routes`, `install`
+(on every device project) and `api-headers` (project `http`). Device projects cover desktop
+Chrome, Firefox, Safari (WebKit) and Edge (when installed), iPhone SE, iPhone 15 Pro (also
+landscape), iPad Pro 11, Pixel 7, 320 px and 360 px Android phones and a Galaxy Tab S9. Helpers
+in `e2e-live/support/live.ts` (`PUBLIC_PAGES`, `PROTECTED_ROUTES`, the artefact writer); output in
+`e2e-live/results/` (git-ignored). Run with `pnpm exec playwright test -c
+playwright.live.config.ts`; the rules and every project are in
+[testing-strategy.md](../../docs/04-engineering/testing-strategy.md#live-cross-browser-suite-frontende2e-live-22-dec-2026).
+
 ### What runs where
 
 | Check                                                                          | Local command                              | CI workflow                                                                                    |
 | ------------------------------------------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | Lint, typecheck, Vitest, build, `check:dist`, `check:budget`, no developer sign-in in `dist/` | section 10                                 | `.github/workflows/frontend.yml` (changes under `frontend/`, on pull requests and pushes to `main`) |
 | Playwright                                                                     | `pnpm e2e:up`, `pnpm e2e`, `pnpm e2e:down` | `.github/workflows/e2e.yml` (every pull request and push to `main`)                            |
+| Install popup without Docker                                                   | `pnpm e2e:mocks`                           | none (run by hand)                                                                             |
+| Live site, read-only, cross-browser                                            | `pnpm exec playwright test -c playwright.live.config.ts` | none (run by hand)                                                               |
 
 `format:check` is not run by `frontend.yml` or `e2e.yml`.
 

@@ -173,7 +173,7 @@ This is the heart of AU Native. One row per start time.
 - **Line** (14px slate): "The whole court is yours. That was your second booking today." Use "You can book 1 more today." when there is quota left.
 - **Buttons:** **Invite friends** (primary, share icon), then a 2-up row: **Add to calendar** (secondary, calendar-plus icon) | **Done** (secondary).
   - "Add to calendar" is new: generate an `.ics` file from the booking (start, end, sport, court, where) in the browser.
-- **Keep:** the 3-minute Undo toast stays exactly as now.
+- **Keep:** the 3-minute Undo toast stays exactly as now. *(Changed 23 Dec 2026, §12: the toast shows for 10 seconds and "You're in!" offers "Undo booking until {time}" for the rest of the window.)*
 - **Remove:** the gold "Playing with friends?" box. Invite friends moves up to be the main action.
 
 ### 4.8 My bookings: restyle `MyBookingsPage.tsx`, `BookingCards.tsx`, `CancelSpotSheet.tsx`

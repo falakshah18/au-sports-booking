@@ -2,7 +2,7 @@
 
 This is the reference for the backend in `backend/`. It is for the developers who take the code over. It says what each part is for, which HTTP routes exist, which tables and settings there are, and what runs in the background.
 
-It was written on 20 Dec 2026 by reading the code on `main`, not by copying the other documents. It was updated on 22 Dec 2026 for the branch `feat/au-native-final` (the privacy notice Super admins edit, the rewritten built-in terms, and the University always named "Ahmedabad University" in what users read), and again for the product owner's decision of 22 Dec 2026 that everyone agrees again whenever the terms or the privacy notice change (migration `0028`). Where a longer explanation already exists, the text links to it. The other documents explain why a rule exists. This one says where the code for it is.
+It was written on 20 Dec 2026 by reading the code on `main`, not by copying the other documents. It was updated on 22 Dec 2026 for the branch `feat/au-native-final` (the privacy notice Super admins edit, the rewritten built-in terms, and the University always named "Ahmedabad University" in what users read), and again for the product owner's decision of 22 Dec 2026 that everyone agrees again whenever the terms or the privacy notice change (migration `0028`), and on 23 Dec 2026 for the fixes from the live rater tests (`409 SETTINGS_CHANGED`, `409 BOOKING_ALREADY_CANCELLED`, ID photo checks, staff and sport name rules, the Excel exports; no new migration). Where a longer explanation already exists, the text links to it. The other documents explain why a rule exists. This one says where the code for it is.
 
 The latest Alembic migration is `0028`. The API serves 52 routes under `/api/v1`, one of them (`POST /api/v1/internal/tick`) only when it is configured. Two more routes outside `/api/v1` serve the link previews of Invite friends links (`GET /invite` and `GET /invite/card.jpg`).
 
@@ -141,7 +141,7 @@ column; a rendered card stays under 300 KB and is cached by the Hosting CDN for 
 | Method | Path | Handler | Purpose |
 |---|---|---|---|
 | GET | `/admin/settings` | `admin_settings.read_settings` | Read every booking rule. |
-| PATCH | `/admin/settings` | `admin_settings.update_settings` | Change booking rules. Applies from the next request. Returns warnings, for example that existing bookings keep their times. With `based_on_updated_at` older than the stored `updated_at`, a change is `409 SETTINGS_CHANGED` (two Super admins, 22 Dec 2026; `settings_rules.parse_based_on`). |
+| PATCH | `/admin/settings` | `admin_settings.update_settings` | Change booking rules. Applies from the next request. Returns warnings, for example that existing bookings keep their times. With a `based_on_updated_at` that is not the stored `updated_at`, a change is `409 SETTINGS_CHANGED` (two Super admins, 22 Dec 2026; `settings_rules.parse_based_on`). |
 | GET | `/admin/sports` | `admin_sports.list_sports` | Every sport, open or closed, with open court count and upcoming bookings. |
 | POST | `/admin/sports` | `admin_sports.create_sport` | Add a sport with 1 to 20 whole courts. Name is unique ignoring case. |
 | PATCH | `/admin/sports/{sport_id}` | `admin_sports.update_sport` | Rename, set the number of courts, close or reopen. `preview=true` shows what would be cancelled and saves nothing. |
@@ -243,6 +243,7 @@ Every error body is `{"error_code", "message"}`, plus `details` or `request_id` 
 | `ID_PHOTOS_CHANGED` | 409 | `services.admin_users` |
 | `TERMS_VERSION_CHANGED` | 409 | `services.admin_terms` |
 | `PRIVACY_VERSION_CHANGED` | 409 | `services.admin_privacy` |
+| `SETTINGS_CHANGED` | 409 | `services.admin_settings` (a Booking rules save whose `based_on_updated_at` is not the stored `updated_at`, 22 Dec 2026) |
 | `RATE_LIMITED` | 429 | `api.v1.auth`, `core.rate_limit` |
 | `METHOD_NOT_ALLOWED` | 405 | the exception handlers in `core.errors` (framework errors) |
 | `VALIDATION_ERROR` | 422 | `api.v1.admin_blocks`, `api.v1.admin_sports`, `middleware.body_size`, `services.activity_log`, `services.admin_users`, `services.analytics` (+3 more) |
@@ -284,7 +285,7 @@ The single `system_settings` row. Defaults are in `core.settings_defaults`; the 
 | `closing_time` | 21:00 | after `opening_time` | Last slot end, IST. |
 | `slot_duration_mins` | 60 | 15 to 240, steps of 5 | Slot length. A sport's `slot_duration_override` wins. |
 | `block_granularity_mins` | 15 | 5, 10, 15, 20, 30 or 60 | Step for block start and end times. |
-| `max_block_series_days` | 183 | 1 to 366 | Longest recurring block series. |
+| `max_block_series_days` | 183 | 1 to 366 | Longest recurring block series: the last day is at most this many days after the first (183 gives 184 dates). |
 | `quota_scope` | `per_sport` | `per_sport`, `per_court` | Whether the daily quota counts per sport or per court. |
 | `default_daily_quota` | 1 | 1 to 20 | Bookings per student per day. A sport's `daily_quota_override` wins. |
 | `max_courts_per_day` | none (unlimited) | 1 to 20 or none | Most distinct courts one student may book in a day. |
@@ -1316,7 +1317,7 @@ Sports & courts schemas: `/admin/sports` (Super admin, ADR-014, decision of 18 D
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `clean_sport_name` | A sport name as typed: composed (NFC), trimmed, runs of spaces made one, 1-50 characters. | ValueError | - |
+| `clean_sport_name` | A sport name as typed: composed (NFC), trimmed, runs of spaces made one, 1-50 characters, at least one letter in any script (`NAME_NO_LETTER_MESSAGE`, 22 Dec 2026). | ValueError | - |
 | `sport_name_key` | What two sport names are compared by: equal keys are the same name (`409`). | - | services.sports_admin |
 | `CreateSportRequest` (class, _StrictModel) | Body of `POST /admin/sports`: a name and how many whole courts it has. | - | api.v1.admin_sports |
 | `UpdateSportRequest` (class, _StrictModel) | Body of `PATCH /admin/sports/{id}`: any of the three; a key left out stays as it is. | - | api.v1.admin_sports |
@@ -1332,9 +1333,9 @@ Staff & roles request and response schemas (`/api/v1/admin/staff`, api-design.md
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `AddStaffRequest` (class, _StrictModel) | Body of `POST /api/v1/admin/staff`; role defaults to least privilege (`admin`). | - | api.v1.admin_staff |
+| `AddStaffRequest` (class, _StrictModel) | Body of `POST /api/v1/admin/staff`; role defaults to least privilege (`admin`). Refuses an address with a `+` part before the `@` (`PLUS_ADDRESS_MESSAGE`, 22 Dec 2026). | - | api.v1.admin_staff |
 | `UpdateStaffRequest` (class, _StrictModel) | Body of `PATCH /api/v1/admin/staff/{id}` (staff roles only; removing uses DELETE). | - | api.v1.admin_staff |
-| `StaffMember` (class, _StrictModel) | One row of the Staff & roles table and the response from add / role-change. | - | api.v1.admin_staff, services.staff |
+| `StaffMember` (class, _StrictModel) | One row of the Staff & roles table and the response from add / role-change; includes `upcoming_bookings_count` (22 Dec 2026). | - | api.v1.admin_staff, services.staff |
 | `StaffList` (class, _StrictModel) | Response wrapper of `GET /api/v1/admin/staff`. | - | api.v1.admin_staff, services.staff |
 
 #### `schemas/staff_home.py`
@@ -1434,7 +1435,7 @@ Booking rules: read and live-update `system_settings` (`/admin/settings`, #69).
 | `build_admin_settings` | The `GET /admin/settings` body for `row`; times as `"HH:MM"`, `updated_at` IST. | - | - |
 | `get_admin_settings` | Every booking rule, read from the database for this request. | - | api.v1.admin_settings |
 | `bookings_keep_times_warning` | The warning that booked spots keep their times, or `None` when there are none. | - | - |
-| `update_settings` | Apply a partial `PATCH /admin/settings` body; Super admins only (checked by the route). | - | api.v1.admin_settings |
+| `update_settings` | Apply a partial `PATCH /admin/settings` body; Super admins only (checked by the route). A `based_on_updated_at` that is not the stored `updated_at` is refused when the body would change something, before validation; a body without it saves as before (22 Dec 2026). | SETTINGS_CHANGED, INVALID_SETTINGS | api.v1.admin_settings |
 
 #### `services/admin_terms.py`
 
@@ -1507,7 +1508,7 @@ Audit helper used by every staff mutation (logging.md "Database Audit Trail").
 
 #### `services/audit_summaries.py`
 
-One plain-English sentence per Activity log row (logging.md "Reading the Activity log"; #71).
+One plain-English sentence per Activity log row (logging.md "Reading the Activity log"; #71). Since 22 Dec 2026 a sport line uses the name stored in the row (`after.name`: the name it was added with, or a rename's new name) before the sport's current name, so renaming a sport does not rewrite older lines.
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
@@ -1877,6 +1878,7 @@ Validation of `system_settings` values shared by every writer of the row (#45, #
 | `invalid_settings` | `400 INVALID_SETTINGS` with `details.field_errors`; the message joins the sentences. | INVALID_SETTINGS | - |
 | `ParsedPatch` (class) | A `PATCH /admin/settings` body split into what parsed and what did not. | - | - |
 | `parse_settings_patch` | Split a `PATCH /admin/settings` body into stored Python values and type errors. | - | schemas.admin_settings, services.admin_settings |
+| `parse_based_on` | `based_on_updated_at` as an aware `datetime` (`None` when absent or `null`); anything but an ISO 8601 date-time with an offset raises (becomes `field_errors.based_on_updated_at`). | ValueError | services.admin_settings |
 | `minutes_open` | Minutes from `opening` to `closing` on one day (negative when closing is earlier). | - | - |
 | `settings_errors` | Check a complete set of settings (every key of `EDITABLE_SETTINGS`); `{}` when valid. | KeyError | - |
 | `validate_patch` | Raise one `400 INVALID_SETTINGS` with every problem of a `PATCH`, or return. | invalid_settings | services.admin_settings |
@@ -1949,7 +1951,7 @@ Staff & roles management: list, add by AU email, change role, remove (#68).
 |---|---|---|---|
 | `signed_in_super_admin_count` | Count Super admins in `users` who have signed in at least once. | - | - |
 | `build_staff_member` | Map a staff `User` row to the Staff & roles response item. | - | - |
-| `list_staff` | Return every staff member, Super admins then Admins, then name/email. | - | api.v1.admin_staff |
+| `list_staff` | Return every staff member, Super admins then Admins, then name/email, each with the number of their `CONFIRMED` bookings that have not ended (`upcoming_bookings_count`). | - | api.v1.admin_staff |
 | `add_staff` | Add a pre-created staff account or promote an existing student in one transaction. | ALREADY_STAFF, DOMAIN_RESTRICTED | api.v1.admin_staff |
 | `change_staff_role` | Change a staff member's role; no-op without audit if already at `role`. | DOMAIN_RESTRICTED, NOT_FOUND | api.v1.admin_staff |
 | `remove_staff` | Remove staff access: delete an unused unreferenced invite, else demote to pending student. | NOT_FOUND | api.v1.admin_staff |

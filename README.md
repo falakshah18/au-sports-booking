@@ -80,7 +80,7 @@ Browser                                        Browser
 ### Engineering
 
 - [Coding Standards](docs/04-engineering/coding-standards.md)
-- [Testing Strategy](docs/04-engineering/testing-strategy.md)
+- [Testing Strategy](docs/04-engineering/testing-strategy.md) — test layers and how to run them, including the read-only live cross-browser suite
 - [Error Handling](docs/04-engineering/error-handling.md)
 - [Logging](docs/04-engineering/logging.md)
 - [Security](docs/04-engineering/security.md)
@@ -137,7 +137,7 @@ Browser                                        Browser
 | Self-cancellation | Enabled |
 | Verification expiry | 6 months from approval for everyone (`verification_validity_months`, 1–60; ADR-012) — never from programme length or course end; an Admin or Super admin may pick a one-off date |
 | Expiry reminder | 30 days before |
-| Recurring block span | Max 183 days |
+| Recurring block span | Ends at most 183 days after its first day |
 | Court capacity | 1 for every court: one booking takes the whole court |
 | Who approves IDs | Super admin and Admin (fixed) |
 | Terms and conditions | Accepted before the ID photos, every time (first sign-in, after a rejection, every renewal); built-in text (version `2026-12-21`, following the Sports Handbook 2026-27) until a Super admin publishes the Sports Office's approved text (versioned) |

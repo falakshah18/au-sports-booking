@@ -237,9 +237,9 @@ def optimisations(d: dict) -> list[dict]:
         dict(action=f"Raise the alerts-only budget from INR {d['budget_alert_inr']} to INR 1,500 (alerts at 50, 90, 100, 150%). "
              f"INR {d['budget_alert_inr']} is below the fixed floor, so it alerts every month.",
              saves="INR 0; alerts that mean something", risk="None", do="Do now (billing owner)"),
-        dict(action="Fix the uptime check api-health: Git Bash rewrote its path to /C:/Users/.../api/v1/health, "
-             "which Hosting answers with the app page, so it can never fail.",
-             saves="INR 0 (about INR 10 more Cloud Run usage, inside the free tier)", risk="None", do="Do now"),
+        dict(action="Fix the uptime check api-health: Git Bash had rewritten its path to /C:/Users/.../api/v1/health, "
+             "which Hosting answers with the app page, so it could never fail. Now /api/v1/health.",
+             saves="INR 0 (about INR 10 more Cloud Run usage, inside the free tier)", risk="None", do="Done 23 Dec 2026"),
         dict(action=f"Destroy the {disabled} disabled secret versions: disabled versions are billed "
              f"({m['secret_active_versions']} active, {p['secret_free_versions']} free).",
              saves=f"INR {over * p['secret_version_month'] * fx:,.0f}", risk="Permanent; check 'latest' works first", do="Do"),

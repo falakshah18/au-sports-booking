@@ -99,7 +99,7 @@ Nothing is billed by the second while nobody uses the app, apart from Cloud SQL.
 - **Re-run `setup.sh` once** before that deploy: it enables Cloud Scheduler, creates `sports-scheduler` and sets the image cleanup policy. It creates nothing twice.
 - **Check it works:** `gcloud scheduler jobs describe worker-tick --location asia-south1` shows `lastAttemptTime` and a `status` with no error; the api log has a `POST /api/v1/internal/tick` with `200` every minute. A `403` there means `TICK_CALLER_EMAIL` or the audience does not match the job.
 - **After the deploy:** `curl -sI https://sportsbooking-ahduni.web.app/api/v1/health` shows `Cache-Control: no-store` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, and `curl -s -o /dev/null -w '%{http_code}' https://sportsbooking-ahduni.web.app/assets/missing.js` answers `404`.
-- **Budget alert:** in the console, Billing > Budgets & alerts, a budget alert exists (₹500 a month, alerts only, at 50%, 90% and 100%, set on 20 Dec 2026, issue #310). Also check Billing > Budgets and caps for a "Generated spend cap (Firebase Console)": on 20 Dec 2026 a ₹100 cap on Cloud Run paused the api ("Billing disabled") when spend reached ₹101. Raise or remove such a cap: it was lifted for December 2026 only, and normal use in a teaching month counts about ₹100–130 of Cloud Run before the free tier. The ₹500 budget is below the ₹1,050 floor, so raise it to about ₹1,500.
+- **Budget alert:** in the console, Billing > Budgets & alerts, a budget alert exists (₹500 a month, alerts only, at 50%, 90% and 100%, set on 20 Dec 2026, issue #310). Also check Billing > Budgets and caps for a "Generated spend cap (Firebase Console)": on 20 Dec 2026 a ₹100 cap on Cloud Run paused the api ("Billing disabled") when spend reached ₹101. Raise or remove such a cap before 1 Jan 2027: it was lifted for December 2026 only, and normal use in a teaching month counts about ₹100–130 of Cloud Run before the free tier. The ₹500 budget is below the ₹1,050 floor, so raise it to about ₹1,500.
 
 ## Security hardening in `setup.sh` (cloud audit, 19 Dec 2026)
 
@@ -114,8 +114,10 @@ Left to a person with the right access (not scripted):
 
 - Trim project Owners and Editors to the people who need them.
 - Remove `roles/editor` from the default compute service account.
-- Set a budget alert and an uptime check. The uptime check's path must be `/api/v1/health`; create it with `MSYS_NO_PATHCONV=1` in Git Bash, which otherwise rewrites the path to `C:/...` and the check then always passes on the app page.
-- Destroy (not just disable) old secret versions once `latest` works: disabled versions are still billed, and only 6 versions are free.
+- Set a budget alert and an uptime check. The uptime check's path must be `/api/v1/health` (the live check `api-health` uses it since 23 Dec 2026); create or edit it with `MSYS_NO_PATHCONV=1` in Git Bash, which otherwise rewrites the path to `C:/...` and the check then always passes on the app page.
+- Destroy (not just disable) old secret versions once `latest` works: disabled versions are still billed, and only 6 versions are free. On 22 Dec 2026 two disabled versions were left (`database-url` v1, `smtp-password` v1).
+- Delete the leftover Cloud Run job `worker` (a stop-gap of 20 Dec 2026; nothing in the repository creates or uses it).
+- These and the spend cap above are open item 52 ([open items](../../docs/06-open-items.md), [cost model](../../docs/07-operations/cost-model.md#8-optimisation-ranked)).
 - Check the OAuth consent screen is **Published**.
 
 **Direct `run.app` URL:** the api must stay public for Hosting, so a caller can skip Hosting and write their own `X-Forwarded-For` to change the IP that the per-IP limits see. Sign-in is also limited per email, and everything after sign-in per account, so this only weakens the per-IP sign-in limit. Closing it fully needs a load balancer with Cloud Armor (a monthly cost).
