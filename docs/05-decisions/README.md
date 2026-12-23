@@ -22,3 +22,4 @@
 | [ADR-018](./ADR-018-au-native-student-panel.md) | AU Native Look for the Student Panel | Accepted (student pages; shared buttons and tabs), amended 2026-12-21/22 (sign-in, reading pages, student panel rebuild, staff panel, portrait ID cards) |
 | [ADR-019](./ADR-019-privacy-notice-in-app.md) | Super Admins Publish the Privacy Notice in the App; No Under-18 Handling | Accepted, amended 2026-12-22 (everyone agrees again when the notice changes) |
 | [ADR-020](./ADR-020-official-logo-and-university-name.md) | Ahmedabad University's Official Logo, and Never "AU" in the Interface | Accepted (supersedes ADR-010's logo decision) |
+| [ADR-021](./ADR-021-campus-geofence.md) | A Student May Book Only From Inside the Campus (Server-Checked Geofence) | Accepted (ships off until tested on a phone) |

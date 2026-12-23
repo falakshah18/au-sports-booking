@@ -95,9 +95,8 @@ def test_everyone_renews_on_the_default_validity() -> None:
 
 def test_no_phone_number_or_date_of_birth_is_stored() -> None:
     notice = _notice()
-    assert "We do not collect your phone number, enrolment number, date of birth or location" in (
-        notice
-    )
+    assert "We do not collect your phone number, enrolment number or date of birth" in notice
+    assert "We do not save it" in notice
     columns = {column.name for column in User.__table__.columns}
     assert not {c for c in columns if "phone" in c or "birth" in c or c == "dob"}
 

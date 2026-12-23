@@ -11,6 +11,7 @@ import {
   isApiError,
   type DownloadedFile,
 } from './client';
+import { readPosition } from '../location';
 import type {
   AcceptTermsInput,
   AddStaffInput,
@@ -224,9 +225,37 @@ export const getSlotSummary = (date?: IsoDate, opts?: RequestOpts) =>
 export const getQuota = (date?: IsoDate, opts?: RequestOpts) =>
   apiFetch<Quota>('/me/quota/today', { ...opts, query: { date } });
 
-/** `POST /bookings` — students only; books the whole court. 409 SLOT_FULL if someone just booked it. */
-export const createBooking = (input: CreateBookingInput) =>
+const postBooking = (input: CreateBookingInput) =>
   apiFetch<Booking>('/bookings', { method: 'POST', body: input });
+
+/** Set once a position has been read for this visit, so later bookings send one first. */
+let positionRequired = false;
+
+/** Forget that this visit needed a position (sign-out or an expired session). */
+export function resetLocationRequirement(): void {
+  positionRequired = false;
+}
+
+/**
+ * `POST /bookings` — books the whole court. 409 SLOT_FULL if someone just booked it.
+ *
+ * Campus check (ADR-021): the first try carries no position. If the server answers
+ * `400 LOCATION_REQUIRED` (a student, check switched on) the browser is asked for its position and
+ * the booking is sent again with it; later bookings in the visit send it straight away. Staff and a
+ * switched-off check are never asked.
+ */
+export async function createBooking(input: CreateBookingInput): Promise<Booking> {
+  if (!positionRequired) {
+    try {
+      return await postBooking(input);
+    } catch (error) {
+      if (!isApiError(error, 'LOCATION_REQUIRED')) throw error;
+    }
+  }
+  const position = await readPosition();
+  positionRequired = true;
+  return postBooking({ ...input, ...position });
+}
 
 /** `GET /me/bookings` */
 export const getMyBookings = (opts?: RequestOpts) => apiFetch<MyBookings>('/me/bookings', opts);

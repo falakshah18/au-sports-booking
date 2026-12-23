@@ -11,6 +11,17 @@ const MESSAGES: Record<KnownApiErrorCode, string> = {
   DOMAIN_RESTRICTED: 'Please use an @ahduni.edu.in Google account.',
   ACCOUNT_UNVERIFIED: 'Your ID needs to be approved before you can book.',
   CSRF_FAILED: 'Your session needs a refresh. Reload the page and try again.',
+  // Campus check (ADR-021): the sentences the server and the "UI Copy for Errors" table use.
+  LOCATION_REQUIRED:
+    "To book a court we need to know you're on campus. Please allow location access and try again.",
+  LOCATION_TOO_INACCURATE:
+    "Your location isn't precise enough. Move to an open spot, wait a moment and try again.",
+  OUTSIDE_CAMPUS: 'You can only book a court from inside the university campus.',
+  // Produced by the browser's location prompt (lib/location.ts), never by the API.
+  LOCATION_BLOCKED:
+    'Location is blocked for this site. Allow location in your browser settings, then try again.',
+  LOCATION_UNAVAILABLE:
+    "We couldn't find your location. Move to an open spot, wait a moment and try again.",
   FEATURE_DISABLED: 'This option is turned off by the sports office right now.',
   FORBIDDEN: "You don't have access to this page.",
   FORBIDDEN_ROLE: "You don't have access to this. Ask a Super admin if something needs fixing.",

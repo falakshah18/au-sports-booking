@@ -288,7 +288,7 @@ def test_the_other_spa_headers() -> None:
     assert headers["X-Frame-Options"] == "DENY"
     assert headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert headers["Permissions-Policy"] == (
-        "camera=(self), microphone=(), geolocation=(), payment=(), usb=()"
+        "camera=(self), microphone=(), geolocation=(self), payment=(), usb=()"
     )
     assert headers["Cross-Origin-Opener-Policy"] == "same-origin-allow-popups"
     assert headers["Strict-Transport-Security"] == "$hsts_value"

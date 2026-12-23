@@ -168,6 +168,9 @@ jobs:
       SMTP_REPLY_TO: ${{ vars.SMTP_REPLY_TO }}
       PRIVACY_CONTACT_EMAIL: ${{ vars.PRIVACY_CONTACT_EMAIL }}
       EMAIL_DAILY_LIMIT: ${{ vars.EMAIL_DAILY_LIMIT }}
+      GEOFENCE_ENABLED: ${{ vars.GEOFENCE_ENABLED }}
+      GEOFENCE_BUFFER_M: ${{ vars.GEOFENCE_BUFFER_M }}
+      GEOFENCE_MAX_ACCURACY_M: ${{ vars.GEOFENCE_MAX_ACCURACY_M }}
       WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
       DEPLOY_SA: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
     steps:
@@ -195,7 +198,8 @@ jobs:
         run: |
           {
             for name in GOOGLE_CLIENT_ID SUPER_ADMIN_EMAILS SUPER_ADMIN_PERSONAL_DOMAINS \
-              SMTP_USERNAME SMTP_FROM SMTP_REPLY_TO PRIVACY_CONTACT_EMAIL EMAIL_DAILY_LIMIT; do
+              SMTP_USERNAME SMTP_FROM SMTP_REPLY_TO PRIVACY_CONTACT_EMAIL EMAIL_DAILY_LIMIT \
+              GEOFENCE_ENABLED GEOFENCE_BUFFER_M GEOFENCE_MAX_ACCURACY_M; do
               printf '%s=%q\n' "$name" "${!name}"
             done
           } > deploy/gcp/production.env
