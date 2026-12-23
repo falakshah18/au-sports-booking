@@ -775,8 +775,9 @@ def test_a_sport_renamed_and_reopened() -> None:
         "after": {"name": "Squash Courts", "is_active": True},
     }
 
+    # SAD-09 (22 Dec 2026): the name the row was written with, not today's ("Badminton" here).
     assert _summary(AuditAction.SPORT_UPDATED, details) == (
-        "Sonia Mehta renamed Squash to Squash Courts and reopened Badminton"
+        "Sonia Mehta renamed Squash to Squash Courts and reopened Squash Courts"
     )
 
 
@@ -841,3 +842,39 @@ def test_a_terms_acceptance_names_the_privacy_notice_when_it_was_agreed_to(
     details: dict[str, Any], sentence: str
 ) -> None:
     assert _summary(AuditAction.TERMS_ACCEPTED, details).endswith(" " + sentence)
+
+
+def test_a_sport_added_keeps_the_name_it_was_added_with_after_a_rename() -> None:
+    """SAD-09 (raters, 22 Dec 2026): renaming a sport rewrote its old "added the sport" line.
+
+    The row's own ``after.name`` is the name at the time; the live name is only a fallback for a
+    row without one.
+    """
+    renamed = TargetInfo(label="Squash Renamed")
+    ctx = _context(
+        AuditTarget.SPORT, renamed, {"after": {"name": "Squash", "court_count": 4}}, target_id="3"
+    )
+    assert summarize(AuditAction.SPORT_CREATED.value, ctx) == (
+        "Sonia Mehta added the sport Squash with 4 courts"
+    )
+    no_name = _context(AuditTarget.SPORT, renamed, {"after": {"court_count": 4}}, target_id="3")
+    assert summarize(AuditAction.SPORT_CREATED.value, no_name) == (
+        "Sonia Mehta added the sport Squash Renamed with 4 courts"
+    )
+
+
+def test_a_rename_with_a_court_change_names_the_sport_as_it_was_renamed_to() -> None:
+    later = TargetInfo(label="Squash (old courts)")
+    ctx = _context(
+        AuditTarget.SPORT,
+        later,
+        {
+            "before": {"name": "Squash", "court_count": 4},
+            "after": {"name": "Squash Club", "court_count": 2},
+        },
+        target_id="3",
+    )
+    sentence = summarize(AuditAction.SPORT_UPDATED.value, ctx)
+    assert "renamed Squash to Squash Club" in sentence
+    assert "changed Squash Club from 4 to 2 courts" in sentence
+    assert "Squash (old courts)" not in sentence

@@ -60,8 +60,8 @@ def fields(**overrides: str) -> dict[str, str]:
 
 def photos() -> dict[str, tuple[str, bytes, str]]:
     return {
-        "front_image": ("front.jpg", imaging.encode((64, 48), "JPEG"), "image/jpeg"),
-        "back_image": ("back.png", imaging.encode((64, 48), "PNG"), "image/png"),
+        "front_image": ("front.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),
+        "back_image": ("back.png", imaging.encode((640, 480), "PNG"), "image/png"),
     }
 
 
@@ -273,7 +273,7 @@ async def test_two_photos_of_exactly_5_mib_are_accepted(
     make_user: MakeUser, client_as: ClientAs, storage: Path
 ) -> None:
     def padded(fmt: str) -> bytes:
-        small = imaging.encode((16, 16), fmt)
+        small = imaging.encode((640, 480), fmt)
         return small + b"\x00" * (MAX_FILE_BYTES - len(small))
 
     client = client_as(await make_user())
@@ -402,8 +402,8 @@ async def test_a_failed_second_write_removes_the_first_file(
             student,
             storage_root=storage,
             consent=True,
-            front=imaging.encode((32, 32), "JPEG"),
-            back=imaging.encode((32, 32), "PNG"),
+            front=imaging.encode((640, 480), "JPEG"),
+            back=imaging.encode((640, 480), "PNG"),
         )
 
     assert calls == 2
@@ -428,8 +428,8 @@ async def test_a_student_promoted_to_staff_meanwhile_is_refused_without_a_constr
             student,
             storage_root=storage,
             consent=True,
-            front=imaging.encode((32, 32), "JPEG"),
-            back=imaging.encode((32, 32), "PNG"),
+            front=imaging.encode((640, 480), "JPEG"),
+            back=imaging.encode((640, 480), "PNG"),
         )
 
     assert (excinfo.value.status_code, excinfo.value.error_code) == (
@@ -451,8 +451,8 @@ async def test_an_account_deleted_during_the_upload_is_401_and_leaves_no_files(
             student,
             storage_root=storage,
             consent=True,
-            front=imaging.encode((32, 32), "JPEG"),
-            back=imaging.encode((32, 32), "PNG"),
+            front=imaging.encode((640, 480), "JPEG"),
+            back=imaging.encode((640, 480), "PNG"),
         )
 
     assert (excinfo.value.status_code, excinfo.value.error_code) == (

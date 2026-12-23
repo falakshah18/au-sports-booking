@@ -44,7 +44,11 @@ ALLOWED: dict[str, set[tuple[int, str | None]]] = {
         (409, ErrorCode.ALREADY_BOOKED_THIS_SLOT),
         (409, ErrorCode.SLOT_UNAVAILABLE),
     },
-    "cancel": {(200, None), (400, ErrorCode.CANCELLATION_WINDOW_CLOSED)},
+    "cancel": {
+        (200, None),
+        (400, ErrorCode.CANCELLATION_WINDOW_CLOSED),
+        (409, ErrorCode.BOOKING_ALREADY_CANCELLED),
+    },
     "staff_cancel": {(200, None), (400, ErrorCode.INVALID_OVERRIDE)},
     "block": {(201, None), (409, ErrorCode.SLOT_UNAVAILABLE)},
 }

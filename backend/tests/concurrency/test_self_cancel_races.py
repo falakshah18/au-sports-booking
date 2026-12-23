@@ -1,7 +1,9 @@
 """``POST /bookings/{id}/cancel`` races on real PostgreSQL (#52; booking-engine.md §4).
 
 A self-cancel locks the booking row ``FOR UPDATE`` and re-reads it under the lock, so exactly
-one transition of a ``CONFIRMED`` booking wins. The staff override (#56/#57) is not on main yet:
+one transition of a ``CONFIRMED`` booking wins; every losing self-cancel is told the booking is
+already cancelled (``409 BOOKING_ALREADY_CANCELLED``), never that it is too late. The staff
+override (#56/#57) is not on main yet:
 ``test_a_change_committed_while_waiting_wins`` stands in for it by holding the row lock in its
 own transaction, as the override and every bulk cancellation do, and committing a staff status
 while the self-cancel waits. Closing a court (#66) is a real bulk cancellation that can race a
@@ -34,7 +36,7 @@ from tests.factories import make_booking, make_settings, make_staff, make_studen
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 
 ATTEMPTS = attempts()
-CLOSED = (400, ErrorCode.CANCELLATION_WINDOW_CLOSED)
+ALREADY_CANCELLED = (409, ErrorCode.BOOKING_ALREADY_CANCELLED)
 
 
 async def _cancel(race: Race, user: User, booking_id: object) -> httpx.Response:
@@ -64,7 +66,7 @@ async def test_two_tabs_cancelling_one_spot_cancel_it_once(
 
     responses = await race.together(*(_cancel(race, student, booking.id) for _ in range(3)))
 
-    assert tally(responses) == {(200, None): 1, CLOSED: 2}
+    assert tally(responses) == {(200, None): 1, ALREADY_CANCELLED: 2}
     assert await _status(migrated_engine, booking.id) == "CANCELLED_BY_USER"
 
 
@@ -98,7 +100,7 @@ async def test_a_change_committed_while_waiting_wins(
         await staff.commit()
 
     response = await asyncio.wait_for(pending, timeout=10)
-    assert (response.status_code, response.json()["error_code"]) == CLOSED
+    assert (response.status_code, response.json()["error_code"]) == ALREADY_CANCELLED
     assert await _status(migrated_engine, booking.id) == staff_status
 
 
@@ -168,6 +170,6 @@ async def test_a_cancel_racing_a_block_changes_the_booking_once(
     if cancelled.status_code == 200:
         assert (status, emails) == ("CANCELLED_BY_USER", 0)  # nothing left for the block
     else:
-        assert (cancelled.status_code, cancelled.json()["error_code"]) == CLOSED
+        assert (cancelled.status_code, cancelled.json()["error_code"]) == ALREADY_CANCELLED
         assert (status, emails) == ("CANCELLED_BY_ADMIN", 1)
     await assert_invariants(migrated_engine, now=now_ist())

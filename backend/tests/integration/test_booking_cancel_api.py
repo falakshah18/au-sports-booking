@@ -228,23 +228,156 @@ async def test_staff_cannot_cancel_a_students_booking_here(
     assert row is not None and row.status is BookingStatus.CONFIRMED
 
 
+ALREADY_CANCELLED = "This booking is already cancelled."
+
+
 @pytest.mark.parametrize(
     "status",
     [BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN],
 )
-async def test_non_confirmed_booking_is_refused(
+async def test_an_already_cancelled_booking_is_409_already_cancelled(
     db_session: AsyncSession,
     client_as: ClientAs,
     frozen_time: FreezeTime,
     status: BookingStatus,
 ) -> None:
+    """Not "too late to cancel" (a stale second tab): it is already cancelled, and stays as it
+    was."""
     frozen_time(at(7))
     venue = await court(db_session)
     student = await make_student(db_session)
     booking = await make_booking(
         db_session, student, venue, at(17), status=status, created_at=at(6)
     )
-    error(await client_as(student).post(url(booking)), 400, "CANCELLATION_WINDOW_CLOSED")
+    before = await db_session.get(Booking, booking.id, populate_existing=True)
+    assert before is not None
+    reason, cancelled_at = before.cancellation_reason, before.cancelled_at
+
+    resp = await client_as(student).post(url(booking), json={"reason": "Second tab"})
+
+    error(resp, 409, "BOOKING_ALREADY_CANCELLED")
+    assert resp.json()["message"] == ALREADY_CANCELLED
+    row = await db_session.get(Booking, booking.id, populate_existing=True)
+    assert row is not None
+    assert (row.status, row.cancellation_reason, row.cancelled_at) == (
+        status,
+        reason,
+        cancelled_at,
+    )
+
+
+async def test_cancelling_twice_gives_200_then_409_already_cancelled(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    frozen_time(at(7))
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    booking = await make_booking(db_session, student, venue, at(17), created_at=at(6))
+    client = client_as(student)
+
+    first = await client.post(url(booking))
+    second = await client.post(url(booking))
+
+    assert first.status_code == 200, first.text
+    error(second, 409, "BOOKING_ALREADY_CANCELLED")
+    assert second.json() == {
+        "error_code": "BOOKING_ALREADY_CANCELLED",
+        "message": ALREADY_CANCELLED,
+    }
+
+
+async def test_a_booking_staff_cancelled_is_409_for_the_student(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    frozen_time(at(7))
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    booking = await make_booking(db_session, student, venue, at(17), created_at=at(6))
+    staff = await make_staff(db_session)
+    override = await client_as(staff).post(
+        f"/api/v1/admin/bookings/{booking.id}/override",
+        json={"action": "CANCEL", "reason": "Court lights not working"},
+    )
+    assert override.status_code == 200, override.text
+
+    resp = await client_as(student).post(url(booking))
+
+    error(resp, 409, "BOOKING_ALREADY_CANCELLED")
+    assert resp.json()["message"] == ALREADY_CANCELLED
+    row = await db_session.get(Booking, booking.id, populate_existing=True)
+    assert row is not None and row.status is BookingStatus.CANCELLED_BY_ADMIN
+    assert row.cancellation_reason == "Court lights not working"
+
+
+async def test_a_confirmed_booking_past_its_cutoff_is_still_400_closed(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    booking = await make_booking(db_session, student, venue, at(17), created_at=at(10))
+    frozen_time(at(16, 45))
+
+    resp = await client_as(student).post(url(booking))
+
+    error(resp, 400, "CANCELLATION_WINDOW_CLOSED")
+    assert resp.json()["message"] == "This spot can't be cancelled any more."
+
+
+async def test_a_cancelled_booking_past_its_cutoff_is_409_not_closed(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    """The status is checked before the window: "already cancelled" is the true answer."""
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    booking = await make_booking(
+        db_session,
+        student,
+        venue,
+        at(17),
+        status=BookingStatus.CANCELLED_BY_USER,
+        created_at=at(10),
+    )
+    frozen_time(at(18, 30))  # the game is over too
+    error(await client_as(student).post(url(booking)), 409, "BOOKING_ALREADY_CANCELLED")
+
+
+@pytest.mark.parametrize(
+    "status",
+    [BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN],
+)
+async def test_someone_elses_cancelled_booking_is_still_404(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    frozen_time: FreezeTime,
+    status: BookingStatus,
+) -> None:
+    """The 409 must not tell another student that the id exists or how it ended."""
+    frozen_time(at(7))
+    venue = await court(db_session)
+    owner = await make_student(db_session)
+    intruder = await make_student(db_session)
+    booking = await make_booking(db_session, owner, venue, at(17), status=status, created_at=at(6))
+    resp = await client_as(intruder).post(url(booking))
+    error(resp, 404, "NOT_FOUND")
+    assert "cancelled" not in resp.json()["message"].lower()
+
+
+async def test_feature_disabled_is_403_before_already_cancelled(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    await make_settings(db_session, enable_self_cancellation=False)
+    frozen_time(at(7))
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    booking = await make_booking(
+        db_session,
+        student,
+        venue,
+        at(17),
+        status=BookingStatus.CANCELLED_BY_USER,
+        created_at=at(6),
+    )
+    error(await client_as(student).post(url(booking)), 403, "FEATURE_DISABLED")
 
 
 async def test_reason_validation_and_blank_reason(

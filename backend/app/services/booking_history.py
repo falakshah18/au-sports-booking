@@ -36,6 +36,7 @@ from app.schemas.history import (
     HistoryStatus,
     HistoryUserSummary,
 )
+from app.services import spreadsheets
 from app.services.spreadsheets import (
     BATCH_ROWS,
     UTF8_BOM,
@@ -43,7 +44,8 @@ from app.services.spreadsheets import (
     naive_ist,
     read_chunks,
     saved_workbook,
-    xlsx_text,
+    set_column_widths,
+    text_cell,
 )
 
 logger = logging.getLogger(__name__)
@@ -65,6 +67,7 @@ __all__ = [
     "list_history",
     "log_export",
     "read_chunks",
+    "status_words",
     "xlsx_file",
 ]
 
@@ -94,11 +97,20 @@ COLUMNS: Final = (
     "Cancellation reason",
     "Booked at",
 )
+# Excel character units, one per column: a date-time needs 16, a UUID 36. Excel shows "####"
+# in a date cell narrower than its value, so every download opened with hashed dates.
+COLUMN_WIDTHS: Final = (38, 12, 18, 18, 16, 16, 22, 30, 12, 14, 40, 8, 30, 18)
 _STATUS_WORDS: Final = {
     "played": "Played",
     "upcoming": "Upcoming",
 }
 _CANCEL_WORDS: Final = {
+    BookingStatus.CANCELLED_BY_USER: "Cancelled by student",
+    BookingStatus.CANCELLED_BY_ADMIN: "Cancelled by office",
+}
+# "Status" in words (raters, 22 Dec 2026: the raw ``CANCELLED_BY_ADMIN`` read as code).
+_STATUS_CELL: Final = {
+    BookingStatus.CONFIRMED: "Confirmed",
     BookingStatus.CANCELLED_BY_USER: "Cancelled by student",
     BookingStatus.CANCELLED_BY_ADMIN: "Cancelled by office",
 }
@@ -214,10 +226,13 @@ async def count_for_export(session: AsyncSession, filters: HistoryFilters) -> in
 
 
 def export_filename(filters: HistoryFilters, extension: str) -> str:
-    """``au-sports-history_<from>_<to>.<ext>``; an open end is written ``start`` / ``end``."""
-    start = filters.from_date.isoformat() if filters.from_date else "start"
-    end = filters.to_date.isoformat() if filters.to_date else "end"
-    return f"au-sports-history_{start}_{end}.{extension}"
+    """``ahmedabad-university-sports-history_<from>_<to>.<ext>`` (see ``spreadsheets``)."""
+    return spreadsheets.export_filename("history", filters.from_date, filters.to_date, extension)
+
+
+def status_words(record: HistoryRecord) -> str:
+    """The "Status" cell in words, as History writes it (not ``CANCELLED_BY_ADMIN``)."""
+    return _STATUS_CELL[record.status]
 
 
 def _minute(value: datetime) -> str:
@@ -244,7 +259,7 @@ def _csv_row(record: HistoryRecord, now: datetime) -> list[str | int]:
         _text(record.full_name),
         _text(record.email),
         booked_by(record),
-        record.status.value,
+        status_words(record),
         _what_happened(record, now),
         record.spot_no,
         _text(record.cancellation_reason),
@@ -277,7 +292,8 @@ async def xlsx_file(
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet("History")
     sheet.freeze_panes = "A2"
-    sheet.append(list(COLUMNS))
+    set_column_widths(sheet, COLUMN_WIDTHS)
+    sheet.append(spreadsheets.bold_header(sheet, COLUMNS))
 
     def when(value: datetime | None) -> Any:
         if value is None:
@@ -298,15 +314,15 @@ async def xlsx_file(
             day(r.booking_date),
             when(r.start_time),
             when(r.end_time),
-            xlsx_text(r.sport_name),
-            xlsx_text(r.venue_name),
-            xlsx_text(r.full_name),
-            xlsx_text(r.email),
+            text_cell(sheet, r.sport_name),
+            text_cell(sheet, r.venue_name),
+            text_cell(sheet, r.full_name),
+            text_cell(sheet, r.email),
             booked_by(r),
-            r.status.value,
+            status_words(r),
             _what_happened(r, filters.now),
             r.spot_no,
-            xlsx_text(r.cancellation_reason),
+            text_cell(sheet, r.cancellation_reason),
             when(r.created_at),
         ]
         sheet.append(cells)

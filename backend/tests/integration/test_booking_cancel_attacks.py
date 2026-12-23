@@ -19,7 +19,14 @@ from app.core.time import IST
 from app.models import AuditLog, Booking, EmailOutbox, User, Venue
 from app.models.enums import BookingStatus
 from tests.conftest import ClientAs, FreezeTime
-from tests.factories import make_booking, make_settings, make_sport, make_student, make_venue
+from tests.factories import (
+    make_booking,
+    make_settings,
+    make_sport,
+    make_staff,
+    make_student,
+    make_venue,
+)
 
 pytestmark = pytest.mark.db
 
@@ -254,10 +261,80 @@ async def test_a_second_cancel_is_refused_and_keeps_the_first_reason(
     assert (await client.post(url(booking), json={"reason": "First"})).status_code == 200
     error(
         await client.post(url(booking), json={"reason": "Second"}),
-        400,
-        "CANCELLATION_WINDOW_CLOSED",
+        409,
+        "BOOKING_ALREADY_CANCELLED",
     )
     assert await _status(db_session, booking) == (BookingStatus.CANCELLED_BY_USER, "First")
+
+
+async def test_a_double_tap_storm_cancels_once_and_never_moves_the_stamp(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    booking, student = await _open_booking(db_session, frozen_time)
+    client = client_as(student)
+    assert (await client.post(url(booking), json={"reason": "First"})).status_code == 200
+    row = await db_session.get(Booking, booking.id, populate_existing=True)
+    assert row is not None
+    stamp = row.cancelled_at
+    frozen_time(at(7, 1))
+    for body in ({}, {"reason": "Again"}, {"reason": None}):
+        resp = await client.post(url(booking), json=body)
+        error(resp, 409, "BOOKING_ALREADY_CANCELLED")
+        assert resp.json()["message"] == "This booking is already cancelled."
+    row = await db_session.get(Booking, booking.id, populate_existing=True)
+    assert row is not None
+    assert (row.status, row.cancellation_reason, row.cancelled_at) == (
+        BookingStatus.CANCELLED_BY_USER,
+        "First",
+        stamp,
+    )
+
+
+async def test_a_staff_members_second_self_cancel_writes_no_second_audit_row(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    """Staff cancel their own bookings here too (ADR-017): the refused repeat audits nothing."""
+    frozen_time(at(7))
+    venue = await court(db_session)
+    staff = await make_staff(db_session)
+    booking = await make_booking(db_session, staff, venue, at(17), created_at=at(6))
+    client = client_as(staff)
+    assert (await client.post(url(booking))).status_code == 200
+    error(await client.post(url(booking)), 409, "BOOKING_ALREADY_CANCELLED")
+    audits = await db_session.scalar(select(func.count()).select_from(AuditLog))
+    assert audits == 1
+
+
+@pytest.mark.parametrize(
+    "status", [BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN]
+)
+async def test_already_cancelled_never_leaks_through_someone_elses_or_a_random_id(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    frozen_time: FreezeTime,
+    status: BookingStatus,
+) -> None:
+    """A cancelled booking of another student answers exactly like a missing id: 404."""
+    frozen_time(at(7))
+    venue = await court(db_session)
+    owner = await make_student(db_session)
+    booking = await make_booking(db_session, owner, venue, at(17), status=status, created_at=at(6))
+    intruder = client_as(await make_student(db_session))
+    theirs = await intruder.post(url(booking))
+    missing = await intruder.post(url(uuid.uuid4()))
+    error(theirs, 404, "NOT_FOUND")
+    error(missing, 404, "NOT_FOUND")
+    assert theirs.json() == missing.json()
+
+
+async def test_cancelling_off_hides_already_cancelled_too(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    booking, student = await _open_booking(db_session, frozen_time)
+    client = client_as(student)
+    assert (await client.post(url(booking))).status_code == 200
+    await make_settings(db_session, enable_self_cancellation=False)
+    error(await client.post(url(booking)), 403, "FEATURE_DISABLED")
 
 
 async def test_a_cancel_writes_no_audit_row_and_no_email(

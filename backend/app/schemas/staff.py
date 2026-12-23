@@ -27,6 +27,10 @@ _LOCAL_PART_RE: Final = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$")
 _DOMAIN_LABEL_RE: Final = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _TLD_RE: Final = re.compile(r"^[a-z]{2,63}$")
 _INVALID_EMAIL_MESSAGE: Final = "Enter a valid email address."
+PLUS_ADDRESS_MESSAGE: Final = (
+    "Use their main @ahduni.edu.in address, without a + part: Google signs them in with that "
+    "address, so a + address could never sign in."
+)
 
 
 class _StrictModel(BaseModel):
@@ -76,7 +80,13 @@ class AddStaffRequest(_StrictModel):
     @field_validator("email")
     @classmethod
     def _clean_email(cls, value: str) -> str:
-        return _validate_email_syntax(value)
+        email = _validate_email_syntax(value)
+        # Raters, 22 Dec 2026: "name+x@ahduni.edu.in" made a staff row nobody could sign in to.
+        # Google's ID token carries the Workspace user's primary address, and Workspace
+        # usernames cannot contain "+" (it only routes mail to the base address).
+        if "+" in email.partition("@")[0]:
+            raise ValueError(PLUS_ADDRESS_MESSAGE)
+        return email
 
 
 class UpdateStaffRequest(_StrictModel):
@@ -97,6 +107,9 @@ class StaffMember(_StrictModel):
     pending_first_sign_in: bool
     is_self: bool
     is_last_super_admin: bool
+    # CONFIRMED bookings that have not ended: removing them from staff cancels these (they lose
+    # verification), so the confirm can say how many (raters, 22 Dec 2026).
+    upcoming_bookings_count: int
 
 
 class StaffList(_StrictModel):

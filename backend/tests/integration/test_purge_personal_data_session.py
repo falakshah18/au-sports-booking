@@ -120,8 +120,8 @@ async def test_an_upload_in_flight_when_the_account_is_deleted_is_refused_withou
             student,
             storage_root=storage,
             consent=True,
-            front=imaging.encode((32, 32), "JPEG"),
-            back=imaging.encode((32, 32), "PNG"),
+            front=imaging.encode((640, 480), "JPEG"),
+            back=imaging.encode((640, 480), "PNG"),
         )
 
     assert (excinfo.value.status_code, excinfo.value.error_code) == (

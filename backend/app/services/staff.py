@@ -28,6 +28,7 @@ from app.core.time import now_utc, to_ist
 from app.db.errors import map_integrity_error
 from app.models.enums import AuditAction, AuditTarget, Role, VerificationStatus
 from app.models.user import User, normalize_email
+from app.repositories import bookings as bookings_repo
 from app.repositories import users as users_repo
 from app.schemas.staff import StaffList, StaffMember, StaffRole
 from app.services.audit import record_audit
@@ -101,9 +102,17 @@ def signed_in_super_admin_count(users: Sequence[User]) -> int:
 
 
 def build_staff_member(
-    user: User, *, actor_id: uuid.UUID, signed_in_super_admins: int
+    user: User,
+    *,
+    actor_id: uuid.UUID,
+    signed_in_super_admins: int,
+    upcoming_bookings: int = 0,
 ) -> StaffMember:
-    """Map a staff ``User`` row to the Staff & roles response item."""
+    """Map a staff ``User`` row to the Staff & roles response item.
+
+    ``upcoming_bookings``: their ``CONFIRMED`` bookings that have not ended, which a removal
+    would cancel.
+    """
     role = _as_staff_role(user.role)
     last_sign_in_at = to_ist(user.last_sign_in_at) if user.last_sign_in_at is not None else None
     return StaffMember(
@@ -120,6 +129,14 @@ def build_staff_member(
             and user.last_sign_in_at is not None
             and signed_in_super_admins == 1
         ),
+        upcoming_bookings_count=upcoming_bookings,
+    )
+
+
+async def _upcoming_bookings(session: AsyncSession, users: Sequence[User]) -> dict[uuid.UUID, int]:
+    """Each user's bookings that a removal would cancel (same rule as ``remove_staff``)."""
+    return await bookings_repo.count_confirmed_ending_after_by_user(
+        session, [user.id for user in users], now_utc()
     )
 
 
@@ -176,9 +193,15 @@ async def list_staff(session: AsyncSession, *, actor: User) -> StaffList:
     """Return every staff member, Super admins then Admins, then name/email."""
     staff = await users_repo.list_staff(session)
     signed_in_sa = signed_in_super_admin_count(staff)
+    upcoming = await _upcoming_bookings(session, staff)
     return StaffList(
         items=[
-            build_staff_member(user, actor_id=actor.id, signed_in_super_admins=signed_in_sa)
+            build_staff_member(
+                user,
+                actor_id=actor.id,
+                signed_in_super_admins=signed_in_sa,
+                upcoming_bookings=upcoming.get(user.id, 0),
+            )
             for user in staff
         ]
     )
@@ -244,9 +267,13 @@ async def add_staff(session: AsyncSession, *, actor: User, email: str, role: Rol
         after={"email": staff_user.email, "role": role},
     )
     signed_in_sa = await users_repo.count_signed_in_super_admins(session)
+    upcoming = await _upcoming_bookings(session, [staff_user])
     await _commit_mapped(session)
     return build_staff_member(
-        staff_user, actor_id=current_actor.id, signed_in_super_admins=signed_in_sa
+        staff_user,
+        actor_id=current_actor.id,
+        signed_in_super_admins=signed_in_sa,
+        upcoming_bookings=upcoming.get(staff_user.id, 0),
     )
 
 
@@ -282,8 +309,12 @@ async def change_staff_role(
     old_role = target.role
     if old_role == role:
         signed_in_sa = signed_in_super_admin_count(super_admins)
+        upcoming = await _upcoming_bookings(session, [target])
         return build_staff_member(
-            target, actor_id=current_actor.id, signed_in_super_admins=signed_in_sa
+            target,
+            actor_id=current_actor.id,
+            signed_in_super_admins=signed_in_sa,
+            upcoming_bookings=upcoming.get(target.id, 0),
         )
 
     if old_role == Role.SUPER_ADMIN and role != Role.SUPER_ADMIN:
@@ -304,9 +335,13 @@ async def change_staff_role(
         after={"role": role},
     )
     signed_in_sa = await users_repo.count_signed_in_super_admins(session)
+    upcoming = await _upcoming_bookings(session, [target])
     await _commit_mapped(session)
     return build_staff_member(
-        target, actor_id=current_actor.id, signed_in_super_admins=signed_in_sa
+        target,
+        actor_id=current_actor.id,
+        signed_in_super_admins=signed_in_sa,
+        upcoming_bookings=upcoming.get(target.id, 0),
     )
 
 

@@ -81,6 +81,7 @@ ALREADY_BOOKED_MESSAGE = "You already have a spot in this slot."
 UNKNOWN_BOOKING_MESSAGE = "We couldn't find that booking."
 CANCEL_DISABLED_MESSAGE = "Cancelling your own spot is turned off right now."
 CANCEL_CLOSED_MESSAGE = "This spot can't be cancelled any more."
+ALREADY_CANCELLED_MESSAGE = "This booking is already cancelled."
 SLOT_FULL_MESSAGE = "Sorry, that spot just went."
 TERMS_FIRST_MESSAGE = "Please accept the current terms and conditions before you book."
 QUOTA_MESSAGES: dict[QuotaBlocker, str] = {
@@ -361,9 +362,11 @@ async def cancel_own_booking(
     """``POST /bookings/{id}/cancel``: a student cancels their own spot (commits).
 
     Order (booking-engine.md §2): feature flag [403 FEATURE_DISABLED]; the booking row locked
-    ``FOR UPDATE`` and filtered by ``user_id``, so another student's id is [404 NOT_FOUND]; then
+    ``FOR UPDATE`` and filtered by ``user_id``, so another student's id is [404 NOT_FOUND]; a
+    booking no longer ``CONFIRMED`` under the lock (cancelled by the student in another tab, by
+    staff, by a block, or by a parallel request that won) [409 BOOKING_ALREADY_CANCELLED]; then
     ``self_cancel_window`` (the same function that sets ``can_cancel``) [400
-    CANCELLATION_WINDOW_CLOSED], which also covers a booking that is no longer ``CONFIRMED``.
+    CANCELLATION_WINDOW_CLOSED], so only a ``CONFIRMED`` booking past its window is "too late".
     No venue lock or email (Rules 6 and 7); an audit row only when ``student`` is staff
     (``BOOKING_STAFF_SELF_CANCELLED``, ADR-017).
     """
@@ -374,6 +377,8 @@ async def cancel_own_booking(
     booking = await bookings_repo.lock_own_booking(session, booking_id, student.id)
     if booking is None:
         raise ApiError(404, ErrorCode.NOT_FOUND, UNKNOWN_BOOKING_MESSAGE)
+    if booking.status is not BookingStatus.CONFIRMED:
+        raise ApiError(409, ErrorCode.BOOKING_ALREADY_CANCELLED, ALREADY_CANCELLED_MESSAGE)
     if not self_cancel_window(booking, settings, now).can_cancel:
         raise ApiError(400, ErrorCode.CANCELLATION_WINDOW_CLOSED, CANCEL_CLOSED_MESSAGE)
     booking.status = BookingStatus.CANCELLED_BY_USER

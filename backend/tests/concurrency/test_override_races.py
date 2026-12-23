@@ -39,7 +39,7 @@ GAME_RUNNING = "2026-12-14T16:20:00+05:30"
 OK = (200, None)
 INVALID_OVERRIDE = (400, ErrorCode.INVALID_OVERRIDE)
 SLOT_FULL = (409, ErrorCode.SLOT_FULL)
-CANCEL_CLOSED = (400, ErrorCode.CANCELLATION_WINDOW_CLOSED)
+ALREADY_CANCELLED = (409, ErrorCode.BOOKING_ALREADY_CANCELLED)
 REASON = "Court lights are out"
 
 
@@ -176,7 +176,7 @@ async def test_student_cancel_racing_staff_cancel_has_one_winner(
         )
     else:
         assert theirs.status_code == 200, theirs.text
-        assert (own.status_code, own.json()["error_code"]) == CANCEL_CLOSED, results
+        assert (own.status_code, own.json()["error_code"]) == ALREADY_CANCELLED, results
         assert status == "CANCELLED_BY_ADMIN"
         assert (
             await _count(

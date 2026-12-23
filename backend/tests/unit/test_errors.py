@@ -348,6 +348,13 @@ def test_error_handling_doc_codes_match_enum() -> None:
     )
 
 
+def test_already_cancelled_is_its_own_409_apart_from_the_closed_window() -> None:
+    """A stale second tab is told "already cancelled" (409), not "too late" (400)."""
+    assert ErrorCode("BOOKING_ALREADY_CANCELLED") is ErrorCode.BOOKING_ALREADY_CANCELLED
+    assert ERROR_STATUS[ErrorCode.BOOKING_ALREADY_CANCELLED] == 409
+    assert ERROR_STATUS[ErrorCode.CANCELLATION_WINDOW_CLOSED] == 400
+
+
 def test_error_handling_doc_statuses_match_error_status() -> None:
     documented = _documented_status_codes()
     expected = {(status, code.value) for code, status in ERROR_STATUS.items()}

@@ -232,6 +232,28 @@ async def lock_confirmed_for_user_ending_after(
     return list((await session.scalars(stmt)).all())
 
 
+async def count_confirmed_ending_after_by_user(
+    session: AsyncSession, user_ids: Collection[uuid.UUID], after: datetime
+) -> dict[uuid.UUID, int]:
+    """``CONFIRMED`` bookings with ``end_time > after``, counted per user in ``user_ids``.
+
+    The bookings ``cancel_student_bookings`` would cancel if the user lost access now (Staff &
+    roles says how many before a removal). Users with none are left out.
+    """
+    if not user_ids:
+        return {}
+    stmt = (
+        select(Booking.user_id, func.count())
+        .where(
+            Booking.user_id.in_(list(user_ids)),
+            Booking.status == BookingStatus.CONFIRMED,
+            Booking.end_time > after,
+        )
+        .group_by(Booking.user_id)
+    )
+    return {user_id: count for user_id, count in (await session.execute(stmt)).tuples()}
+
+
 async def count_expiry_cancellations_after(
     session: AsyncSession, user_id: uuid.UUID, after: date
 ) -> int:

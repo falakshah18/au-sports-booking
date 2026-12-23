@@ -84,9 +84,16 @@ async def create_booking(
     response_model=BookingOut,
     responses=UNAUTHENTICATED_RESPONSE
     | {
-        400: {"description": "`CANCELLATION_WINDOW_CLOSED`: past the cutoff or not `CONFIRMED`."},
+        400: {
+            "description": "`CANCELLATION_WINDOW_CLOSED`: a `CONFIRMED` booking past its cutoff "
+            "and grace window."
+        },
         403: {"description": "`FEATURE_DISABLED` or `CSRF_FAILED`."},
         404: {"description": "`NOT_FOUND`: no such booking, or it is someone else's."},
+        409: {
+            "description": "`BOOKING_ALREADY_CANCELLED`: no longer `CONFIRMED` (cancelled in "
+            "another tab, by staff, by a block, or by a parallel request)."
+        },
         429: {
             "description": "`RATE_LIMITED`: more than 10 cancels by this user in a minute; "
             "`Retry-After` gives the seconds to wait."

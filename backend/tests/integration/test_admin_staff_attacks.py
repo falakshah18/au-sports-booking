@@ -453,7 +453,9 @@ async def test_list_items_carry_only_the_documented_fields_and_ist_times(
         "pending_first_sign_in",
         "is_self",
         "is_last_super_admin",
+        "upcoming_bookings_count",
     }
+    assert item["upcoming_bookings_count"] == 0
     assert item["created_at"] == "2026-12-11T23:59:30+05:30"
     assert item["last_sign_in_at"] == "2026-12-11T23:59:30+05:30"
 

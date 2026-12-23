@@ -276,8 +276,8 @@ async def test_a_refusal_committed_meanwhile_is_seen_under_the_row_lock(
             student,
             storage_root=storage,
             consent=True,
-            front=imaging.encode((32, 32), "JPEG"),
-            back=imaging.encode((32, 32), "PNG"),
+            front=imaging.encode((640, 480), "JPEG"),
+            back=imaging.encode((640, 480), "PNG"),
         )
 
     assert (excinfo.value.status_code, excinfo.value.error_code) == (

@@ -170,9 +170,9 @@ def render_booking_cancelled_by_admin(payload: Mapping[str, object]) -> Rendered
         # The code is for My bookings to translate; the intro already says why (#42).
         paragraphs.append(f"Reason: “{one_line(data.reason)}”")
     if rebook:
-        paragraphs.append(
-            "These bookings don't count towards your daily limit, so you can book another time."
-        )
+        # Singular for one booking (raters, 22 Dec 2026: "These bookings" for a single one).
+        which = "This booking doesn't" if len(bookings) == 1 else "These bookings don't"
+        paragraphs.append(f"{which} count towards your daily limit, so you can book another time.")
     button = (
         ("Book another time", link("/book"))
         if rebook

@@ -1,4 +1,8 @@
-"""Build small test images in memory for the ID card upload tests."""
+"""Build test images in memory for the ID card upload tests.
+
+The server refuses a photo whose short side is under 400 px (``MIN_SHORT_SIDE_PIXELS``), so a
+photo meant to be accepted is at least 400 px on both sides.
+"""
 
 import io
 import struct
@@ -20,7 +24,7 @@ def gradient(size: tuple[int, int], mode: str = "RGB") -> Image.Image:
     return image if mode == "RGB" else image.convert(mode)
 
 
-def jpeg_with_gps_and_rotation(size: tuple[int, int] = (400, 300)) -> bytes:
+def jpeg_with_gps_and_rotation(size: tuple[int, int] = (800, 600)) -> bytes:
     """A JPEG with EXIF orientation 6, a GPS IFD and an ICC-less XMP-like comment."""
     image = gradient(size)
     exif = Image.Exif()
@@ -56,7 +60,19 @@ def png_declaring(width: int, height: int) -> bytes:
     )
 
 
-def heic(size: tuple[int, int] = (320, 240)) -> bytes:
+def heic(size: tuple[int, int] = (640, 480)) -> bytes:
     out = io.BytesIO()
     gradient(size).save(out, format="HEIF", quality=70)
     return out.getvalue()
+
+
+def jpeg_with_embedded_thumbnail(size: tuple[int, int] = (800, 600)) -> bytes:
+    """A JPEG whose APP1 segment carries a whole small JPEG (its own SOS and ``FF D9`` end), as a
+    phone's EXIF thumbnail does: a naive "contains FF D9" check would wrongly call it complete."""
+    thumbnail = encode((160, 120), "JPEG")
+    # A valid big-endian TIFF header and an empty IFD0, then the thumbnail's bytes.
+    tiff = b"MM\x00\x2a" + struct.pack(">I", 8) + b"\x00\x00" + b"\x00\x00\x00\x00"
+    body = b"Exif\x00\x00" + tiff + thumbnail
+    segment = b"\xff\xe1" + struct.pack(">H", len(body) + 2) + body
+    main = encode(size, "JPEG")
+    return main[:2] + segment + main[2:]

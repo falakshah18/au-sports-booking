@@ -137,3 +137,23 @@ def test_the_last_possible_date_does_not_overflow() -> None:
     )
     assert days[-1] == last
     assert len(days) == 7
+
+
+@pytest.mark.parametrize(("span", "allowed"), [(182, True), (183, True), (184, False)])
+def test_the_series_limit_counts_days_after_the_first_day(span: int, allowed: bool) -> None:
+    """Raters, 22 Dec 2026: the server and the New block form disagreed by one day.
+
+    api-design.md is the contract: ``to_date - from_date <= max_block_series_days``. So with the
+    default 183 the last date may be 183 days after the first (184 dates counting both ends);
+    the form (blockModel.ts ``lastAllowedDay``) now allows exactly that day too.
+    """
+    recurrence = _rec(list(range(7)), TODAY, TODAY + timedelta(days=span))
+    if allowed:
+        assert len(expand_recurrence(recurrence, today=TODAY, max_days=183)) == span + 1
+        return
+    with pytest.raises(ApiError) as caught:
+        expand_recurrence(recurrence, today=TODAY, max_days=183)
+    _refused(caught.value, "recurrence.to_date")
+    assert caught.value.message == (
+        "A repeating block can end at most 183 days after its first day."
+    )

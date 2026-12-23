@@ -44,6 +44,7 @@ NAME_BLANK_MESSAGE: Final = "Give the sport a name."
 NAME_TOO_LONG_MESSAGE: Final = (
     f"Keep the sport name to {SPORT_NAME_MAX_LENGTH} characters or fewer."
 )
+NAME_NO_LETTER_MESSAGE: Final = "Use at least one letter in the sport name."
 NAME_SCRIPTS_MESSAGE: Final = (
     "Use letters from one writing system in the name (not Latin mixed with Cyrillic or Greek)."
 )
@@ -84,6 +85,10 @@ def clean_sport_name(value: str) -> str:
         raise ValueError(NAME_BLANK_MESSAGE)
     if len(name) > SPORT_NAME_MAX_LENGTH:
         raise ValueError(NAME_TOO_LONG_MESSAGE)
+    # A name of only emoji, digits or marks ("🎾🎾") can't be read out or searched for (raters,
+    # 22 Dec 2026): one letter in any script is enough.
+    if not any(unicodedata.category(ch).startswith("L") for ch in name):
+        raise ValueError(NAME_NO_LETTER_MESSAGE)
     scripts = _scripts(name)
     if "LATIN" in scripts and scripts & _LOOKALIKE_SCRIPTS:
         raise ValueError(NAME_SCRIPTS_MESSAGE)
