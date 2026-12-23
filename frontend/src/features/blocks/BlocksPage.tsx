@@ -3,6 +3,8 @@ import { useRef, useState } from 'react';
 import { Banner, Button, EmptyState, PageHeader, Sheet, Skeleton } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import { addDays } from '@/lib/time';
+import { useLoadError } from '@/layouts/StaffLayoutLoadError';
+import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
 import { BlockCard } from './BlockCard';
 import { groupBlocks, type BlockDraft, type BlockGroup } from './blockModel';
 import { BlockPanel } from './BlockPanel';
@@ -42,12 +44,19 @@ export default function BlocksPage() {
   /** The control that opened the desktop panel: focus returns there when it closes. */
   const panelTrigger = useRef<HTMLElement | null>(null);
   const newBlockButton = useRef<HTMLButtonElement>(null);
+  /** An edit redraws its card, so its Edit button is gone when the panel closes (round 3). */
+  const comingUpHeading = useRef<HTMLHeadingElement>(null);
+  /** "Show past blocks" goes away when tapped: focus moves to the section it opens. */
+  const focusPast = useRef(false);
 
   const upcoming = useBlocks({ from_date: rules.today });
   const past = useBlocks(
     { from_date: addDays(rules.today, -30), to_date: addDays(rules.today, -1) },
     { enabled: showPast },
   );
+  // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
+  const upcomingError = useLoadError(upcoming);
+  const pastError = useLoadError(past);
   const serverNow = rules.serverTime ? Date.parse(rules.serverTime) : undefined;
   const groups = groupBlocks(
     (upcoming.data ?? []).filter(
@@ -99,7 +108,12 @@ export default function BlocksPage() {
   const editForm =
     mode.kind === 'edit' ? (
       isDesktop ? (
-        <BlockPanel title="Edit block" onClose={close} returnFocusTo={panelTrigger}>
+        <BlockPanel
+          title="Edit block"
+          onClose={close}
+          returnFocusTo={panelTrigger}
+          fallbackFocusTo={comingUpHeading}
+        >
           <EditBlockForm
             key={mode.group.key}
             group={mode.group}
@@ -170,23 +184,29 @@ export default function BlocksPage() {
         }
       >
         <section aria-labelledby="blocks-coming-up" className="min-w-0">
-          <h2 id="blocks-coming-up" className="mb-3 text-[1.0625rem] font-semibold text-ink">
+          <h2
+            id="blocks-coming-up"
+            ref={comingUpHeading}
+            tabIndex={-1}
+            className="mb-3 text-[1.0625rem] font-semibold text-ink"
+          >
             Coming up
           </h2>
-          {upcoming.isPending ? (
+          {upcoming.isPending && !upcomingError ? (
             <div className="flex flex-col gap-3" aria-busy="true">
               <Skeleton className="h-32 rounded-au" />
               <Skeleton className="h-32 rounded-au" />
             </div>
-          ) : upcoming.error && !upcoming.data ? (
+          ) : upcomingError ? (
             <Banner
               tone="danger"
               title="We couldn't load the blocks"
-              text={getErrorMessage(upcoming.error)}
+              text={getErrorMessage(upcomingError)}
               action={
-                <Button size="sm" variant="secondary" onClick={() => void upcoming.refetch()}>
-                  Try again
-                </Button>
+                <RetryButton
+                  onRetry={() => upcoming.refetch()}
+                  focusTarget={() => document.getElementById('blocks-coming-up')}
+                />
               }
             />
           ) : groups.length === 0 ? (
@@ -220,17 +240,43 @@ export default function BlocksPage() {
                 variant="ghost"
                 size="sm"
                 leadingIcon={History}
-                onClick={() => setShowPast(true)}
+                onClick={() => {
+                  focusPast.current = true;
+                  setShowPast(true);
+                }}
               >
                 Show past blocks (last 30 days)
               </Button>
             ) : (
               <section aria-labelledby="blocks-past">
-                <h2 id="blocks-past" className="mb-3 text-[1.0625rem] font-semibold text-ink">
+                <h2
+                  id="blocks-past"
+                  tabIndex={-1}
+                  ref={(heading) => {
+                    if (!heading || !focusPast.current) return;
+                    focusPast.current = false;
+                    const active = document.activeElement;
+                    if (!active || active === document.body) heading.focus();
+                  }}
+                  className="mb-3 text-[1.0625rem] font-semibold text-ink"
+                >
                   Past 30 days
                 </h2>
-                {past.isPending ? (
+                {past.isPending && !pastError ? (
                   <Skeleton className="h-24 rounded-au" />
+                ) : pastError ? (
+                  // A failed or offline request is not "no blocks" (round 3, staff-r2-2).
+                  <Banner
+                    tone="danger"
+                    title="We couldn't load past blocks"
+                    text={getErrorMessage(pastError)}
+                    action={
+                      <RetryButton
+                        onRetry={() => past.refetch()}
+                        focusTarget={() => document.getElementById('blocks-past')}
+                      />
+                    }
+                  />
                 ) : pastGroups.length === 0 ? (
                   <p className="text-slate">No blocks in the last 30 days.</p>
                 ) : (

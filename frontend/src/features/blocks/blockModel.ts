@@ -512,15 +512,18 @@ export function removalTargetsFor(
   return target.scope === 'series' ? { ids: group.rows.map((r) => r.id), scope: 'series' } : target;
 }
 
-/** Which rows/scope an edit or a removal sends for a card (see blockModel.groupBlocks). */
+/**
+ * Which rows/scope an edit or a removal sends for a card (see blockModel.groupBlocks). `series`
+ * only for "Every day" on a real series card: a card that is not a series sends each of its rows
+ * on its own, even when they belong to a series. That is a day of a series moved on its own (its
+ * own card), or a series down to its last day; with `series` the API acted on every day of the
+ * series still to come (review of #354, round 3, staff-r2-5).
+ */
 export function targetsFor(
   group: BlockGroup,
   choice: 'day' | 'all',
 ): { ids: string[]; scope: BlockScope } {
-  if (choice === 'all' || !group.isSeries) {
-    return group.groupId
-      ? { ids: [group.rows[0].id], scope: 'series' }
-      : { ids: group.rows.map((r) => r.id), scope: 'single' };
-  }
+  if (!group.isSeries) return { ids: group.rows.map((r) => r.id), scope: 'single' };
+  if (choice === 'all') return { ids: [group.rows[0].id], scope: 'series' };
   return { ids: group.nextRows.map((r) => r.id), scope: 'single' };
 }

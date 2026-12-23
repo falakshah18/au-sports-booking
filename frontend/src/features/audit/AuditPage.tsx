@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Bot, ChevronLeft, ChevronRight, Download, ListChecks } from 'lucide-react';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
   Avatar,
   Banner,
@@ -23,6 +23,8 @@ import { queryKeys } from '@/lib/api/queryKeys';
 import type { AuditEntry, AuditParams, ExportFormat, Role } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { withoutDeletedUserEmails } from '@/lib/deletedUser';
+import { useLoadError } from '@/layouts/StaffLayoutLoadError';
+import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
 import {
   actionLabel,
   actorWords,
@@ -193,6 +195,8 @@ export default function AuditPage() {
     // The current page stays on screen while the next one loads.
     placeholderData: keepPreviousData,
   });
+  // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
+  const logError = useLoadError(log);
 
   const currentRoles = useMemo(
     () => new Map<string, Role>((staff.data ?? []).map((m) => [m.id, m.role])),
@@ -247,7 +251,13 @@ export default function AuditPage() {
     }
   }
 
-  function clearFilters() {
+  const searchRef = useRef<HTMLInputElement>(null);
+  /** "Clear filters" goes away once used: focus moves to the search box (round 3). */
+  function clearFilters(event: MouseEvent<HTMLButtonElement>) {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === event.currentTarget) {
+      searchRef.current?.focus();
+    }
     setSearch('');
     setActor('');
     setFrom('');
@@ -268,7 +278,7 @@ export default function AuditPage() {
   let list;
   if (rangeError) {
     list = <Banner tone="info" text="Fix the dates above to see changes." />;
-  } else if (log.isPending) {
+  } else if (log.isPending && !logError) {
     list = (
       <div className="flex flex-col gap-2" aria-busy="true">
         <Skeleton className="h-20 rounded-au" />
@@ -276,17 +286,13 @@ export default function AuditPage() {
         <Skeleton className="h-20 rounded-au" />
       </div>
     );
-  } else if (log.error && !log.data) {
+  } else if (logError) {
     list = (
       <Banner
         tone="danger"
         title="We couldn't load the activity log"
-        text={getErrorMessage(log.error)}
-        action={
-          <Button size="sm" variant="secondary" onClick={() => void log.refetch()}>
-            Try again
-          </Button>
-        }
+        text={getErrorMessage(logError)}
+        action={<RetryButton onRetry={() => log.refetch()} />}
       />
     );
   } else if (rows.length === 0) {
@@ -374,7 +380,9 @@ export default function AuditPage() {
               variant="secondary"
               leadingIcon={Download}
               loading={downloading === 'csv'}
-              disabled={downloading !== null || Boolean(rangeError)}
+              // Only the other button is disabled: this one keeps focus while it works (loading
+              // makes it aria-disabled), as a disabled button drops focus to <body> (round 3).
+              disabled={(downloading !== null && downloading !== 'csv') || Boolean(rangeError)}
               onClick={() => void download('csv')}
             >
               Download spreadsheet
@@ -383,7 +391,7 @@ export default function AuditPage() {
               variant="secondary"
               leadingIcon={Download}
               loading={downloading === 'xlsx'}
-              disabled={downloading !== null || Boolean(rangeError)}
+              disabled={(downloading !== null && downloading !== 'xlsx') || Boolean(rangeError)}
               onClick={() => void download('xlsx')}
             >
               Download Excel
@@ -397,6 +405,7 @@ export default function AuditPage() {
       <section aria-label="Filters" className="mb-5">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Input
+            ref={searchRef}
             label="Search"
             type="search"
             placeholder="Name, email, court or sport"

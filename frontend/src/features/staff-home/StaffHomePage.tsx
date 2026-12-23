@@ -12,9 +12,11 @@ import {
 import { Link } from 'react-router';
 import { Permission } from '@/auth/permissions';
 import { useCan, useSession } from '@/auth/useSession';
-import { Banner, Button, Card, PageHeader, Skeleton } from '@/components/ui';
+import { Banner, Card, PageHeader, Skeleton } from '@/components/ui';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import type { StaffHomeSummary, StartingSoonSlot } from '@/lib/api/types';
+import { useLoadError } from '@/layouts/StaffLayoutLoadError';
+import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
 import {
   formatDayHeading,
   formatTime,
@@ -45,13 +47,14 @@ export default function StaffHomePage() {
   const { me } = useSession();
   const canReviewIds = useCan(Permission.REVIEW_IDS);
   const canBlock = useCan(Permission.BLOCK_COURTS);
-  const { data: summary, isPending, isError, refetch, isRefetching } = useStaffHomeSummary();
+  const home = useStaffHomeSummary();
+  const { data: summary, isError, refetch } = home;
+  // Before the skeleton: the notice stays while its "Try again" runs.
+  const loadError = useLoadError(home);
 
   if (!me) return null;
 
-  if (isPending) return <HomeSkeleton />;
-
-  if (isError && !summary) {
+  if (loadError) {
     return (
       <>
         <PageHeader title={`Hello, ${firstName(me.full_name)}`} />
@@ -59,21 +62,13 @@ export default function StaffHomePage() {
           tone="danger"
           title="We couldn't load today's numbers."
           text="Check your connection and try again."
-          action={
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={RotateCw}
-              loading={isRefetching}
-              onClick={() => void refetch()}
-            >
-              Try again
-            </Button>
-          }
+          action={<RetryButton leadingIcon={RotateCw} onRetry={() => refetch()} />}
         />
       </>
     );
   }
+
+  if (!summary) return <HomeSkeleton />;
 
   const nextGames = summary.starting_soon?.slots.filter((g) => g.booked_count > 0) ?? [];
   const tasks = buildTasks(summary, { canReviewIds, canBlock });
@@ -97,15 +92,11 @@ export default function StaffHomePage() {
             title="Couldn't refresh"
             text="Showing the last numbers we got."
             action={
-              <Button
-                variant="secondary"
-                size="sm"
+              <RetryButton
                 leadingIcon={RotateCw}
-                loading={isRefetching}
-                onClick={() => void refetch()}
-              >
-                Try again
-              </Button>
+                onRetry={() => refetch()}
+                failedText="Still couldn't refresh."
+              />
             }
           />
         )}

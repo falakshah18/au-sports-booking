@@ -1,9 +1,10 @@
 import { ChevronLeft, ChevronRight, Clock, Search } from 'lucide-react';
-import { type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Avatar, Button, Chip, controlClasses, Spinner } from '@/components/ui';
 import type { AdminStudent } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatShortDate } from '@/lib/time';
+import { focusWasLost } from './focus';
 import { StatusTag } from './ManagePanel';
 import {
   FILTERS,
@@ -57,6 +58,12 @@ export function QueueList({
   const typed = searchLength(query.trim());
   const queryTooShort = typed > 0 && typed < MIN_SEARCH_LENGTH;
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const focusFirstRow = useRef(false);
+  function turnTo(next: number) {
+    if (next < 1 || next > lastPage) return;
+    focusFirstRow.current = true;
+    onPage(next);
+  }
   const first = (page - 1) * pageSize + 1;
   const last = Math.min(total, page * pageSize);
   return (
@@ -110,7 +117,17 @@ export function QueueList({
       ) : (
         // relative: the rows' sr-only words are clipped by this scroller instead of stretching the
         // page by 800 px (raters, 22 Dec 2026). Keyed by filter, so a new filter starts at the top.
-        <ul key={filter} className="relative max-h-[70dvh] overflow-y-auto">
+        <ul
+          key={filter}
+          ref={(ul) => {
+            // A new page replaced the list and the pager (review of #354, round 3): focus moves
+            // to its first student instead of <body>. A page already loaded keeps the pager.
+            if (!ul || !focusFirstRow.current) return;
+            focusFirstRow.current = false;
+            if (focusWasLost()) ul.querySelector('button')?.focus();
+          }}
+          className="relative max-h-[70dvh] overflow-y-auto"
+        >
           {students.map((student) => {
             const selected = student.id === selectedId;
             return (
@@ -150,8 +167,10 @@ export function QueueList({
             variant="ghost"
             size="sm"
             leadingIcon={ChevronLeft}
-            disabled={page <= 1}
-            onClick={() => onPage(page - 1)}
+            // aria-disabled, not disabled: the button that reaches the first or last page keeps
+            // focus (a disabled one drops it to <body>).
+            aria-disabled={page <= 1 || undefined}
+            onClick={() => turnTo(page - 1)}
           >
             Previous
           </Button>
@@ -162,8 +181,8 @@ export function QueueList({
             variant="ghost"
             size="sm"
             trailingIcon={ChevronRight}
-            disabled={page >= lastPage}
-            onClick={() => onPage(page + 1)}
+            aria-disabled={page >= lastPage || undefined}
+            onClick={() => turnTo(page + 1)}
           >
             Next
           </Button>

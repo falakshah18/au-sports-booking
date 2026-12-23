@@ -5,6 +5,8 @@ import { Banner, Button, Sheet, Spinner, useToast } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminSport, AdminSportPatch, SportChangePreview } from '@/lib/api/types';
 import { formatDate, formatTimeRange } from '@/lib/time';
+import { useLoadError } from '@/layouts/StaffLayoutLoadError';
+import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
 import { useChangePreview, useUpdateSport } from './queries';
 import {
   bookingsWord,
@@ -37,8 +39,12 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
   const closing = target.kind === 'close';
   const patch: AdminSportPatch = closing ? { is_active: false } : { court_count: target.to };
   const preview = useChangePreview({ id: sport.id, patch });
+  // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
+  const previewError = useLoadError(preview);
+  const previewFailed = preview.isError || Boolean(previewError);
   const update = useUpdateSport();
   const sending = useRef(false);
+  const body = useRef<HTMLDivElement>(null);
   const [checking, setChecking] = useState(false);
   const [changed, setChanged] = useState(false);
   const saving = checking || update.isPending;
@@ -49,7 +55,7 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
   const names = data ? sortedCourtNames(data.courts) : [];
 
   async function confirm() {
-    if (sending.current) return;
+    if (sending.current || preview.isPending || previewFailed) return;
     sending.current = true;
     const shown = data ? previewSignature(data) : null;
     setChecking(true);
@@ -112,7 +118,9 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
             variant={count ? 'danger' : 'primary'}
             leadingIcon={closing ? Ban : Archive}
             loading={saving}
-            disabled={preview.isPending || preview.isError}
+            // aria-disabled, not disabled: a re-check that fails on confirm turns this off while
+            // it has focus, and a disabled button drops focus to <body> (round 3).
+            aria-disabled={preview.isPending || previewFailed || undefined}
             onClick={() => void confirm()}
           >
             {confirmLabel}
@@ -123,7 +131,7 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
         </>
       }
     >
-      <div className="flex flex-col gap-4">
+      <div ref={body} className="flex flex-col gap-4">
         <p className="text-ink">
           {closing
             ? `Students won't see any of its ${courtsWord(sport.court_count)} until you reopen it. To close it for a few hours only, use Block courts instead.`
@@ -135,19 +143,23 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
             text="The bookings changed while this was open. Check the new numbers, then confirm again."
           />
         )}
-        {preview.isPending ? (
+        {preview.isPending && !previewError ? (
           <p className="flex items-center gap-2 text-slate">
             <Spinner size={20} label={null} />
             <span role="status">Checking bookings…</span>
           </p>
-        ) : preview.isError ? (
+        ) : previewFailed ? (
           <Banner
             tone="danger"
-            text={getErrorMessage(preview.error)}
+            text={getErrorMessage(preview.error ?? previewError)}
             action={
-              <Button size="sm" variant="secondary" onClick={() => void preview.refetch()}>
-                Try again
-              </Button>
+              <RetryButton
+                onRetry={() => preview.refetch()}
+                // The sheet's title: the page heading is behind the sheet.
+                focusTarget={() =>
+                  body.current?.closest('[role="alertdialog"]')?.querySelector<HTMLElement>('h2')
+                }
+              />
             }
           />
         ) : data ? (

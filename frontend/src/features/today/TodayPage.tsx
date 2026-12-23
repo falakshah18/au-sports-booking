@@ -16,6 +16,8 @@ import {
 import { POLL_STAFF_LIVE_MS } from '@/lib/constants';
 import { formatDayHeading, formatTime, formatTimeShort } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery, WIDE_QUERY } from '@/lib/useMediaQuery';
+import { useLoadError } from '@/layouts/StaffLayoutLoadError';
+import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
 import {
   boardColumns,
   courtLabel,
@@ -61,15 +63,10 @@ export default function TodayPage() {
   const isWide = useMediaQuery(WIDE_QUERY);
   const isTablet = useMediaQuery(TABLET_QUERY);
   const online = useOnline();
-  const {
-    data: board,
-    isPending,
-    isError,
-    refetch,
-    isRefetching,
-    dataUpdatedAt,
-    fetchStatus,
-  } = useTodayBoard();
+  const boardQuery = useTodayBoard();
+  const { data: board, isError, refetch, dataUpdatedAt, fetchStatus } = boardQuery;
+  // Before the skeleton: the notice stays while its "Try again" runs.
+  const loadError = useLoadError(boardQuery);
   // Offline, polling pauses silently: say so, instead of "updates every 15 seconds" over old data
   // (raters, 22 Dec 2026).
   const offline = !online || fetchStatus === 'paused';
@@ -80,7 +77,7 @@ export default function TodayPage() {
   const [hourTab, setHourTab] = useState<HourTab>('now');
   const [showEarlier, setShowEarlier] = useState(false);
   /** The board cell that opened the desktop panel: focus returns there when the panel closes. */
-  const rosterTrigger = useRef<HTMLButtonElement | null>(null);
+  const rosterTrigger = useRef<HTMLElement | null>(null);
   const rosterWasOpen = useRef(false);
   const focusSlot = selected;
   const selectedOnBoard =
@@ -108,8 +105,7 @@ export default function TodayPage() {
     if (document.activeElement === document.body) rosterTrigger.current?.focus();
   }, [isWide, desktopRosterOpen]);
 
-  if (isPending) return <TodaySkeleton />;
-  if (isError && !board) {
+  if (loadError) {
     return (
       <>
         <PageHeader title="Today" />
@@ -117,21 +113,13 @@ export default function TodayPage() {
           tone="danger"
           title="We couldn't load today's games."
           text="Check your connection and try again."
-          action={
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={RotateCw}
-              loading={isRefetching}
-              onClick={() => void refetch()}
-            >
-              Try again
-            </Button>
-          }
+          action={<RetryButton leadingIcon={RotateCw} onRetry={() => refetch()} />}
         />
       </>
     );
   }
+
+  if (!board) return <TodaySkeleton />;
 
   const sports = [...new Map(board.venues.map((v) => [v.sport_id, v.sport_name])).entries()];
   const courts = sport === 'all' ? board.venues : board.venues.filter((v) => v.sport_id === sport);
@@ -150,7 +138,8 @@ export default function TodayPage() {
       : null;
   const closeRoster = () => setSelected(null);
 
-  function pickFromSearch(slot: SelectedSlot) {
+  function pickFromSearch(slot: SelectedSlot, from: HTMLInputElement | null) {
+    rosterTrigger.current = from;
     const court = board!.venues.find((v) => v.venue_id === slot.venueId);
     if (court && sport !== 'all' && court.sport_id !== sport) setSport('all');
     setShowEarlier(true);
@@ -189,15 +178,11 @@ export default function TodayPage() {
         title="Couldn't refresh"
         text="Showing the last numbers we got."
         action={
-          <Button
-            variant="secondary"
-            size="sm"
+          <RetryButton
             leadingIcon={RotateCw}
-            loading={isRefetching}
-            onClick={() => void refetch()}
-          >
-            Try again
-          </Button>
+            onRetry={() => refetch()}
+            failedText="Still couldn't refresh."
+          />
         }
       />
     )
@@ -230,11 +215,12 @@ export default function TodayPage() {
   /* ── Desktop: courts × hours board + roster panel (or dialog when narrow) ── */
   if (isDesktop) {
     const firstOpen = firstOpenColumnIndex(columns, nowMs);
-    const from = showEarlier
-      ? 0
-      : Math.max(0, Math.min(firstOpen, columns.length - 1) - EARLIER_HOURS_SHOWN);
+    const folded = Math.max(0, Math.min(firstOpen, columns.length - 1) - EARLIER_HOURS_SHOWN);
+    const from = showEarlier ? 0 : folded;
     const visible = columns.slice(from);
-    const canFold = showEarlier || from > 0;
+    // Only when folding hides an hour: "Hide earlier times" after a search early in the day hid
+    // nothing, and the button vanished under focus when pressed (review of #354, round 3).
+    const canFold = folded > 0;
 
     return (
       <>

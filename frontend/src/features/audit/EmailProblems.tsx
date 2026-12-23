@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Banner, Button, Card, Skeleton, useToast } from '@/components/ui';
+import { focusMainContent } from '@/components/ui/useFocusTrap';
 import { useCan } from '@/auth/useSession';
 import { whenLabel } from '@/features/history/dates';
 import { getEmailOutboxSummary, listEmailOutbox, retryEmail } from '@/lib/api/endpoints';
@@ -9,6 +10,8 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { usePollWhileOnline } from '@/lib/polling';
 import { useSingleFlight } from '@/lib/useSingleFlight';
+import { useLoadError } from '@/layouts/StaffLayoutLoadError';
+import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
 import { delayedText, emailProblems, failedText, jobLine, templateLabel } from './emailCopy';
 
 /**
@@ -20,6 +23,7 @@ export function EmailProblems() {
   const canView = useCan('view_audit_log');
   const canRetry = useCan('manage_setup');
   const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const refetchInterval = usePollWhileOnline(60_000); // paused offline (lib/polling.ts)
 
   const summary = useQuery({
@@ -28,6 +32,8 @@ export function EmailProblems() {
     enabled: canView,
     refetchInterval,
   });
+  // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
+  const summaryError = useLoadError(summary);
   const problems = summary.data ? emailProblems(summary.data, summary.dataUpdatedAt) : null;
   const failed = useQuery({
     queryKey: [...queryKeys.admin.emailOutbox, 'failed'],
@@ -36,7 +42,7 @@ export function EmailProblems() {
   });
 
   if (!canView) return null;
-  if (summary.isPending) return <Skeleton className="mb-5 h-14 rounded-au" />;
+  if (summary.isPending && !summaryError) return <Skeleton className="mb-5 h-14 rounded-au" />;
   // Only with nothing to show: a failed refresh (offline, networkMode 'always') keeps what is here.
   if (!summary.data) {
     return (
@@ -44,12 +50,8 @@ export function EmailProblems() {
         className="mb-5"
         tone="danger"
         title="We couldn't check for email problems"
-        text={getErrorMessage(summary.error)}
-        action={
-          <Button size="sm" variant="secondary" onClick={() => void summary.refetch()}>
-            Try again
-          </Button>
-        }
+        text={getErrorMessage(summaryError ?? summary.error)}
+        action={<RetryButton onRetry={() => summary.refetch()} />}
       />
     );
   }
@@ -65,6 +67,7 @@ export function EmailProblems() {
           action={
             problems.failed > 0 ? (
               <Button
+                ref={toggleRef}
                 size="sm"
                 variant="secondary"
                 aria-expanded={open}
@@ -90,7 +93,12 @@ export function EmailProblems() {
             <>
               <ul aria-label="Emails that couldn't be sent">
                 {failed.data.items.map((email) => (
-                  <FailedEmailRow key={email.id} email={email} canRetry={canRetry} />
+                  <FailedEmailRow
+                    key={email.id}
+                    email={email}
+                    canRetry={canRetry}
+                    fallbackFocus={() => toggleRef.current}
+                  />
                 ))}
               </ul>
               {failed.data.total > failed.data.items.length && (
@@ -122,8 +130,46 @@ export function EmailProblems() {
  * One failed email and its "Try again". Each row has its own retry and its own guard: one guard
  * for the whole list dropped a second email's tap, silently, while the first was retrying.
  */
-function FailedEmailRow({ email, canRetry }: { email: EmailOutboxItem; canRetry: boolean }) {
+function FailedEmailRow({
+  email,
+  canRetry,
+  fallbackFocus,
+}: {
+  email: EmailOutboxItem;
+  canRetry: boolean;
+  /** Where focus goes when this row leaves with focus and no other row is left. */
+  fallbackFocus: () => HTMLElement | null;
+}) {
   const toast = useToast();
+  // A retried email leaves the list, "Try again" with it (review of #354, round 3): focus moves to
+  // the next email's "Try again" (else the one before, else "See emails", else the page heading),
+  // only if it was on this button, or on <body> after a tap on it.
+  const rowRef = useRef<HTMLLIElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const tapped = useRef(false);
+  const fallback = useRef(fallbackFocus);
+  useEffect(() => {
+    fallback.current = fallbackFocus;
+  });
+  useLayoutEffect(
+    () => () => {
+      const active = document.activeElement;
+      const lost = !active || active === document.body;
+      if (active !== buttonRef.current && !(tapped.current && lost)) return;
+      const row = rowRef.current;
+      const neighbour = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector(
+        'button',
+      );
+      queueMicrotask(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && now.isConnected) return;
+        const target = neighbour?.isConnected ? neighbour : fallback.current();
+        if (target?.isConnected) target.focus();
+        else focusMainContent();
+      });
+    },
+    [],
+  );
   const queryClient = useQueryClient();
   const retry = useMutation({
     mutationFn: () => retryEmail(email.id),
@@ -140,7 +186,10 @@ function FailedEmailRow({ email, canRetry }: { email: EmailOutboxItem; canRetry:
   // One retry however fast the taps (raters, 22 Dec 2026: a double tap sent two).
   const flight = useSingleFlight(retry.isPending);
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3 first:border-t-0">
+    <li
+      ref={rowRef}
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3 first:border-t-0"
+    >
       {/* Full width on a phone, so the button goes under the text (raters). */}
       <div className="min-w-0 flex-1 basis-full sm:basis-0">
         <p className="text-ink">
@@ -156,14 +205,25 @@ function FailedEmailRow({ email, canRetry }: { email: EmailOutboxItem; canRetry:
       </div>
       {canRetry && (
         <Button
+          ref={buttonRef}
           size="sm"
           variant="secondary"
           loading={retry.isPending}
-          onClick={() => flight.run((done) => retry.mutate(undefined, { onSettled: done }))}
+          onClick={() => {
+            tapped.current = true;
+            flight.run((done) =>
+              retry.mutate(undefined, {
+                onSettled: done,
+                onError: () => {
+                  tapped.current = false;
+                },
+              }),
+            );
+          }}
         >
-          Try again
+          {/* The space outside the hidden words: inside, the name read "Try againsending". */}
+          Try again{' '}
           <span className="sr-only">
-            {' '}
             sending the {templateLabel(email.template)} email to {email.to_email}
           </span>
         </Button>

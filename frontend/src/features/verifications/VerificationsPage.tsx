@@ -6,7 +6,10 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import { toIstDateString } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
+import { useLoadError } from '@/layouts/StaffLayoutLoadError';
+import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
 import { BulkDecisionPanel } from './BulkDecisionPanel';
+import { focusWasLost } from './focus';
 import { ManagePanel } from './ManagePanel';
 import { usePreloadPhotos } from './photos';
 import { useFilterCounts, useUserList } from './queries';
@@ -48,8 +51,32 @@ export default function VerificationsPage() {
   const [dateSaved, setDateSaved] = useState(0);
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (focusTitle > 0) titleRef.current?.focus();
+    // Only if focus went with the decided student's panel, never out of the search box.
+    if (focusTitle > 0 && focusWasLost()) titleRef.current?.focus();
   }, [focusTitle]);
+
+  // Controls that go away when used (review of #354, round 3), each followed by a focus move that
+  // happens only if focus fell to <body> with it: "Stop selecting" or a bulk approve that closes
+  // the panel (to "Select several", else the page heading); on phones a list row (to the student
+  // it opens) and "All students" (to that student's row in the list).
+  const selectSeveralRef = useRef<HTMLButtonElement>(null);
+  const [focusAfter, setFocusAfter] = useState<{
+    to: 'select-several' | 'student' | 'row';
+    n: number;
+  } | null>(null);
+  const focusNext = (to: 'select-several' | 'student' | 'row') =>
+    setFocusAfter((f) => ({ to, n: (f?.n ?? 0) + 1 }));
+  useEffect(() => {
+    if (!focusAfter || !focusWasLost()) return;
+    const target =
+      focusAfter.to === 'select-several'
+        ? selectSeveralRef.current
+        : focusAfter.to === 'student'
+          ? (document.getElementById('review-student-name') ??
+            document.getElementById('manage-student-name'))
+          : document.querySelector<HTMLElement>('section[aria-label="Students"] [aria-current]');
+    (target?.isConnected ? target : titleRef.current)?.focus();
+  }, [focusAfter]);
 
   // Server clock for "waited 5 h" and the earliest end date (the Home summary is polled anyway).
   const { data: summary } = useStaffHomeSummary();
@@ -69,7 +96,9 @@ export default function VerificationsPage() {
   const oldest = queue?.oldest_waiting_since ?? null;
   // Nothing loaded yet: never say "No one is waiting" or "all caught up" (raters, 22 Dec 2026: it
   // showed while the badge said 22).
-  const loading = listQuery.isPending || (!queue && waitingQuery.isPending);
+  // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
+  const listLoadError = useLoadError(listQuery);
+  const loading = (listQuery.isPending && !listLoadError) || (!queue && waitingQuery.isPending);
   // Once any list has arrived, a new search or filter loads inside the list (its own spinner)
   // instead of swapping the page for a skeleton, which unmounted the search box mid-typing.
   const [listSeen, setListSeen] = useState(false);
@@ -142,6 +171,7 @@ export default function VerificationsPage() {
     setSelectedId(id);
     setMobileList(false);
     setFocusReviewId(null);
+    if (!isDesktop) focusNext('student');
   }
 
   function step(delta: number, wrap = false) {
@@ -172,7 +202,12 @@ export default function VerificationsPage() {
 
   const bulkButton =
     waitingCount >= 2 && !selecting ? (
-      <Button variant="secondary" leadingIcon={ListChecks} onClick={() => setSelecting(true)}>
+      <Button
+        ref={selectSeveralRef}
+        variant="secondary"
+        leadingIcon={ListChecks}
+        onClick={() => setSelecting(true)}
+      >
         Select several
       </Button>
     ) : undefined;
@@ -207,21 +242,16 @@ export default function VerificationsPage() {
   const emptyList = emptyState(true, 'px-3 pt-4');
   // A refused search (or any failed load) is said as it is, never as "No students match". A failed
   // refresh of a list already on screen keeps the list (queries run with networkMode 'always').
-  const listError =
-    listQuery.isError && !listQuery.data ? (
-      <div className="p-3">
-        <Banner
-          tone="danger"
-          title="We couldn't load the students"
-          text={getErrorMessage(listQuery.error)}
-          action={
-            <Button size="sm" variant="secondary" onClick={() => void listQuery.refetch()}>
-              Try again
-            </Button>
-          }
-        />
-      </div>
-    ) : null;
+  const listError = listLoadError ? (
+    <div className="p-3">
+      <Banner
+        tone="danger"
+        title="We couldn't load the students"
+        text={getErrorMessage(listLoadError)}
+        action={<RetryButton onRetry={() => listQuery.refetch()} />}
+      />
+    </div>
+  ) : null;
 
   const list = (
     <QueueList
@@ -253,7 +283,7 @@ export default function VerificationsPage() {
         setFocusReviewId(null);
         if (!isDesktop) setMobileList(true);
       }}
-      loading={listQuery.isPending}
+      loading={listQuery.isPending && !listLoadError}
       selectedId={selected?.id ?? null}
       onSelect={select}
       nowMs={nowMs}
@@ -297,7 +327,10 @@ export default function VerificationsPage() {
       students={waiting}
       today={today}
       layout={layout}
-      onClose={() => setSelecting(false)}
+      onClose={() => {
+        setSelecting(false);
+        focusNext('select-several');
+      }}
       onDeciding={(ids) => ids.forEach((id) => ownDecisions.current.add(id))}
     />
   );
@@ -365,8 +398,12 @@ export default function VerificationsPage() {
       list={list}
       detail={detail}
       showBulkLink={Boolean(isWaitingView && bulkButton)}
-      onShowList={() => setMobileList(true)}
+      onShowList={() => {
+        setMobileList(true);
+        focusNext('row');
+      }}
       onSelectSeveral={() => setSelecting(true)}
+      selectSeveralRef={selectSeveralRef}
       titleRef={titleRef}
     />
   );
@@ -406,6 +443,7 @@ interface MobileViewProps {
   showBulkLink: boolean;
   onShowList: () => void;
   onSelectSeveral: () => void;
+  selectSeveralRef: RefObject<HTMLButtonElement | null>;
   /** The page heading: focus goes there when a saved end date removes the focused button. */
   titleRef: RefObject<HTMLHeadingElement | null>;
 }
@@ -421,6 +459,7 @@ function MobileView({
   showBulkLink,
   onShowList,
   onSelectSeveral,
+  selectSeveralRef,
   titleRef,
 }: MobileViewProps) {
   useEffect(() => {
@@ -455,6 +494,7 @@ function MobileView({
             </Button>
             {showBulkLink && (
               <Button
+                ref={selectSeveralRef}
                 variant="ghost"
                 size="sm"
                 leadingIcon={ListChecks}

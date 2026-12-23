@@ -1,6 +1,7 @@
 import { CalendarDays, Check, MapPin } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Banner, Button, Input, Radio, RadioGroup, useToast } from '@/components/ui';
+import { isApiError } from '@/lib/api/client';
 import { formatDate, hhmmToMinutes } from '@/lib/time';
 import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
@@ -20,7 +21,7 @@ import {
 import { PANEL_ACTIONS } from './BlockPanel';
 import { ClashSummary } from './ClashSummary';
 import { useDebouncedValue } from './hooks';
-import { useBlockUpdatePreview, useUpdateBlocks } from './queries';
+import { PartialUpdateError, useBlockUpdatePreview, useUpdateBlocks } from './queries';
 
 export interface EditBlockFormProps {
   group: BlockGroup;
@@ -35,6 +36,40 @@ export interface EditBlockFormProps {
  * affected); "Save" sends `confirm: true` with only the fields that changed, so the API keeps each
  * row's own value for the others (a day moved on its own stays where it is).
  */
+const listOf = (names: string[]) =>
+  new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(names);
+
+/**
+ * What an edit that failed part way did, court by court (review of #354, round 3, staff-r2-3).
+ * The API saves each court on its own, so the courts before the failure are changed (their
+ * bookings cancelled and the students emailed); the courts after it were never sent. The court
+ * that failed is unchanged when the API answered; with no answer (connection lost, a gateway
+ * timeout) it may have been saved, and the text says that instead of guessing.
+ */
+function partialEditText(error: PartialUpdateError, group: BlockGroup): string {
+  const name = (id: string) => group.rows.find((r) => r.id === id)?.venue_name ?? 'one court';
+  const saved = error.saved.flatMap((r) => r.block_ids);
+  const cancelled = error.saved.reduce((n, r) => n + r.affected_bookings_count, 0);
+  const reason = blockErrorText(error.reason);
+  const answered =
+    isApiError(error.reason) &&
+    error.reason.status > 0 &&
+    ![502, 504].includes(error.reason.status);
+  const parts = [`Changed on ${listOf(saved.map(name))}.`];
+  if (cancelled > 0) {
+    parts.push(
+      `${cancelled} ${cancelled === 1 ? 'booking was' : 'bookings were'} cancelled there and the students emailed.`,
+    );
+  }
+  if (answered) {
+    parts.push(`Not changed on ${listOf([error.failedId, ...error.notSent].map(name))}: ${reason}`);
+  } else {
+    parts.push(`${name(error.failedId)} may not have changed: ${reason}`);
+    if (error.notSent.length > 0) parts.push(`Not changed on ${listOf(error.notSent.map(name))}.`);
+  }
+  return parts.join(' ');
+}
+
 export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFormProps) {
   const toast = useToast();
   const [start, setStart] = useState(group.start);
@@ -201,7 +236,13 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         venueName={venueName}
       />
 
-      {update.error ? (
+      {update.error instanceof PartialUpdateError ? (
+        <Banner
+          tone="danger"
+          title="Only part of the block was changed"
+          text={partialEditText(update.error, group)}
+        />
+      ) : update.error ? (
         <Banner
           tone="danger"
           title="The block wasn't changed"
@@ -218,8 +259,9 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
           variant={count > 0 && !refused ? 'danger' : 'primary'}
           leadingIcon={Check}
           loading={update.isPending}
-          disabled={previewFailed}
-          aria-disabled={blocked || undefined}
+          // aria-disabled, not disabled: a check that fails after a failed save (offline) turned
+          // it off while it had focus, which drops focus to <body> (round 3).
+          aria-disabled={blocked || previewFailed || undefined}
         >
           {refused && preview.data
             ? conflictButtonLabel(preview.data.block_conflicts)

@@ -218,8 +218,8 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose, store }: Ne
               variant={block.affectedCount > 0 && !block.refused ? 'danger' : 'primary'}
               leadingIcon={Ban}
               loading={block.saving}
-              disabled={Boolean(block.previewError)}
-              aria-disabled={block.checking || undefined}
+              // aria-disabled, not disabled: see NewBlockForm (focus stays on it).
+              aria-disabled={block.checking || Boolean(block.previewError) || undefined}
               onClick={next}
             >
               {block.buttonLabel}

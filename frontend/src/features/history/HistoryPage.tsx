@@ -8,7 +8,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import {
   Banner,
   Button,
@@ -31,6 +31,8 @@ import type { ExportFormat, HistoryOutcome, HistoryParams, HistoryRow } from '@/
 import { officeReasonForStaff } from '@/lib/cancellationReason';
 import { isDeletedUserEmail } from '@/lib/deletedUser';
 import { addDays } from '@/lib/time';
+import { useLoadError } from '@/layouts/StaffLayoutLoadError';
+import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
 import { monthStart, serverToday, weekStart, whenLabel } from './dates';
 import { HistoryCharts } from './HistoryCharts';
 import { downloadHistory, useHistory } from './queries';
@@ -151,6 +153,16 @@ export default function HistoryPage() {
   // re-render, and three fast clicks saved two files (raters, 22 Dec 2026).
   const inFlight = useRef(false);
   const rangeErrorId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const tbodyRef = useRef<HTMLTableSectionElement>(null);
+  /** "Show everyone" goes away once used: focus moves to the search box (round 3). */
+  function showEveryone(event: MouseEvent<HTMLButtonElement>) {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === event.currentTarget) {
+      searchRef.current?.focus();
+    }
+    setStudent(null);
+  }
 
   // `GET /sports` nests the courts under their sport; `useVenues` flattens them.
   const sportOfCourt = new Map(sports.flatMap((s) => s.venues.map((v) => [v.id, s.name] as const)));
@@ -182,10 +194,38 @@ export default function HistoryPage() {
   };
   // A reversed custom range is never sent (the API would answer 422): it is flagged instead.
   const history = useHistory(params, { enabled: !rangeError });
+  // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
+  const historyError = useLoadError(history);
   const pages = history.data?.pages ?? [];
   const rows = pages.flatMap((p) => p.items);
   const total = pages[0]?.total ?? 0;
   const userSummary = pages[0]?.user_summary;
+
+  // "Show more" (review of #354, round 3): it goes away with the last page, so focus moves to the
+  // first row it added (only if focus went with it); a retry that fails again says so ("Still
+  // couldn't load more."), not the same words as before.
+  const paramsKey = JSON.stringify(params);
+  const [failedMore, setFailedMore] = useState({ key: '', count: 0 });
+  const moreFailures = failedMore.key === paramsKey ? failedMore.count : 0;
+  const focusRowAt = useRef<number | null>(null);
+  useEffect(() => {
+    const at = focusRowAt.current;
+    if (at === null || rows.length <= at) return;
+    focusRowAt.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    tbodyRef.current?.rows[at]?.querySelector<HTMLElement>('button, a')?.focus();
+  }, [rows.length]);
+  async function showMore() {
+    focusRowAt.current = rows.length;
+    const result = await history.fetchNextPage();
+    if (result.isError) {
+      focusRowAt.current = null;
+      setFailedMore({ key: paramsKey, count: moreFailures + 1 });
+    } else {
+      setFailedMore({ key: '', count: 0 });
+    }
+  }
 
   async function download(format: ExportFormat) {
     if (inFlight.current) return;
@@ -218,7 +258,9 @@ export default function HistoryPage() {
               variant="secondary"
               leadingIcon={Download}
               loading={downloading === 'csv'}
-              disabled={downloading !== null || Boolean(rangeError)}
+              // Only the other button is disabled: this one keeps focus while it works (loading
+              // makes it aria-disabled), as a disabled button drops focus to <body> (round 3).
+              disabled={(downloading !== null && downloading !== 'csv') || Boolean(rangeError)}
               onClick={() => void download('csv')}
             >
               Download spreadsheet
@@ -227,7 +269,7 @@ export default function HistoryPage() {
               variant="secondary"
               leadingIcon={Download}
               loading={downloading === 'xlsx'}
-              disabled={downloading !== null || Boolean(rangeError)}
+              disabled={(downloading !== null && downloading !== 'xlsx') || Boolean(rangeError)}
               onClick={() => void download('xlsx')}
             >
               Download Excel
@@ -247,6 +289,7 @@ export default function HistoryPage() {
             className="pointer-events-none absolute bottom-3.5 left-3.5 text-slate"
           />
           <Input
+            ref={searchRef}
             label="Search"
             hideLabel
             type="search"
@@ -359,7 +402,7 @@ export default function HistoryPage() {
             variant="ghost"
             size="sm"
             leadingIcon={X}
-            onClick={() => setStudent(null)}
+            onClick={showEveryone}
             className="ml-auto"
           >
             Show everyone
@@ -369,22 +412,18 @@ export default function HistoryPage() {
 
       {rangeError ? (
         <Banner tone="info" text="Fix the dates above to see bookings." />
-      ) : history.isPending ? (
+      ) : history.isPending && !historyError ? (
         <div className="flex flex-col gap-2" aria-busy="true">
           <Skeleton className="h-14 rounded-au" />
           <Skeleton className="h-14 rounded-au" />
           <Skeleton className="h-14 rounded-au" />
         </div>
-      ) : history.error && !history.data ? (
+      ) : historyError ? (
         <Banner
           tone="danger"
           title="We couldn't load the history"
-          text={getErrorMessage(history.error)}
-          action={
-            <Button size="sm" variant="secondary" onClick={() => void history.refetch()}>
-              Try again
-            </Button>
-          }
+          text={getErrorMessage(historyError)}
+          action={<RetryButton onRetry={() => history.refetch()} />}
         />
       ) : rows.length === 0 ? (
         <EmptyState
@@ -424,7 +463,7 @@ export default function HistoryPage() {
                 ))}
               </tr>
             </thead>
-            <tbody className="max-md:flex max-md:flex-col max-md:gap-3">
+            <tbody ref={tbodyRef} className="max-md:flex max-md:flex-col max-md:gap-3">
               {rows.map((row, index) => {
                 const o = outcome(row);
                 const last = index === rows.length - 1;
@@ -487,6 +526,7 @@ export default function HistoryPage() {
             {/* The rows shown stay; only the page that failed is said (it swapped the table out). */}
             {history.isFetchNextPageError && (
               <p className="text-[0.9375rem] font-semibold text-danger" role="alert">
+                {moreFailures > 1 ? "Still couldn't load more. " : ''}
                 {getErrorMessage(history.error)}
               </p>
             )}
@@ -495,7 +535,7 @@ export default function HistoryPage() {
                 variant="secondary"
                 size="sm"
                 loading={history.isFetchingNextPage}
-                onClick={() => void history.fetchNextPage()}
+                onClick={() => void showMore()}
               >
                 Show more
               </Button>

@@ -613,7 +613,11 @@ describe('ID checks — list, paging and the waiting-queue header', () => {
         u.verified_until >= mockToday(),
     ).length;
     expect(within(pager).getByText(`1–25 of ${total}`)).toBeInTheDocument();
-    expect(within(pager).getByRole('button', { name: 'Previous' })).toBeDisabled();
+    // Off but focusable (aria-disabled): the page button that reaches the end keeps focus.
+    expect(within(pager).getByRole('button', { name: 'Previous' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(
       screen.getByRole('button', { name: new RegExp(`^Approved\\s*${total}`) }),
     ).toBeInTheDocument();

@@ -40,6 +40,11 @@ export function BlockPanel({
     const fallbackTarget = fallbackFocusTo?.current;
     headingRef.current?.focus();
     return () => {
+      // Only if focus went with the panel (to <body>): a click on another card's Edit, which
+      // replaces the New block panel, keeps its own focus (it was moved to "New block", and an
+      // edit closed later sent focus there too; review of #354, round 3).
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
       const target = [returnTarget, previouslyFocused.current, fallbackTarget].find(
         (element): element is HTMLElement =>
           !!element && element !== document.body && element.isConnected,

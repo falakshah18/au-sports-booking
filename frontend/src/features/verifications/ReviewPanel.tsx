@@ -6,6 +6,7 @@ import { getAdminStudent } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent, IdCardSide, RejectionCode } from '@/lib/api/types';
 import { ExpiryLine } from './ExpiryLine';
+import { focusWasLost } from './focus';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
 import { PreviousRejectionNote } from './PreviousRejectionNote';
 import { useUpdateUserStatus } from './queries';
@@ -100,7 +101,9 @@ export function ReviewPanel({
   const focusTaken = useEffectEvent(() => onFocused?.());
   useEffect(() => {
     if (!focusOnMount) return;
-    headingRef.current?.focus();
+    // Only if focus went with the panel that closed: the admin may have moved to the search box
+    // during the A wait or a slow approve, and must keep it there (round 3, staff-r2-1).
+    if (focusWasLost()) headingRef.current?.focus();
     focusTaken();
   }, [focusOnMount]);
   const desktop = layout === 'desktop';

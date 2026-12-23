@@ -222,13 +222,16 @@ describe('the confirm sheet and its preview', () => {
     const dialog = await screen.findByRole('alertdialog');
     expect(await within(dialog).findByText('The preview broke.')).toBeVisible();
     const confirm = within(dialog).getByRole('button', { name: /^Close sport/ });
-    expect(confirm).toBeDisabled();
+    // Off, but focusable (round 3: a disabled button that has focus drops it to <body>).
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
     await user.click(confirm);
     expect(seen.changes).toBe(0);
 
     fail = false;
     await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
     await within(dialog).findByText(/cancels 1 booking/);
+    // The banner and its button are gone: focus is on the sheet's title, not <body>.
+    await waitFor(() => expect(within(dialog).getByRole('heading', { level: 2 })).toHaveFocus());
     await user.click(
       within(dialog).getByRole('button', { name: 'Close sport & cancel 1 booking' }),
     );
@@ -256,6 +259,8 @@ describe('the confirm sheet and its preview', () => {
     expect(await within(dialog).findByText('Not now.')).toBeVisible();
     expect(seen.changes).toBe(0);
     expect(screen.getByRole('alertdialog')).toBeVisible();
+    // Turned off while it had focus: focus stays on it, not <body> (round 3).
+    expect(within(dialog).getByRole('button', { name: 'Close sport' })).toHaveFocus();
   });
 
   it('closing the last open sport works and the page says so (students then see no sport)', async () => {

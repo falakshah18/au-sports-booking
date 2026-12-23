@@ -1,9 +1,10 @@
 import { IdCard, ImageOff, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, Segmented, Sheet } from '@/components/ui';
 import { idCardImageUrl } from '@/lib/api/endpoints';
 import type { IdCardSide } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
+import { focusWasLost } from './focus';
 import { PHOTO_ERROR_TEXT, photoSrc } from './photos';
 
 const SIDE_LABEL: Record<IdCardSide, string> = { front: 'Front', back: 'Back' };
@@ -29,6 +30,10 @@ function IdImage({ userId, name, side, imgClassName, boxClassName, onShape }: Id
     attempt: 0,
     status: 'loading',
   });
+  // "Try again" goes away as soon as it is pressed (review of #354, round 3): focus moves to the
+  // photo it reloads, and back to "Try again" if that fails too; never once the user has moved on.
+  const focusPhoto = useRef(false);
+  const focusRetry = useRef(false);
   return (
     <>
       {state.status === 'failed' ? (
@@ -37,13 +42,21 @@ function IdImage({ userId, name, side, imgClassName, boxClassName, onShape }: Id
           className={cn('flex flex-col items-center gap-2 px-4 text-slate', boxClassName)}
         >
           <ImageOff aria-hidden="true" size={28} strokeWidth={2} />
-          <span className="text-sm">{PHOTO_ERROR_TEXT}</span>
+          <span className="text-sm">
+            {state.attempt > 0 ? "The photo still couldn't load. Try again." : PHOTO_ERROR_TEXT}
+          </span>
           <Button
+            ref={(button) => {
+              if (!button || !focusRetry.current) return;
+              focusRetry.current = false;
+              if (focusWasLost()) button.focus();
+            }}
             variant="secondary"
             size="sm"
             leadingIcon={RotateCw}
             onClick={(event) => {
               event.stopPropagation();
+              focusPhoto.current = true;
               setState((s) => ({ attempt: s.attempt + 1, status: 'loading' }));
             }}
           >
@@ -61,6 +74,13 @@ function IdImage({ userId, name, side, imgClassName, boxClassName, onShape }: Id
           )}
           <img
             key={state.attempt}
+            ref={(img) => {
+              if (!img || !focusPhoto.current) return;
+              focusPhoto.current = false;
+              if (focusWasLost()) img.focus();
+            }}
+            // Focusable from code only, for the move above.
+            tabIndex={state.attempt > 0 ? -1 : undefined}
             src={photoSrc(userId, side, state.attempt)}
             alt={altText(side, name)}
             onLoad={(event) => {
@@ -68,7 +88,10 @@ function IdImage({ userId, name, side, imgClassName, boxClassName, onShape }: Id
               if (naturalWidth > 0 && naturalHeight > 0) onShape?.(naturalWidth > naturalHeight);
               setState((s) => ({ ...s, status: 'loaded' }));
             }}
-            onError={() => setState((s) => ({ ...s, status: 'failed' }))}
+            onError={(event) => {
+              focusRetry.current = event.currentTarget === document.activeElement;
+              setState((s) => ({ ...s, status: 'failed' }));
+            }}
             className={imgClassName}
           />
         </>

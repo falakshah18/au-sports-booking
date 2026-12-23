@@ -1,10 +1,11 @@
 import { CalendarDays, Check, ChevronRight, Eye, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Banner, Button, IconButton, useToast } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatShortDate } from '@/lib/time';
+import { focusWasLost } from './focus';
 import { IdThumb, IdZoomSheet } from './IdPhoto';
 import { useBulkApprove } from './queries';
 import { studentName, renewalLabel } from './verificationModel';
@@ -124,6 +125,12 @@ export function BulkDecisionPanel({
     }
   }
 
+  // "Select several" goes away when tapped (review of #354, round 3): focus moves to this title.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusWasLost()) titleRef.current?.focus();
+  }, []);
+
   return (
     <section
       aria-labelledby="bulk-title"
@@ -133,6 +140,8 @@ export function BulkDecisionPanel({
         <IconButton icon={X} label="Stop selecting" onClick={onClose} className="-ml-2" />
         <h2
           id="bulk-title"
+          ref={titleRef}
+          tabIndex={-1}
           className="flex-1 font-display text-[1.5rem] leading-tight font-normal text-ink"
         >
           Select students

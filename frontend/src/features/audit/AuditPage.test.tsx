@@ -108,6 +108,8 @@ describe('Activity log', () => {
     expect(last.searchParams.has('action_type')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await changes()).toBeVisible();
+    // The button went with the filters: focus is in the search box, not <body> (round 3).
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveFocus();
     expect(screen.getByRole('combobox', { name: 'Who' })).toHaveValue('');
     expect(screen.getByLabelText('From')).toHaveValue('');
   });
@@ -605,7 +607,9 @@ describe('Activity log: download (export, 22 Dec 2026)', () => {
     const spreadsheet = screen.getByRole('button', { name: 'Download spreadsheet' });
     await user.click(excel);
     await waitFor(() => expect(excel).toHaveAttribute('aria-busy', 'true'));
-    expect(excel).toBeDisabled();
+    // The one pressed is off but keeps focus (aria-disabled); the other is disabled (round 3).
+    expect(excel).toHaveAttribute('aria-disabled', 'true');
+    expect(excel).toHaveFocus();
     expect(spreadsheet).toBeDisabled();
     expect(spreadsheet).not.toHaveAttribute('aria-busy');
     release();

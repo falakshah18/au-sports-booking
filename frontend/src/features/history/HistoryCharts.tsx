@@ -4,6 +4,8 @@ import { getErrorMessage } from '@/lib/api/errors';
 import type { IsoDate } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatLongDate } from '@/lib/time';
+import { useLoadError } from '@/layouts/StaffLayoutLoadError';
+import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
 import {
   barPercent,
   chartRange,
@@ -114,10 +116,12 @@ function BarRow({
 export function HistoryCharts({ today }: { today: IsoDate }) {
   const range = chartRange(today);
   const analytics = useAnalytics({ from_date: range.from, to_date: range.to });
+  // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
+  const analyticsError = useLoadError(analytics);
   const headingId = useId();
 
   let body: ReactNode;
-  if (analytics.isPending) {
+  if (analytics.isPending && !analyticsError) {
     body = (
       <div className="grid gap-4 xl:grid-cols-2" aria-busy="true">
         <Skeleton className="h-56 rounded-au" />
@@ -130,12 +134,8 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
       <Banner
         tone="danger"
         title="We couldn't load the charts"
-        text={getErrorMessage(analytics.error)}
-        action={
-          <Button size="sm" variant="secondary" onClick={() => void analytics.refetch()}>
-            Try again
-          </Button>
-        }
+        text={getErrorMessage(analyticsError ?? analytics.error)}
+        action={<RetryButton onRetry={() => analytics.refetch()} />}
       />
     );
   } else {

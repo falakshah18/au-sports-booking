@@ -172,7 +172,8 @@ describe('BlocksPage — New block (desktop panel)', () => {
       'Early drills',
     );
     const button = within(panel).getByRole('button', { name: 'Block court' });
-    expect(button).toBeDisabled();
+    // Off (aria-disabled, so it keeps focus if it had it; round 3).
+    expect(button).toHaveAttribute('aria-disabled', 'true');
     await user.click(button);
     expect(within(panel).queryByText("The block wasn't saved")).not.toBeInTheDocument();
     expect(creates).toHaveLength(0);
@@ -329,7 +330,10 @@ describe('BlocksPage — Edit block', () => {
       { timeout: 5000 },
     );
     await waitFor(() =>
-      expect(within(panel).getByRole('button', { name: 'Save changes' })).toBeDisabled(),
+      expect(within(panel).getByRole('button', { name: 'Save changes' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
     );
     await user.click(within(panel).getByRole('button', { name: 'Save changes' }));
     expect(bodies.filter((b) => b.confirm === true)).toEqual([]);

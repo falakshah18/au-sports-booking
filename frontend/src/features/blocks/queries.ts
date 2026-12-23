@@ -20,6 +20,7 @@ import type {
   BlockInput,
   BlockListParams,
   BlockScope,
+  BlockUpdated,
   BlockUpdateInput,
   BlockUpdatePreview,
 } from '@/lib/api/types';
@@ -126,6 +127,30 @@ export function useCreateBlock() {
 }
 
 /** Edit one or more rows (one call per row when editing "only this day" of a multi-court block). */
+/**
+ * An edit of several rows (one per court) that failed after some were saved: each row is its own
+ * request, and the API saves each one on its own (its bookings cancelled and the students
+ * emailed), so the saved rows stay changed (review of #354, round 3, staff-r2-3).
+ */
+export class PartialUpdateError extends Error {
+  readonly reason: unknown;
+  /** The rows saved, with what each save cancelled. */
+  readonly saved: BlockUpdated[];
+  /** The row whose request failed: unchanged if the API answered, unknown if no answer came. */
+  readonly failedId: string;
+  /** The rows after it, never sent. */
+  readonly notSent: string[];
+
+  constructor(reason: unknown, saved: BlockUpdated[], failedId: string, notSent: string[]) {
+    super('The block was only partly changed.');
+    this.name = 'PartialUpdateError';
+    this.reason = reason;
+    this.saved = saved;
+    this.failedId = failedId;
+    this.notSent = notSent;
+  }
+}
+
 export function useUpdateBlocks() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -138,8 +163,15 @@ export function useUpdateBlocks() {
       input: Omit<BlockUpdateInput, 'confirm'>;
       scope: BlockScope;
     }) => {
-      const results = [];
-      for (const id of ids) results.push(await updateBlock(id, input, scope));
+      const results: BlockUpdated[] = [];
+      for (const [index, id] of ids.entries()) {
+        try {
+          results.push(await updateBlock(id, input, scope));
+        } catch (error) {
+          if (results.length === 0) throw error;
+          throw new PartialUpdateError(error, results, id, ids.slice(index + 1));
+        }
+      }
       return results;
     },
     onSettled: () => invalidateAfterBlockChange(queryClient),
