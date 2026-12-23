@@ -24,20 +24,34 @@ export function readPosition(): Promise<PositionReading> {
       reject(new ApiError(0, 'LOCATION_UNAVAILABLE', UNAVAILABLE));
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) =>
-        resolve({
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-          accuracy_m: coords.accuracy,
-        }),
-      (failure) =>
-        reject(
-          failure.code === failure.PERMISSION_DENIED
-            ? new ApiError(0, 'LOCATION_BLOCKED', BLOCKED)
-            : new ApiError(0, 'LOCATION_UNAVAILABLE', UNAVAILABLE),
-        ),
-      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
-    );
+    try {
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => {
+          if (
+            !Number.isFinite(coords.latitude) ||
+            !Number.isFinite(coords.longitude) ||
+            !Number.isFinite(coords.accuracy)
+          ) {
+            reject(new ApiError(0, 'LOCATION_UNAVAILABLE', UNAVAILABLE));
+            return;
+          }
+          resolve({
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            accuracy_m: coords.accuracy,
+          });
+        },
+        (failure) =>
+          reject(
+            failure.code === failure.PERMISSION_DENIED
+              ? new ApiError(0, 'LOCATION_BLOCKED', BLOCKED)
+              : new ApiError(0, 'LOCATION_UNAVAILABLE', UNAVAILABLE),
+          ),
+        { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
+      );
+    } catch {
+      // Some browsers throw SecurityError instead of calling the failure callback.
+      reject(new ApiError(0, 'LOCATION_BLOCKED', BLOCKED));
+    }
   });
 }

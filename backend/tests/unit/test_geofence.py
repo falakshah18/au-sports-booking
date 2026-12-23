@@ -207,7 +207,7 @@ def test_staff_are_never_checked(role: Role) -> None:
 
 def test_nothing_is_checked_while_the_geofence_is_off() -> None:
     off = _config()
-    off.GEOFENCE_ENABLED = False  # type: ignore[misc]
+    off.GEOFENCE_ENABLED = False
     _check(point=FAR_AWAY, config=off)
     _check(point=None, accuracy=None, config=off)
 

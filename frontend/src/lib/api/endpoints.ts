@@ -228,8 +228,13 @@ export const getQuota = (date?: IsoDate, opts?: RequestOpts) =>
 const postBooking = (input: CreateBookingInput) =>
   apiFetch<Booking>('/bookings', { method: 'POST', body: input });
 
-/** Set once the server has said this visit's bookings need a position, so later ones send it first. */
+/** Set once a position has been read for this visit, so later bookings send one first. */
 let positionRequired = false;
+
+/** Forget that this visit needed a position (sign-out or an expired session). */
+export function resetLocationRequirement(): void {
+  positionRequired = false;
+}
 
 /**
  * `POST /bookings` — books the whole court. 409 SLOT_FULL if someone just booked it.
@@ -245,10 +250,11 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       return await postBooking(input);
     } catch (error) {
       if (!isApiError(error, 'LOCATION_REQUIRED')) throw error;
-      positionRequired = true;
     }
   }
-  return postBooking({ ...input, ...(await readPosition()) });
+  const position = await readPosition();
+  positionRequired = true;
+  return postBooking({ ...input, ...position });
 }
 
 /** `GET /me/bookings` */

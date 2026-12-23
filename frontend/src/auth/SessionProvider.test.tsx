@@ -2,10 +2,11 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/components/ui/toast/ToastProvider';
 import { loadPhotoDraft, savePhotoDraft } from '@/features/onboarding/draft';
 import { SESSION_EXPIRED_EVENT } from '@/lib/api/client';
+import * as endpoints from '@/lib/api/endpoints';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
@@ -75,6 +76,7 @@ function startOnboarding(userId: string) {
 
 describe('SessionProvider: a shared device never hands one student’s onboarding to the next', () => {
   it('forgets the onboarding draft on sign-out', async () => {
+    const resetLocation = vi.spyOn(endpoints, 'resetLocationRequirement');
     const user = userEvent.setup();
     renderSession();
     const signOut = await screen.findByRole('button', { name: /Sign out/ });
@@ -85,6 +87,8 @@ describe('SessionProvider: a shared device never hands one student’s onboardin
     expect(await screen.findByText('Sign-in page')).toBeInTheDocument();
     expect(sessionStorage.getItem('onboarding-draft')).toBeNull();
     expect(loadPhotoDraft('u-student-new')).toEqual({});
+    expect(resetLocation).toHaveBeenCalled();
+    resetLocation.mockRestore();
   });
 
   it('forgets the onboarding draft when the session ends', async () => {

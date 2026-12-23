@@ -121,4 +121,55 @@ describe('createBooking and the campus check', () => {
     fetchMock.mockResolvedValueOnce(required());
     await expect(createBooking(input)).rejects.toMatchObject({ code: 'LOCATION_UNAVAILABLE' });
   });
+
+  it('treats a browser that throws instead of calling back as blocked', async () => {
+    const { createBooking } = await load();
+    getCurrentPosition.mockImplementation(() => {
+      throw new Error('SecurityError');
+    });
+    fetchMock.mockResolvedValueOnce(required());
+    await expect(createBooking(input)).rejects.toMatchObject({ code: 'LOCATION_BLOCKED' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send a reading the browser could not make finite', async () => {
+    const { createBooking } = await load();
+    getCurrentPosition.mockImplementation((ok: (p: unknown) => void) =>
+      ok({ coords: { latitude: Number.NaN, longitude: 72.553, accuracy: 12 } }),
+    );
+    fetchMock.mockResolvedValueOnce(required());
+    await expect(createBooking(input)).rejects.toMatchObject({ code: 'LOCATION_UNAVAILABLE' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not remember the requirement when the position read fails', async () => {
+    const { createBooking } = await load();
+    getCurrentPosition.mockImplementation(
+      (_ok: unknown, fail: (e: { code: number; PERMISSION_DENIED: number }) => void) =>
+        fail({ code: 1, PERMISSION_DENIED: 1 }),
+    );
+    fetchMock.mockResolvedValueOnce(required());
+    await expect(createBooking(input)).rejects.toMatchObject({ code: 'LOCATION_BLOCKED' });
+
+    getCurrentPosition.mockReset();
+    reading(23.0371, 72.553, 12);
+    fetchMock.mockResolvedValueOnce(json(booking, 201));
+    await expect(createBooking(input)).resolves.toEqual(booking);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(bodyOf(1)).toEqual(input);
+  });
+
+  it('forgets the visit requirement when the session ends', async () => {
+    const { createBooking, resetLocationRequirement } = await load();
+    reading(23.0371, 72.553, 12);
+    fetchMock
+      .mockResolvedValueOnce(required())
+      .mockResolvedValueOnce(json(booking, 201))
+      .mockResolvedValueOnce(json(booking, 201));
+    await createBooking(input);
+    resetLocationRequirement();
+    await createBooking(input);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(bodyOf(2)).toEqual(input);
+  });
 });
