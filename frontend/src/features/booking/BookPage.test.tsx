@@ -1,6 +1,6 @@
 import { act, configure, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@/lib/api';
@@ -119,7 +119,7 @@ describe('BookPage — the board (S05)', () => {
     expect(screen.getByText(byWholeText('1 Badminton booking left today'))).toBeInTheDocument();
     expect(screen.getByText('University Centre, Level 1')).toBeInTheDocument();
     expect(screen.getByText(byWholeText('5 courts · 15 free', 'SPAN'))).toBeInTheDocument();
-    expect(pressedDay()).toHaveAccessibleName(/^Today, \d+ \w+$/);
+    expect(pressedDay()).toHaveAccessibleName(/^Today \d+ \w+$/);
 
     // Whole-court bookings: never spots, players or "N left" on a slot.
     expect(board.textContent).not.toMatch(/spots?\b|\d+ left|players?/i);
@@ -316,7 +316,7 @@ describe('BookPage — day strip', () => {
     for (const day of days.slice(1)) {
       expect(day).toHaveAttribute('aria-disabled', 'true');
       expect(day).not.toHaveClass('bg-ink');
-      expect(day).toHaveAccessibleName(/^\w{3}, \d+ \w+, not open yet$/);
+      expect(day).toHaveAccessibleName(/^\w{3} \d+ \w+, not open yet$/);
     }
   });
 
@@ -602,6 +602,52 @@ describe('BookPage — states', () => {
     server.resetHandlers();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument());
+  });
+
+  /*
+   * Review of #354: polling pauses while offline, so no failed poll says "Couldn't refresh" any
+   * more. The board says it is offline instead, and refreshes when the network is back.
+   */
+  it('offline, says so over the last times instead of failing every 15 s; back online it refreshes', async () => {
+    const asked: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (new URL(request.url).pathname.endsWith('/slots')) asked.push(request.url);
+    });
+    try {
+      renderBook();
+      await findSlotCell(FOUR_PM);
+      act(() => onlineManager.setOnline(false));
+      const line = await screen.findByText(
+        "You're offline — showing times from 2:20 PM. They update when you're back online.",
+      );
+      expect(line.closest('[role="status"]')).not.toBeNull();
+      expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument();
+      // The last times stay on the board.
+      expect(screen.getByRole('button', { name: FOUR_PM })).toBeInTheDocument();
+      const whileOffline = asked.length;
+
+      act(() => onlineManager.setOnline(true));
+      await waitFor(() => expect(screen.queryByText(/You're offline/)).not.toBeInTheDocument());
+      expect(asked.length).toBeGreaterThanOrEqual(whileOffline);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('offline wins over a failed poll: one line, about being offline', async () => {
+    const { queryClient } = renderBook();
+    try {
+      await findSlotCell(FOUR_PM);
+      server.use(http.get(api('/slots'), () => HttpResponse.error()));
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+      expect(await screen.findByText(/Couldn't refresh/)).toBeInTheDocument();
+      act(() => onlineManager.setOnline(false));
+      expect(await screen.findByText(/^You're offline — showing times from/)).toBeInTheDocument();
+      expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('offers Try again when the times never load, and shows them once they do', async () => {

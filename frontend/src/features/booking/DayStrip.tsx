@@ -19,10 +19,15 @@ export interface DayStripProps {
  * ink chip with white text. Days outside the booking window are dimmed, `aria-disabled` and named
  * "…, not open yet"; they stay reachable so a keyboard or screen reader user hears why.
  *
- * Raters, 22 Dec 2026: each day is named in one `aria-label` ("Today, 11 December"; Chrome put a
- * space before the comma when it joined the stacked lines), every day is at least 44px wide and
- * the strip scrolls on a 320px screen instead of squeezing "Today" out of its chip, and the
- * selected day uses the system highlight in Windows high contrast.
+ * Raters, 22 Dec 2026: each day is named in one `aria-label` (Chrome put a space before the comma
+ * when it joined the stacked lines), every day is at least 44px wide and the strip scrolls on a
+ * 320px screen instead of squeezing "Today" out of its chip, and the selected day uses the system
+ * highlight in Windows high contrast.
+ *
+ * Label in name (WCAG 2.5.3; axe `label-content-name-mismatch`, CI 23 Dec 2026): the name starts
+ * with exactly the words on the button, "Fri 25" → "Fri 25 December, not open yet", so a speech
+ * input user can say what they see. A space sits between the two lines: whitespace between flex
+ * items is not drawn, but without it axe read the button as "Fri25", which is in no name.
  */
 export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStripProps) {
   const days = stripDays(today, advanceDays);
@@ -40,7 +45,7 @@ export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStr
             <button
               key={day.date}
               type="button"
-              aria-label={`${day.label}, ${day.dayOfMonth} ${day.month}${day.open ? '' : ', not open yet'}`}
+              aria-label={`${day.label} ${day.dayOfMonth} ${day.month}${day.open ? '' : ', not open yet'}`}
               aria-pressed={day.open ? on : undefined}
               aria-disabled={day.open ? undefined : true}
               data-date={day.date}
@@ -69,7 +74,7 @@ export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStr
                 )}
               >
                 {day.label}
-              </span>
+              </span>{' '}
               <span
                 className={cn(
                   'text-[1.25rem] leading-[1.1] font-semibold tabular-nums',

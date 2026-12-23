@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { labelInNameMismatch } from '@/test/a11y';
 import { DayStrip } from './DayStrip';
 
 const TODAY = '2026-12-11'; // a Friday
@@ -27,9 +28,9 @@ describe('DayStrip', () => {
       '2026-12-16',
       '2026-12-17',
     ]);
-    expect(days[0]).toHaveAccessibleName('Today, 11 December');
-    expect(days[1]).toHaveAccessibleName('Sat, 12 December');
-    expect(days[3]).toHaveAccessibleName('Mon, 14 December, not open yet');
+    expect(days[0]).toHaveAccessibleName('Today 11 December');
+    expect(days[1]).toHaveAccessibleName('Sat 12 December');
+    expect(days[3]).toHaveAccessibleName('Mon 14 December, not open yet');
   });
 
   it('draws the selected day as an ink chip and marks it pressed', () => {
@@ -78,7 +79,7 @@ describe('DayStrip', () => {
       <DayStrip today="2026-12-29" selected="2026-12-29" advanceDays={6} onSelect={onSelect} />,
     );
     const days = within(screen.getByRole('group', { name: 'Day' })).getAllByRole('button');
-    expect(days[3]).toHaveAccessibleName('Fri, 1 January');
+    expect(days[3]).toHaveAccessibleName('Fri 1 January');
     expect(days[3]).toHaveAttribute('data-date', '2027-01-01');
   });
 });
@@ -91,8 +92,8 @@ describe('DayStrip', () => {
 describe('DayStrip: names, small screens, high contrast', () => {
   it('names each day in one string, so no browser adds a space before the comma', () => {
     const { days } = renderStrip();
-    expect(days[0]).toHaveAttribute('aria-label', 'Today, 11 December');
-    expect(days[3]).toHaveAttribute('aria-label', 'Mon, 14 December, not open yet');
+    expect(days[0]).toHaveAttribute('aria-label', 'Today 11 December');
+    expect(days[3]).toHaveAttribute('aria-label', 'Mon 14 December, not open yet');
   });
 
   it('keeps every day at least 44px wide and scrolls the strip instead of squeezing it', () => {
@@ -125,5 +126,57 @@ describe('DayStrip: names, small screens, high contrast', () => {
     }
     const open = days.find((day) => !day.hasAttribute('aria-disabled'))!;
     expect(open).not.toHaveClass('forced-colors:border-[GrayText]');
+  });
+});
+
+/*
+ * CI, 23 Dec 2026: axe 4.14 flagged every day button (label-content-name-mismatch, serious). axe
+ * joins the two stacked lines with no space ("Fri25"), and that was not a phrase of the name
+ * ("Fri, 25 December, not open yet"). The name now starts with exactly the words on the button
+ * ("Fri 25 December, not open yet"), and a space between the lines (not drawn: whitespace between
+ * flex items is not rendered) keeps the drawn words apart for axe and speech input.
+ */
+describe('DayStrip: the name starts with the words on the button (WCAG 2.5.3)', () => {
+  const shown = (day: HTMLElement) => (day.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+  it.each([
+    ['today selected, two days open', TODAY, TODAY, 2],
+    ['another day selected', TODAY, '2026-12-12', 2],
+    ['only today open', TODAY, TODAY, 0],
+    ['every day open', TODAY, '2026-12-17', 6],
+    ['across a month and year end', '2026-12-29', '2026-12-31', 3],
+  ])('%s: every day button', (_case, today, selected, advanceDays) => {
+    render(
+      <DayStrip today={today} selected={selected} advanceDays={advanceDays} onSelect={vi.fn()} />,
+    );
+    const days = within(screen.getByRole('group', { name: 'Day' })).getAllByRole('button');
+    expect(days).toHaveLength(7);
+    for (const day of days) {
+      const name = day.getAttribute('aria-label') ?? '';
+      // "Fri 25" is the start of "Fri 25 December, not open yet", word for word.
+      expect(shown(day)).toMatch(/^(Today|Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}$/);
+      expect(name.startsWith(`${shown(day)} `)).toBe(true);
+      expect(day).toHaveAccessibleName(name);
+      // And the way axe reads it in a real browser (spans joined with no space).
+      expect(labelInNameMismatch(day)).toBeNull();
+    }
+  });
+
+  it('names today, an open day and a closed day with no comma after the weekday', () => {
+    const { days } = renderStrip();
+    expect(days[0]).toHaveAccessibleName('Today 11 December');
+    expect(days[1]).toHaveAccessibleName('Sat 12 December');
+    expect(days[3]).toHaveAccessibleName('Mon 14 December, not open yet');
+  });
+
+  it('the space between the two lines is a plain text node, so nothing new is drawn', () => {
+    const { days } = renderStrip();
+    for (const day of days) {
+      const [label, gap, date] = Array.from(day.childNodes);
+      expect(label).toBeInstanceOf(HTMLSpanElement);
+      expect(gap.nodeType).toBe(Node.TEXT_NODE);
+      expect(gap.textContent).toBe(' ');
+      expect(date).toBeInstanceOf(HTMLSpanElement);
+    }
   });
 });

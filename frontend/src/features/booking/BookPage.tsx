@@ -1,4 +1,4 @@
-import { CalendarX2, CircleAlert, CircleCheck, MapPin, Undo2 } from 'lucide-react';
+import { CalendarX2, CircleAlert, CircleCheck, MapPin, Undo2, WifiOff } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -20,6 +20,7 @@ import {
   useSports,
 } from '@/lib/api';
 import type { BookableSport, Booking, CourtSlots, IsoDate, Me, Slot } from '@/lib/api/types';
+import { useOnline } from '@/lib/polling';
 import { formatTime, toIstDateString } from '@/lib/time';
 import { BookingRail } from './BookingRail';
 import { BookingSuccess } from './BookingSuccess';
@@ -99,6 +100,8 @@ export default function BookPage() {
     return date === today ? undefined : date;
   });
   const slotsQuery = useSlots(sportId, viewDate);
+  // Polling pauses while offline (lib/polling.ts), so no failed poll says so: the board does.
+  const online = useOnline();
   const quotaQuery = useQuota(viewDate);
   const myBookingsQuery = useMyBookings();
   const grid = slotsQuery.data;
@@ -500,7 +503,19 @@ export default function BookPage() {
           }}
         />
       )}
-      {couldntRefresh(slotsQuery) && grid && (
+      {!online && grid && (
+        <p
+          role="status"
+          className="mt-3 flex items-start gap-1.5 text-[0.9375rem] leading-snug text-amber"
+        >
+          <WifiOff aria-hidden="true" size={18} strokeWidth={2} className="mt-0.5 shrink-0" />
+          <span>
+            You&apos;re offline — showing times from {formatTime(grid.server_time)}. They update
+            when you&apos;re back online.
+          </span>
+        </p>
+      )}
+      {online && couldntRefresh(slotsQuery) && grid && (
         <div
           role="status"
           className="mt-3 flex flex-wrap items-center gap-x-3 text-[0.9375rem] text-amber"

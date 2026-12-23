@@ -12,6 +12,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { POLL_SLOTS_MS, POLL_STAFF_SUMMARY_MS } from '@/lib/constants';
+import { usePollWhileOnline } from '@/lib/polling';
 import {
   cancelBooking,
   createBooking,
@@ -101,15 +102,19 @@ export function useTerms() {
 
 /* ───────────────────────────── Booking ───────────────────────────── */
 
-/** Slot grid for one sport and day; polls every 15 s (ADR-007). Disabled until a sport is picked. */
+/**
+ * Slot grid for one sport and day; polls every 15 s while online (ADR-007; paused offline and
+ * refetched on reconnect, `lib/polling.ts`). Disabled until a sport is picked.
+ */
 export function useSlots(sportId: number | undefined, date?: IsoDate) {
+  const refetchInterval = usePollWhileOnline(POLL_SLOTS_MS);
   return useQuery({
     queryKey: queryKeys.slots.grid(sportId, date),
     queryFn: ({ signal }) => getSlots(sportId!, date, { signal }),
     enabled: sportId !== undefined,
     // Switching sport keeps the old grid on screen until the new one arrives.
     placeholderData: keepPreviousData,
-    refetchInterval: POLL_SLOTS_MS,
+    refetchInterval,
     staleTime: 5_000,
   });
 }
@@ -209,10 +214,11 @@ export function useSettings(options: { enabled?: boolean } = {}) {
 
 /** Staff Home summary; also feeds the "ID checks" badge in the staff navigation. */
 export function useStaffHomeSummary(options: { enabled?: boolean } = {}) {
+  const refetchInterval = usePollWhileOnline(POLL_STAFF_SUMMARY_MS);
   return useQuery({
     queryKey: queryKeys.admin.home,
     queryFn: ({ signal }) => getStaffHome({ signal }),
-    refetchInterval: POLL_STAFF_SUMMARY_MS,
+    refetchInterval,
     staleTime: 10_000,
     enabled: options.enabled ?? true,
   });

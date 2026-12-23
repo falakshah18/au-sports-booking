@@ -7,6 +7,7 @@ import { submitOnboarding } from '@/lib/api/endpoints';
 import { meQueryOptions } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Me, OnboardingInput } from '@/lib/api/types';
+import { usePollWhileOnline } from '@/lib/polling';
 
 /** How often the waiting page re-checks `GET /me` so it moves on by itself once approved. */
 export const PENDING_RECHECK_MS = 30_000;
@@ -39,12 +40,14 @@ export function useSubmitOnboarding() {
 }
 
 /**
- * Re-checks `GET /me` on the waiting page every 30 s and when the tab regains focus (shares the
- * session's cache entry; `staleTime: 0` so a focus always refetches). When the status turns
- * APPROVED it shows the toast; the route guard then moves the student to `/book`.
+ * Re-checks `GET /me` on the waiting page every 30 s while online, when the tab regains focus and
+ * when the device is back online (shares the session's cache entry; `staleTime: 0` so a focus
+ * always refetches). When the status turns APPROVED it shows the toast; the route guard then
+ * moves the student to `/book`.
  */
 export function useMeRecheck(intervalMs = PENDING_RECHECK_MS) {
   const queryClient = useQueryClient();
+  const refetchInterval = usePollWhileOnline(intervalMs);
   const toast = useToast();
   useEffect(() => {
     let announced = false;
@@ -66,7 +69,7 @@ export function useMeRecheck(intervalMs = PENDING_RECHECK_MS) {
   return useQuery({
     ...meQueryOptions(),
     staleTime: 0,
-    refetchInterval: intervalMs,
+    refetchInterval,
     refetchOnWindowFocus: true,
   });
 }

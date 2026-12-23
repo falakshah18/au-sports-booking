@@ -44,12 +44,26 @@ export function IdPhotoTile({
   const SideWord = side === 'front' ? 'Front' : 'Back';
   /** The tile; its one button (Add or Retake) is found inside it to give focus back. */
   const tileRef = useRef<HTMLDivElement>(null);
-  /** The student opened the picker from this tile: keep focus here through the swap of buttons. */
+  /**
+   * A file was just picked from this tile: keep focus here through the swap of buttons. Set when
+   * the file arrives, not when the picker opens (review of #354): a picker closed without a file
+   * then leaves nothing behind, in every browser, and no later change pulls focus to the tile.
+   */
   const keepFocus = useRef(false);
-  const openPicker = () => {
-    keepFocus.current = true;
-    inputRef.current?.click();
-  };
+  const openPicker = () => inputRef.current?.click();
+
+  // A cancelled picker (the `cancel` event: Chromium, Firefox, Safari 16.4+) also drops a flag
+  // that is still set, e.g. from a pick that changed nothing on the page. React has no `onCancel`
+  // for inputs, so it is listened to directly.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    const onCancel = () => {
+      keepFocus.current = false;
+    };
+    input.addEventListener('cancel', onCancel);
+    return () => input.removeEventListener('cancel', onCancel);
+  }, []);
   const [preview, setPreview] = useState<{ blob: Blob; url: string } | null>(null);
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
 
@@ -88,6 +102,7 @@ export function IdPhotoTile({
       onChange={(event) => {
         const file = event.target.files?.[0];
         event.target.value = ''; // picking the same file again still fires onChange
+        keepFocus.current = Boolean(file);
         if (file) onSelectFile(file);
       }}
     />

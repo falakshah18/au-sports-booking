@@ -14,6 +14,7 @@ import type {
   UserListParams,
 } from '@/lib/api/types';
 import { POLL_STAFF_QUEUE_MS } from '@/lib/constants';
+import { pollWhileOnline, useOnline } from '@/lib/polling';
 import { FILTERS, paramsFor } from './verificationModel';
 
 function userListOptions(params: UserListParams) {
@@ -21,13 +22,15 @@ function userListOptions(params: UserListParams) {
     queryKey: queryKeys.admin.users(params),
     queryFn: ({ signal }: { signal: AbortSignal }) => listUsers(params, { signal }),
     staleTime: 10_000,
-    // The waiting queue refetches every 30 s so new students show up without a reload
-    // (it is also refetched after every decision, see `useInvalidateUsers`).
-    refetchInterval: params.status === 'PENDING' ? POLL_STAFF_QUEUE_MS : undefined,
+    // The waiting queue refetches every 30 s while online so new students show up without a
+    // reload (it is also refetched after every decision, see `useInvalidateUsers`). Every hook
+    // that uses these options calls `useOnline()`, so going offline pauses it at once.
+    refetchInterval: pollWhileOnline(params.status === 'PENDING' && POLL_STAFF_QUEUE_MS),
   };
 }
 
 export function useUserList(params: UserListParams) {
+  useOnline();
   return useQuery(userListOptions(params));
 }
 
@@ -36,6 +39,7 @@ export function useUserList(params: UserListParams) {
  * cache entry the list uses when that chip is open on page 1).
  */
 export function useFilterCounts(q: string) {
+  useOnline();
   return useQueries({
     queries: FILTERS.map((f) => userListOptions(paramsFor(f.id, q))),
     combine: (results) =>

@@ -136,6 +136,53 @@ describe('offline behaviour', () => {
     ).toEqual([]);
   });
 
+  /*
+   * Review of #354: TanStack turns `refetchOnReconnect` off by default when `networkMode` is
+   * 'always', so nothing on screen refreshed when the network came back. It is on again.
+   */
+  it('back online, a stale query refetches once (refetchOnReconnect stays on)', async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    client.mount(); // as QueryClientProvider does: listens to online changes
+    const queryFn = vi.fn(() => Promise.resolve(Date.now()));
+    const observer = new QueryObserver(client, {
+      queryKey: ['reconnect'],
+      queryFn,
+      staleTime: 5_000,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    expect(client.getDefaultOptions().queries!.refetchOnReconnect).toBe(true);
+
+    onlineManager.setOnline(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    onlineManager.setOnline(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    client.unmount();
+  });
+
+  it('back online, data that is still fresh is not fetched again (no burst on a flapping network)', async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    client.mount();
+    const queryFn = vi.fn(() => Promise.resolve(Date.now()));
+    const observer = new QueryObserver(client, { queryKey: ['fresh'], queryFn, staleTime: 5_000 });
+    const unsubscribe = observer.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 5; i += 1) {
+      onlineManager.setOnline(false);
+      await vi.advanceTimersByTimeAsync(200);
+      onlineManager.setOnline(true);
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    client.unmount();
+  });
+
   it('offline, a query fetches and ends in an error the page can show, not a spinner forever', async () => {
     vi.useFakeTimers();
     onlineManager.setOnline(false);

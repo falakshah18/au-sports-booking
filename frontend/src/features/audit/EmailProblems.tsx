@@ -6,6 +6,7 @@ import { whenLabel } from '@/features/history/dates';
 import { getEmailOutboxSummary, listEmailOutbox, retryEmail } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { queryKeys } from '@/lib/api/queryKeys';
+import { usePollWhileOnline } from '@/lib/polling';
 import { useSingleFlight } from '@/lib/useSingleFlight';
 import { delayedText, emailProblems, failedText, jobLine, templateLabel } from './emailCopy';
 
@@ -20,12 +21,13 @@ export function EmailProblems() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const refetchInterval = usePollWhileOnline(60_000); // paused offline (lib/polling.ts)
 
   const summary = useQuery({
     queryKey: [...queryKeys.admin.emailOutbox, 'summary'],
     queryFn: ({ signal }) => getEmailOutboxSummary({ signal }),
     enabled: canView,
-    refetchInterval: 60_000,
+    refetchInterval,
   });
   const problems = summary.data ? emailProblems(summary.data, summary.dataUpdatedAt) : null;
   const failed = useQuery({

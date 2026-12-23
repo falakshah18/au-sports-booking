@@ -225,7 +225,7 @@ describe('IST midnight', () => {
     day = tomorrow; // midnight passes; the next poll returns the new day
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
     await waitFor(() => expect(selectedDay()).toHaveAttribute('data-date', tomorrow));
-    expect(selectedDay()).toHaveAccessibleName(/^Today, /);
+    expect(selectedDay()).toHaveAccessibleName(/^Today \d+ \w+$/);
     expect(
       await screen.findByText(byWholeText('1 Badminton booking left today')),
     ).toBeInTheDocument();

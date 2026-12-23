@@ -8,7 +8,7 @@ import { ApiError } from '@/lib/api/client';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Me } from '@/lib/api/types';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
-import { clearOnboardingDraft, setDraftStoreForTests, type StoredDraft } from './draft';
+import { clearOnboardingDraft, draftTabId, setDraftStoreForTests, type StoredDraft } from './draft';
 import { prepareIdPhoto } from './imagePipeline';
 import type * as ImagePipeline from './imagePipeline';
 import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT } from './PhotosPage';
@@ -422,6 +422,7 @@ describe('PhotosPage: errors in view, photos kept across a reload', () => {
   it('brings back the photos picked on this device before the tab was reloaded', async () => {
     const kept: StoredDraft = {
       userId: NEW_STUDENT.id,
+      tabId: draftTabId()!,
       savedAt: Date.now(),
       photos: { front: jpeg('front.jpg') },
     };
@@ -445,6 +446,7 @@ describe('PhotosPage: errors in view, photos kept across a reload', () => {
       get: vi.fn(() =>
         Promise.resolve({
           userId: 'u-someone-else',
+          tabId: draftTabId()!,
           savedAt: Date.now(),
           photos: { front: jpeg('front.jpg') },
         }),
@@ -457,6 +459,31 @@ describe('PhotosPage: errors in view, photos kept across a reload', () => {
     expect(
       screen.getByRole('button', { name: 'Add front side of your ID card' }),
     ).toBeInTheDocument();
+  });
+
+  // Review of #354: the copy is for the tab that picked the photos, for an hour at most.
+  it.each([
+    ['made in another tab (or before the browser was closed)', 'another-tab-000000000000', 0],
+    ['older than an hour', 'this tab', 61 * 60_000],
+  ])('never shows a kept copy %s, and deletes it', async (_case, tab, ageMs) => {
+    const clear = vi.fn(() => Promise.resolve());
+    const kept: StoredDraft = {
+      userId: NEW_STUDENT.id,
+      tabId: tab === 'this tab' ? draftTabId()! : tab,
+      savedAt: Date.now() - ageMs,
+      photos: { front: jpeg('front.jpg') },
+    };
+    setDraftStoreForTests({
+      get: vi.fn(() => Promise.resolve(kept)),
+      put: vi.fn(() => Promise.resolve()),
+      clear,
+    });
+    renderPhotos();
+    await waitFor(() => expect(clear).toHaveBeenCalled());
+    expect(
+      screen.getByRole('button', { name: 'Add front side of your ID card' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Retake/ })).not.toBeInTheDocument();
   });
 
   it('the action bar pads the page by its own height, so a scrolled-to error lands above it', () => {
