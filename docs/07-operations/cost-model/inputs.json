@@ -1,0 +1,147 @@
+{
+  "_comment": "Every number the cost model uses. Edit here, then run make_pdf.py (see cost-model.md section 8). Prices are USD list prices for asia-south1 (Mumbai) without GST, read on 2026-12-22 unless noted; sources are the ids in 'sources'.",
+  "meta": {
+    "doc_id": "OPS-COST-001",
+    "version": "1.0",
+    "date": "2026-12-22",
+    "year": 2027,
+    "project": "sportsbooking-ahduni",
+    "region": "asia-south1"
+  },
+  "fx": {"inr_per_usd": 92.6505, "date": "2026-12-22", "source": "S10"},
+  "gst_rate": 0.18,
+
+  "prices": {
+    "run_vcpu_s": 0.000024,
+    "run_gib_s": 0.0000025,
+    "run_per_million_requests": 0.40,
+    "run_free_vcpu_s": 180000,
+    "run_free_gib_s": 360000,
+    "run_free_requests": 2000000,
+    "egress_per_gib": 0.12,
+    "sql_f1_micro_hour": 0.0126,
+    "sql_g1_small_hour": 0.042,
+    "sql_ssd_gib_month": 0.204,
+    "sql_hdd_gib_month": 0.108,
+    "sql_backup_gib_month": 0.096,
+    "sql_idle_ipv4_hour": 0.012,
+    "gcs_standard_gib_month": 0.02,
+    "secret_version_month": 0.06,
+    "secret_free_versions": 6,
+    "scheduler_job_month": 0.10,
+    "scheduler_free_jobs": 3,
+    "ar_gib_month": 0.10,
+    "ar_free_gib": 0.5,
+    "hosting_gb": 0.15,
+    "hosting_free_gb_month": 10,
+    "logging_gib": 0.50,
+    "logging_free_gib": 50,
+    "build_minute": 0.006,
+    "build_free_minutes": 2500
+  },
+
+  "measured": {
+    "_comment": "Read-only measurements of the live project on 2026-12-22 (Cloud Monitoring, gcloud describe/list). See cost-model.md section 3.",
+    "tick_requests_per_day": 1440,
+    "tick_billable_s": 0.2,
+    "user_request_billable_s": 0.1,
+    "api_response_kb": 7.5,
+    "run_memory_gib": 1.0,
+    "run_vcpu": 1.0,
+    "sql_disk_gib": 10,
+    "sql_data_gb_used": 0.11,
+    "sql_backup_gib": 0.5,
+    "secret_active_versions": 7,
+    "secret_enabled_versions": 5,
+    "scheduler_jobs": 1,
+    "ar_gib": 0.66,
+    "ar_gib_steady": 0.6,
+    "buckets_gib": 0.02,
+    "builds_per_month": 60,
+    "build_minutes_each": 1.0,
+    "log_base_mb_per_day": 4.0,
+    "log_kb_per_request": 2.0
+  },
+
+  "app": {
+    "_comment": "From the repo: backend/app/seed/courts.py (9 sports, 18 whole courts), system_settings defaults (08:00-21:00, 60-minute slots, same-day booking, 1 booking per sport per day), ADR-007 polling, performance-budget.md request counts.",
+    "courts": 18,
+    "slots_per_court_per_day": 13,
+    "open_days_per_week": 7,
+    "requests_per_student_session": 20,
+    "staff_requests_per_screen_hour": 360,
+    "first_visit_mb": 0.7,
+    "devices_per_user": 1.3,
+    "deploys_per_month": 8,
+    "update_mb_per_deploy": 0.25,
+    "shell_mb_per_session": 0.01,
+    "id_photo_mb_per_student": 0.4,
+    "renewal_months": 6,
+    "admin_cancel_share": 0.02,
+    "gmail_daily_limit": 400
+  },
+
+  "students": {
+    "total": 3924,
+    "source": "S12",
+    "note": "NIRF 2026 data (academic year 2024-25): UG 3,058 + PG 329 + PG-Integrated 418 + PhD 119"
+  },
+
+  "scenarios": {
+    "Low": {
+      "user_share": 0.25,
+      "occupancy": 0.30,
+      "sessions_per_booking": 2.0,
+      "staff_screens": 1,
+      "staff_hours": 8,
+      "staff_other_requests_per_day": 150,
+      "label": "A quarter of students sign up; 30% of court slots booked in term"
+    },
+    "Expected": {
+      "user_share": 0.50,
+      "occupancy": 0.60,
+      "sessions_per_booking": 2.5,
+      "staff_screens": 1,
+      "staff_hours": 13,
+      "staff_other_requests_per_day": 300,
+      "label": "Half of students sign up (owner's assumption); 60% of slots booked in term"
+    },
+    "Peak": {
+      "user_share": 1.00,
+      "occupancy": 1.00,
+      "sessions_per_booking": 4.0,
+      "staff_screens": 2,
+      "staff_hours": 13,
+      "staff_other_requests_per_day": 600,
+      "label": "Every student signs up; every slot of all 18 courts booked every term day"
+    }
+  },
+
+  "calendar": {
+    "_comment": "2027 activity per month (1.0 = a full teaching month), from Ahmedabad University's 2025-26 calendar (S13), assumed to repeat. registered = share of the scenario's users signed up by that month; new = share joining that month (launch in January, first-years in August).",
+    "months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    "activity": [0.90, 0.90, 1.00, 0.80, 0.20, 0.15, 0.30, 1.00, 0.90, 0.85, 0.85, 0.25],
+    "registered": [0.60, 0.80, 0.90, 0.95, 0.95, 0.95, 0.95, 1.00, 1.00, 1.00, 1.00, 1.00],
+    "new": [0.60, 0.20, 0.10, 0.05, 0.00, 0.00, 0.02, 0.20, 0.05, 0.02, 0.01, 0.01],
+    "why": ["Winter Semester from 5 Jan; launch sign-ups", "Mid-semester exams 21 Feb-1 Mar", "Full teaching month", "End-semester exams from 26 Apr", "Summer break from 4 May", "Summer break", "Summer term exams; Monsoon Semester from late July", "Monsoon Semester; first-years join", "Mid-semester exams 20-28 Sep", "Diwali break", "End-semester exams from 29 Nov", "Semester break from 8 Dec"]
+  },
+
+  "spend_cap_inr": 100,
+  "budget_alert_inr": 500,
+
+  "sources": {
+    "S1": "Google Cloud, Cloud Run pricing, https://cloud.google.com/run/pricing (Mumbai figures from the page's region data)",
+    "S2": "Google Cloud, Cloud SQL pricing, https://cloud.google.com/sql/pricing (Mumbai figures from the page's region data)",
+    "S3": "Google Cloud, Cloud Storage pricing, https://cloud.google.com/storage/pricing",
+    "S4": "Google Cloud, Secret Manager pricing, https://cloud.google.com/secret-manager/pricing",
+    "S5": "Google Cloud, Cloud Scheduler pricing, https://cloud.google.com/scheduler/pricing",
+    "S6": "Google Cloud, Artifact Registry pricing, https://cloud.google.com/artifact-registry/pricing",
+    "S7": "Firebase, Pricing, https://firebase.google.com/pricing; Hosting usage, quotas and pricing, https://firebase.google.com/docs/hosting/usage-quotas-pricing",
+    "S8": "Google Cloud, Observability (Cloud Logging) pricing, https://cloud.google.com/stackdriver/pricing",
+    "S9": "Google Cloud, Cloud Build pricing, https://cloud.google.com/build/pricing; VPC network pricing (Premium tier egress), https://cloud.google.com/vpc/network-pricing",
+    "S10": "Reserve Bank of India, FBIL reference rate INR 92.6505 per USD at 13:00 on 22 Dec 2026, https://www.rbi.org.in/",
+    "S11": "Google Cloud, VAT/GST overview, https://docs.cloud.google.com/billing/docs/resources/vat-overview",
+    "S12": "Ahmedabad University, NIRF 2026 Overall data submission, https://ahduni.edu.in/site/assets/files/7300/nirf_2026_overall_report-ahmedabad_university_1.pdf",
+    "S13": "Ahmedabad University, Course Catalogue 2025-2026 (academic calendar), https://ahduni.edu.in/site/assets/files/6931/course_catalogue_2025-2026.pdf"
+  }
+}

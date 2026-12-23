@@ -91,7 +91,7 @@ Product owner, 22 Dec 2026 ([ADR-019](../../docs/05-decisions/ADR-019-privacy-no
 
 ## Cost (ADR-016)
 
-Nothing is billed by the second while nobody uses the app, apart from Cloud SQL. Expected: about $10 a month (it was about $48–55 with the worker pool and a warm `api` instance). The details and prices are in [ADR-016](../../docs/05-decisions/ADR-016-scale-to-zero-scheduler-tick.md).
+Nothing is billed by the second while nobody uses the app, apart from Cloud SQL. Measured and priced on 22 Dec 2026: about ₹1,050 a month before GST (USD 11.36 at Mumbai list prices), almost all of it Cloud SQL; use adds ₹10–80 a month (it was about $48–55 with the worker pool and a warm `api` instance). Month-by-month figures for 2027, scenarios and the optimisations: [cost model](../../docs/07-operations/cost-model.md) ([PDF](../../docs/07-operations/cost-model.pdf)). The decision is [ADR-016](../../docs/05-decisions/ADR-016-scale-to-zero-scheduler-tick.md).
 
 - **No worker pool.** Cloud Scheduler job `worker-tick` (service account `sports-scheduler`) calls `POST /api/v1/internal/tick` every minute. The api sends the due emails and runs the daily jobs during that request. The first deploy after this change creates the job, runs it once, then deletes the old worker pool.
 - **`api` min 0** (`API_MIN_INSTANCES` in `config.env`). The wake-ups keep one instance warm at no cost, because request-based Cloud Run bills only while a request runs.
@@ -99,7 +99,7 @@ Nothing is billed by the second while nobody uses the app, apart from Cloud SQL.
 - **Re-run `setup.sh` once** before that deploy: it enables Cloud Scheduler, creates `sports-scheduler` and sets the image cleanup policy. It creates nothing twice.
 - **Check it works:** `gcloud scheduler jobs describe worker-tick --location asia-south1` shows `lastAttemptTime` and a `status` with no error; the api log has a `POST /api/v1/internal/tick` with `200` every minute. A `403` there means `TICK_CALLER_EMAIL` or the audience does not match the job.
 - **After the deploy:** `curl -sI https://sportsbooking-ahduni.web.app/api/v1/health` shows `Cache-Control: no-store` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, and `curl -s -o /dev/null -w '%{http_code}' https://sportsbooking-ahduni.web.app/assets/missing.js` answers `404`.
-- **Budget alert:** in the console, Billing > Budgets & alerts, a budget alert exists (₹500 a month, alerts only, at 50%, 90% and 100%, set on 20 Dec 2026, issue #310). Also check Billing > Budgets and caps for a "Generated spend cap (Firebase Console)": on 20 Dec 2026 a ₹100 cap on Cloud Run paused the api ("Billing disabled") when spend reached ₹101. Raise or remove such a cap.
+- **Budget alert:** in the console, Billing > Budgets & alerts, a budget alert exists (₹500 a month, alerts only, at 50%, 90% and 100%, set on 20 Dec 2026, issue #310). Also check Billing > Budgets and caps for a "Generated spend cap (Firebase Console)": on 20 Dec 2026 a ₹100 cap on Cloud Run paused the api ("Billing disabled") when spend reached ₹101. Raise or remove such a cap: it was lifted for December 2026 only, and normal use in a teaching month counts about ₹100–130 of Cloud Run before the free tier. The ₹500 budget is below the ₹1,050 floor, so raise it to about ₹1,500.
 
 ## Security hardening in `setup.sh` (cloud audit, 19 Dec 2026)
 
@@ -114,8 +114,8 @@ Left to a person with the right access (not scripted):
 
 - Trim project Owners and Editors to the people who need them.
 - Remove `roles/editor` from the default compute service account.
-- Set a budget alert and an uptime check.
-- Disable old secret versions once `latest` works.
+- Set a budget alert and an uptime check. The uptime check's path must be `/api/v1/health`; create it with `MSYS_NO_PATHCONV=1` in Git Bash, which otherwise rewrites the path to `C:/...` and the check then always passes on the app page.
+- Destroy (not just disable) old secret versions once `latest` works: disabled versions are still billed, and only 6 versions are free.
 - Check the OAuth consent screen is **Published**.
 
 **Direct `run.app` URL:** the api must stay public for Hosting, so a caller can skip Hosting and write their own `X-Forwarded-For` to change the IP that the per-IP limits see. Sign-in is also limited per email, and everything after sign-in per account, so this only weakens the per-IP sign-in limit. Closing it fully needs a load balancer with Cloud Armor (a monthly cost).

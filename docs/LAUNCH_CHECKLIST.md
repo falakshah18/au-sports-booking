@@ -68,7 +68,7 @@ Steps 1 and 2 were the blockers. Steps 1, 2, 3 and 5 are done by the project own
 - [x] Open the Firebase console and select the `sportsbooking-ahduni` project.
 - [x] Click the gear icon, then **Usage and billing**, then **Modify plan**.
 - [x] Choose **Blaze** and attach a billing account.
-- Cost: about $10 a month at list prices ([ADR-016](05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)); not checked against a real bill.
+- Cost: about ₹1,050 a month before GST (USD 11.36 at Mumbai list prices, almost all Cloud SQL), ₹12,900 for 2027 in the Expected scenario ([cost model](07-operations/cost-model.md), [ADR-016](05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)); not yet checked against a real bill.
 - Why: Cloud Run and Cloud SQL need billing, so nothing deploys without it.
 
 ## 2. Set up the sending mailbox (issue #297)

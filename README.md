@@ -120,6 +120,7 @@ Browser                                        Browser
 - [Deploying to Firebase](deploy/gcp/README.md) — Hosting + Cloud Run + Cloud SQL: first-time setup, every release, rollback
 - [Privacy and data handling](docs/07-operations/privacy-and-data.md) — what is stored, who can see what, retention, the in-app privacy notice, deleting a student's ID photos
 - [User acceptance testing](docs/07-operations/uat/README.md) — scripts for students, Admins and Super admins
+- [Cost model](docs/07-operations/cost-model.md) ([PDF](docs/07-operations/cost-model.pdf)) — what the live app costs: fixed vs variable, month by month for 2027, optimisations
 - [Real-device test kit](docs/07-operations/real-device-testing.md), [Performance budget](docs/07-operations/performance-budget.md), [Load test](loadtest/README.md) and [its report](docs/07-operations/load-test-report.md), [Security review](docs/07-operations/security-review.md)
 - [Contributing](CONTRIBUTING.md) — branches, commits, pull requests, branch protection
 
