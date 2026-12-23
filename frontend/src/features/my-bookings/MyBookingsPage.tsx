@@ -195,6 +195,7 @@ export default function MyBookingsPage() {
       </h1>
       <Segmented<Tab>
         label="Show bookings"
+        description="Upcoming and Past are one choice in a radio group: use the arrow keys to switch."
         variant="chips"
         fullWidth
         className="mt-4"

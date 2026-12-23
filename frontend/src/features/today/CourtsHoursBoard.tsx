@@ -24,7 +24,7 @@ export interface CourtsHoursBoardProps {
   nowStart: string | null;
   nowMs: number;
   selected: SelectedSlot | null;
-  onSelect: (slot: SelectedSlot) => void;
+  onSelect: (slot: SelectedSlot, trigger?: HTMLButtonElement) => void;
 }
 
 const ts = (iso: string) => Date.parse(iso);
@@ -151,8 +151,8 @@ export function CourtsHoursBoard({
                             tabIndex={tabStop.r === r && tabStop.c === c ? 0 : -1}
                             onFocus={() => setActive({ r, c })}
                             onKeyDown={(event) => moveFrom(event, r, c)}
-                            onSelect={() =>
-                              onSelect({ venueId: court.venue_id, start: slot.start })
+                            onSelect={(trigger) =>
+                              onSelect({ venueId: court.venue_id, start: slot.start }, trigger)
                             }
                           />
                         ) : (
@@ -182,7 +182,7 @@ interface BoardCellProps {
   tabIndex: number;
   onFocus: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
-  onSelect: () => void;
+  onSelect: (trigger?: HTMLButtonElement) => void;
 }
 
 function BoardCell({
@@ -218,7 +218,7 @@ function BoardCell({
       aria-label={cellAccessibleName(court, slot, isNow, past)}
       onFocus={onFocus}
       onKeyDown={onKeyDown}
-      onClick={onSelect}
+      onClick={(event) => onSelect(event.currentTarget)}
       className={cn(
         'flex h-14 w-full min-w-[5.5rem] flex-col items-center justify-center gap-1.5 rounded-au border px-2.5 transition-colors',
         'hover:border-au-red',

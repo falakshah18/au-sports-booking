@@ -89,7 +89,7 @@ function BarRow({
   strong?: boolean;
 }) {
   return (
-    <li className="grid grid-cols-[minmax(6rem,11rem)_minmax(0,1fr)_4.75rem] items-center gap-3">
+    <li className="grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,4.75rem)] items-center gap-3">
       <span className="truncate text-[0.9375rem] text-ink">{label}</span>
       <span className="h-2.5 overflow-hidden rounded-full bg-line">
         <span

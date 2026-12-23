@@ -7,6 +7,8 @@ describe('Field controls (AU Native, 21 Dec)', () => {
   it('inputs, selects and text boxes have 6px corners (rounded-au), not the old rounded-lg', () => {
     expect(controlClasses).toContain('rounded-au');
     expect(controlClasses).not.toMatch(/rounded-(lg|xl)/);
+    // Native date/time inputs must shrink inside a 2-column grid (iOS Safari has a wide minimum).
+    expect(controlClasses).toContain('min-w-0');
     render(
       <>
         <Input label="Name" />

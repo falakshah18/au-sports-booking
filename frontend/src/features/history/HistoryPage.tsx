@@ -191,7 +191,7 @@ export default function HistoryPage() {
   }
 
   return (
-    <div>
+    <div className="min-w-0">
       <PageHeader
         title="History & export"
         subtitle="Every booking and cancellation. Download for reports."
@@ -361,75 +361,77 @@ export default function HistoryPage() {
         />
       ) : (
         <>
-          <table
-            aria-busy={history.isPlaceholderData}
-            className="w-full border-separate border-spacing-0 text-left max-md:block"
-          >
-            <caption className="sr-only">Bookings {RANGE_LABEL[preset]}</caption>
-            <thead className="max-md:sr-only">
-              <tr className="text-sm font-semibold text-charcoal">
-                {['When', 'Court', 'Student', 'What happened'].map((h, i) => (
-                  <th
-                    key={h}
-                    scope="col"
-                    className={`border-y border-line bg-paper px-4 py-2.5 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 3 ? 'rounded-tr-xl border-r' : ''}`}
-                  >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="max-md:flex max-md:flex-col max-md:gap-3">
-              {rows.map((row, index) => {
-                const o = outcome(row);
-                const last = index === rows.length - 1;
-                const cell = 'border-line bg-white px-4 py-3 md:border-b';
-                return (
-                  <tr
-                    key={row.booking_id}
-                    className="max-md:grid max-md:grid-cols-1 max-md:gap-1 max-md:rounded-au max-md:border max-md:border-line max-md:bg-white max-md:p-4"
-                  >
-                    <td
-                      className={`${cell} md:border-l max-md:p-0 max-md:font-semibold ${last ? 'md:rounded-bl-xl' : ''}`}
+          <div className="min-w-0 overflow-x-auto">
+            <table
+              aria-busy={history.isPlaceholderData}
+              className="w-full border-separate border-spacing-0 text-left max-md:block"
+            >
+              <caption className="sr-only">Bookings {RANGE_LABEL[preset]}</caption>
+              <thead className="max-md:sr-only">
+                <tr className="text-sm font-semibold text-charcoal">
+                  {['When', 'Court', 'Student', 'What happened'].map((h, i) => (
+                    <th
+                      key={h}
+                      scope="col"
+                      className={`border-y border-line bg-paper px-4 py-2.5 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 3 ? 'rounded-tr-xl border-r' : ''}`}
                     >
-                      {whenLabel(row.start_time, serverNow)}
-                    </td>
-                    <td className={`${cell} max-md:p-0 max-md:text-slate`}>
-                      {row.sport_name} · {row.venue_name}
-                    </td>
-                    <td className={`${cell} max-md:p-0`}>
-                      <button
-                        type="button"
-                        onClick={() => setStudent({ id: row.user_id, name: studentName(row) })}
-                        // 44 px touch target (#92): the 24 px line plus an invisible ::before 10 px
-                        // above and below, inside the cell padding, so the row keeps its height.
-                        className="relative min-w-11 rounded text-left font-semibold text-ink underline-offset-2 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] hover:text-au-red hover:underline"
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="max-md:flex max-md:flex-col max-md:gap-3">
+                {rows.map((row, index) => {
+                  const o = outcome(row);
+                  const last = index === rows.length - 1;
+                  const cell = 'border-line bg-white px-4 py-3 md:border-b';
+                  return (
+                    <tr
+                      key={row.booking_id}
+                      className="max-md:grid max-md:grid-cols-1 max-md:gap-1 max-md:rounded-au max-md:border max-md:border-line max-md:bg-white max-md:p-4"
+                    >
+                      <td
+                        className={`${cell} md:border-l max-md:p-0 max-md:font-semibold ${last ? 'md:rounded-bl-xl' : ''}`}
                       >
-                        {studentName(row)}
-                        <span className="sr-only">: show only their bookings</span>
-                      </button>
-                      {row.booked_by_staff && (
-                        <>
-                          {' '}
-                          <StaffBookingTag className="ml-1 align-middle" />
-                        </>
-                      )}
-                    </td>
-                    <td
-                      className={`${cell} md:border-r max-md:p-0 max-md:pt-1 ${last ? 'md:rounded-br-xl' : ''}`}
-                    >
-                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <Tag tone={o.tone} icon={o.icon} size="sm">
-                          {o.label}
-                        </Tag>
-                        {o.extra && <span className="text-sm text-slate">{o.extra}</span>}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        {whenLabel(row.start_time, serverNow)}
+                      </td>
+                      <td className={`${cell} max-md:p-0 max-md:text-slate`}>
+                        {row.sport_name} · {row.venue_name}
+                      </td>
+                      <td className={`${cell} max-md:p-0`}>
+                        <button
+                          type="button"
+                          onClick={() => setStudent({ id: row.user_id, name: studentName(row) })}
+                          // 44 px touch target (#92): the 24 px line plus an invisible ::before 10 px
+                          // above and below, inside the cell padding, so the row keeps its height.
+                          className="relative min-w-11 rounded text-left font-semibold text-ink underline-offset-2 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] hover:text-au-red hover:underline"
+                        >
+                          {studentName(row)}
+                          <span className="sr-only">: show only their bookings</span>
+                        </button>
+                        {row.booked_by_staff && (
+                          <>
+                            {' '}
+                            <StaffBookingTag className="ml-1 align-middle" />
+                          </>
+                        )}
+                      </td>
+                      <td
+                        className={`${cell} md:border-r max-md:p-0 max-md:pt-1 ${last ? 'md:rounded-br-xl' : ''}`}
+                      >
+                        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <Tag tone={o.tone} icon={o.icon} size="sm" wrap>
+                            {o.label}
+                          </Tag>
+                          {o.extra && <span className="text-sm text-slate">{o.extra}</span>}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-[0.9375rem] text-slate" aria-live="polite">

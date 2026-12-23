@@ -1,4 +1,5 @@
 import { CalendarX2, Mail, MapPin, RefreshCw } from 'lucide-react';
+import { type MouseEvent } from 'react';
 import { Card, Tag, type TagTone } from '@/components/ui';
 import { dayLabel } from '@/features/history/dates';
 import { hhmmToMinutes } from '@/lib/time';
@@ -25,7 +26,7 @@ export interface BlockCardProps {
   now?: number;
   opening: string;
   closing: string;
-  onEdit?: () => void;
+  onEdit?: (event: MouseEvent<HTMLButtonElement>) => void;
   onRemove?: () => void;
 }
 
