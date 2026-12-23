@@ -5,3 +5,5 @@ frontend/** text=auto eol=lf
 # Sourced by bash in deploy/gcp: a CRLF checkout would put \r into every value.
 deploy/gcp/*.env text eol=lf
 deploy/gcp/*.env.example text eol=lf
+# Binary documents: never convert line endings (a matplotlib PDF has no NUL bytes, so text=auto would treat it as text).
+*.pdf binary
