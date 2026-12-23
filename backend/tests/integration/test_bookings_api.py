@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1041,3 +1042,123 @@ async def test_the_response_times_are_ist_whatever_offset_the_request_used(
         "2026-12-14T10:00:00+05:30",
     )
     assert body["booking_date"] == "2026-12-14"
+
+
+# --- Campus geofence (#347, ADR-021) ---------------------------------------------------------
+
+ON_CAMPUS = {"latitude": 23.0371, "longitude": 72.5530, "accuracy_m": 15.0}  # the tennis court
+OFF_CAMPUS = {"latitude": 23.0225, "longitude": 72.5714, "accuracy_m": 15.0}  # about 2.5 km away
+
+
+@pytest.fixture
+def geofence_on(test_app: FastAPI, test_config: AppConfig) -> None:
+    test_app.state.config = test_config.model_copy(update={"GEOFENCE_ENABLED": True})
+
+
+async def book_from(
+    client: httpx.AsyncClient, venue: Venue, start: datetime, position: dict[str, float] | None
+) -> httpx.Response:
+    return await client.post(
+        URL,
+        json={
+            "venue_id": venue.id,
+            "start_time": start.isoformat(),
+            "end_time": (start + timedelta(hours=1)).isoformat(),
+            **(position or {}),
+        },
+    )
+
+
+@pytest.mark.usefixtures("geofence_on")
+async def test_a_student_on_campus_books(db_session: AsyncSession, client_as: ClientAs) -> None:
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    resp = await book_from(client_as(student), venue, at(9), ON_CAMPUS)
+    assert resp.status_code == 201, resp.text
+    assert "latitude" not in resp.text
+    assert await confirmed_count(db_session, venue) == 1
+
+
+@pytest.mark.usefixtures("geofence_on")
+async def test_a_student_off_campus_cannot_book(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    assert_error(
+        await book_from(client_as(student), venue, at(9), OFF_CAMPUS), 403, "OUTSIDE_CAMPUS"
+    )
+    assert await confirmed_count(db_session, venue) == 0
+
+
+@pytest.mark.usefixtures("geofence_on")
+async def test_a_student_without_a_position_is_asked_for_one(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    assert_error(await book_from(client_as(student), venue, at(9), None), 400, "LOCATION_REQUIRED")
+    assert await confirmed_count(db_session, venue) == 0
+
+
+@pytest.mark.usefixtures("geofence_on")
+async def test_a_poor_reading_is_asked_to_retry(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    poor = {**ON_CAMPUS, "accuracy_m": 250.0}
+    assert_error(
+        await book_from(client_as(student), venue, at(9), poor), 400, "LOCATION_TOO_INACCURATE"
+    )
+    assert await confirmed_count(db_session, venue) == 0
+
+
+@pytest.mark.usefixtures("geofence_on")
+async def test_a_position_that_is_not_a_position_is_a_validation_error(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    bad = {**ON_CAMPUS, "latitude": 123.0}
+    assert_error(await book_from(client_as(student), venue, at(9), bad), 422, "VALIDATION_ERROR")
+
+
+@pytest.mark.usefixtures("geofence_on")
+async def test_staff_are_not_checked_wherever_they_are(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    venue = await court(db_session)
+    staff = await make_staff(db_session, role=Role.ADMIN)
+    accepted = await client_as(staff).post(
+        "/api/v1/me/terms",
+        json={
+            "terms_accepted": True,
+            "terms_version": (await load_current_terms(db_session)).version,
+            "privacy_version": "built-in",
+        },
+    )
+    assert accepted.status_code == 200, accepted.text
+    resp = await book_from(client_as(staff), venue, at(9), None)
+    assert resp.status_code == 201, resp.text
+
+
+async def test_nothing_is_checked_while_the_geofence_is_off(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    resp = await book_from(client_as(student), venue, at(9), None)
+    assert resp.status_code == 201, resp.text
+
+
+@pytest.mark.usefixtures("geofence_on")
+async def test_browsing_slots_is_open_to_a_student_off_campus(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    resp = await client_as(student).get(
+        "/api/v1/slots", params={"sport_id": venue.sport_id, "date": "2026-12-14"}
+    )
+    assert resp.status_code == 200, resp.text

@@ -104,6 +104,11 @@ class BookingCreate(BaseModel):
     venue_id: Annotated[int, Field(ge=INT4_MIN, le=INT4_MAX)]
     start_time: AwareDatetime
     end_time: AwareDatetime
+    # The student's position for the campus check (#347). Optional here: staff never send it, and
+    # the server asks for it (`400 LOCATION_REQUIRED`) only when the check applies. Never stored.
+    latitude: Annotated[float | None, Field(ge=-90, le=90, allow_inf_nan=False)] = None
+    longitude: Annotated[float | None, Field(ge=-180, le=180, allow_inf_nan=False)] = None
+    accuracy_m: Annotated[float | None, Field(ge=0, le=1_000_000, allow_inf_nan=False)] = None
 
 
 CANCEL_REASON_MAX_LENGTH: Final = 200

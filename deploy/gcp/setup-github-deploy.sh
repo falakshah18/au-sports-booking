@@ -158,7 +158,8 @@ They are not secrets:
 
 Also set, with the same values as in deploy/gcp/production.env: GOOGLE_CLIENT_ID,
 SUPER_ADMIN_EMAILS, SMTP_USERNAME, SMTP_FROM, PRIVACY_CONTACT_EMAIL, and optionally
-SMTP_REPLY_TO, SUPER_ADMIN_PERSONAL_DOMAINS, EMAIL_DAILY_LIMIT.
+SMTP_REPLY_TO, SUPER_ADMIN_PERSONAL_DOMAINS, EMAIL_DAILY_LIMIT, GEOFENCE_ENABLED (true switches the
+campus check on), GEOFENCE_BUFFER_M, GEOFENCE_MAX_ACCURACY_M.
 
 Then create the GitHub environment "${GITHUB_ENVIRONMENT}" (Settings > Environments) and, if you
 want a person to approve each deploy, add required reviewers to it.

@@ -377,6 +377,10 @@ def test_deploy_sh_sends_the_production_settings_unchanged(deploy_run: ScriptRun
     assert settings["ID_CARD_STORAGE_DIR"] == "/data/id-cards"
     assert settings["TRUSTED_PROXY_HOPS"] == "2"
     assert settings["EMAIL_DAILY_LIMIT"] == "1500"
+    # The campus check ships off, with the agreed 30 m buffer and 100 m accuracy limit (ADR-021).
+    assert settings["GEOFENCE_ENABLED"] == "false"
+    assert settings["GEOFENCE_BUFFER_M"] == "30"
+    assert settings["GEOFENCE_MAX_ACCURACY_M"] == "100"
     assert "SMTP_REPLY_TO" not in settings
     # Optional and left empty in the example: not sent, so the api keeps gmail.com (item 37).
     assert "SUPER_ADMIN_PERSONAL_DOMAINS" not in settings

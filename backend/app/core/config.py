@@ -324,6 +324,13 @@ class AppConfig(BaseSettings):
     # (docker-compose.yml passes this value as a build argument).
     PRIVACY_CONTACT_EMAIL: str | None = None
 
+    # Campus geofence (#347): a student may book only from on campus. Off until it has been tried
+    # on a real phone at every gate. The buffer allows for GPS error; a reading less accurate than
+    # the maximum is refused and the student retries. Staff are never checked.
+    GEOFENCE_ENABLED: bool = False
+    GEOFENCE_BUFFER_M: float = Field(default=30, ge=0, le=1000)
+    GEOFENCE_MAX_ACCURACY_M: float = Field(default=100, gt=0, le=5000)
+
     EMAIL_MAX_PER_MINUTE: int = Field(default=20, ge=1)
     # Default 400: the temporary team mailbox is a consumer Gmail account (~500/day, #145).
     EMAIL_DAILY_LIMIT: int = Field(default=400, ge=1)
@@ -652,6 +659,9 @@ class AppConfig(BaseSettings):
             "SMTP_FROM": self.SMTP_FROM,
             "PRIVACY_CONTACT_EMAIL_SET": self.PRIVACY_CONTACT_EMAIL is not None,
             "SMTP_SECURITY": self.SMTP_SECURITY,
+            "GEOFENCE_ENABLED": self.GEOFENCE_ENABLED,
+            "GEOFENCE_BUFFER_M": self.GEOFENCE_BUFFER_M,
+            "GEOFENCE_MAX_ACCURACY_M": self.GEOFENCE_MAX_ACCURACY_M,
             "EMAIL_MAX_PER_MINUTE": self.EMAIL_MAX_PER_MINUTE,
             "EMAIL_DAILY_LIMIT": self.EMAIL_DAILY_LIMIT,
             "EMAIL_MAX_ATTEMPTS": self.EMAIL_MAX_ATTEMPTS,
