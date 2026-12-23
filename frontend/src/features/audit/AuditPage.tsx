@@ -276,7 +276,7 @@ export default function AuditPage() {
         <Skeleton className="h-20 rounded-au" />
       </div>
     );
-  } else if (log.error) {
+  } else if (log.error && !log.data) {
     list = (
       <Banner
         tone="danger"

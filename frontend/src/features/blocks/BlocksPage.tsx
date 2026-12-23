@@ -156,7 +156,7 @@ export default function BlocksPage() {
         </Button>
       )}
 
-      {courts.error ? (
+      {courts.error && courts.sports.length === 0 ? (
         <Banner tone="danger" className="mb-4" text={getErrorMessage(courts.error)} />
       ) : null}
 
@@ -178,7 +178,7 @@ export default function BlocksPage() {
               <Skeleton className="h-32 rounded-au" />
               <Skeleton className="h-32 rounded-au" />
             </div>
-          ) : upcoming.error ? (
+          ) : upcoming.error && !upcoming.data ? (
             <Banner
               tone="danger"
               title="We couldn't load the blocks"

@@ -375,7 +375,7 @@ export default function HistoryPage() {
           <Skeleton className="h-14 rounded-au" />
           <Skeleton className="h-14 rounded-au" />
         </div>
-      ) : history.error ? (
+      ) : history.error && !history.data ? (
         <Banner
           tone="danger"
           title="We couldn't load the history"
@@ -415,8 +415,9 @@ export default function HistoryPage() {
                   <th
                     key={h}
                     scope="col"
-                    // Sticky under the app bar, so a long list keeps its column names.
-                    className={`z-10 border-y border-line bg-paper px-4 py-2.5 whitespace-nowrap md:sticky md:top-[calc(var(--spacing-appbar)+env(safe-area-inset-top))] lg:top-16 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 3 ? 'rounded-tr-xl border-r' : ''}`}
+                    // Sticky under the app bar, so a long list keeps its column names. On a short
+                    // screen (a phone on its side) the app bar scrolls away, so it sticks at the top.
+                    className={`z-10 border-y border-line bg-paper px-4 py-2.5 whitespace-nowrap md:sticky md:top-[calc(var(--spacing-appbar)+env(safe-area-inset-top))] max-lg:[@media(max-height:500px)]:top-[env(safe-area-inset-top)] lg:top-16 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 3 ? 'rounded-tr-xl border-r' : ''}`}
                   >
                     {h}
                   </th>
@@ -483,6 +484,12 @@ export default function HistoryPage() {
             <p className="text-[0.9375rem] text-slate" aria-live="polite">
               Showing {rows.length} of {total} {RANGE_LABEL[preset]}
             </p>
+            {/* The rows shown stay; only the page that failed is said (it swapped the table out). */}
+            {history.isFetchNextPageError && (
+              <p className="text-[0.9375rem] font-semibold text-danger" role="alert">
+                {getErrorMessage(history.error)}
+              </p>
+            )}
             {history.hasNextPage && (
               <Button
                 variant="secondary"

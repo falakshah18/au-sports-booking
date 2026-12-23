@@ -180,11 +180,13 @@ export function IdZoomSheet({ userId, name, detail, initialSide, onClose }: IdZo
             {zoomed ? 'Fit to screen' : 'Zoom in'}
           </Button>
         </div>
-        {/* The photo is centred in its box (it sat at the top, with the gap below). */}
+        {/* The photo is centred in its box (it sat at the top, with the gap below). Auto margins,
+            not align-items: center, which pushed a portrait photo taller than the box above its
+            top edge, where it can't be scrolled to; auto margins centre only what fits. */}
         <div
           className={cn(
             'relative max-h-[65dvh] min-h-48 overflow-auto rounded-au border border-line bg-booked',
-            !zoomed && 'flex items-center justify-center',
+            !zoomed && 'flex',
           )}
         >
           <IdImage
@@ -192,8 +194,8 @@ export function IdZoomSheet({ userId, name, detail, initialSide, onClose }: IdZo
             userId={userId}
             name={name}
             side={side}
-            boxClassName="py-16"
-            imgClassName={cn('block h-auto max-w-none', zoomed ? 'w-[200%]' : 'w-full')}
+            boxClassName={cn('py-16', !zoomed && 'm-auto')}
+            imgClassName={cn('block h-auto max-w-none', zoomed ? 'w-[200%]' : 'm-auto w-full')}
           />
         </div>
       </div>

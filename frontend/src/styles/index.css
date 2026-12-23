@@ -133,6 +133,12 @@
     :root:has([data-action-bar]) {
       --toast-offset: var(--spacing-tabbar);
     }
+    /* Staff pages (StaffLayout's [data-staff-shell]): the tabs and the decision bars join the page
+       too, so a toast sits on the bottom edge (it floated 64 px up over the page). Student tabs
+       stay fixed, so student pages keep the lift. After the rule above: same specificity. */
+    :root:has([data-staff-shell]) {
+      --toast-offset: 0px;
+    }
   }
 
   /* Booking rules' save bar (two rows on a phone, about 100 px) sits on the bottom tabs: keep a

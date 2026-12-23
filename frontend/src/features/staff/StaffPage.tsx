@@ -47,7 +47,7 @@ export default function StaffPage() {
 
       {staff.isPending ? (
         <Skeleton className="mb-6 h-64 rounded-au" />
-      ) : staff.error ? (
+      ) : staff.error && !staff.data ? (
         <Banner
           tone="danger"
           className="mb-6"

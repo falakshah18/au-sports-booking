@@ -125,7 +125,10 @@ export function BulkDecisionPanel({
   }
 
   return (
-    <section aria-labelledby="bulk-title" className="flex flex-col gap-4 pb-28 lg:pb-0">
+    <section
+      aria-labelledby="bulk-title"
+      className="flex flex-col gap-4 pb-28 lg:pb-0 [@media(max-height:500px)]:pb-0"
+    >
       <div className="flex items-center gap-2">
         <IconButton icon={X} label="Stop selecting" onClick={onClose} className="-ml-2" />
         <h2
@@ -218,7 +221,10 @@ export function BulkDecisionPanel({
           'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line bg-white py-3',
           layout === 'mobile'
             ? // 20 px like the page content (it was 16), more in a notched phone held sideways.
-              'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))]'
+              // On a short screen the tabs scroll with the page, so the bar joins the page too
+              // (as the review bar does) instead of floating 64 px up over the list, edge to edge.
+              'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] ' +
+                '[@media(max-height:500px)]:static [@media(max-height:500px)]:-mr-[max(1.25rem,env(safe-area-inset-right))] [@media(max-height:500px)]:-ml-[max(1.25rem,env(safe-area-inset-left))] [@media(max-height:500px)]:border-b'
             : 'sticky bottom-0 rounded-au border px-5',
         )}
       >

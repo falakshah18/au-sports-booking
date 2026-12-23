@@ -43,6 +43,8 @@ export interface ReviewPanelProps {
    * focused button) is gone, and focus would fall to the page (WCAG 2.4.3; raters, 22 Dec 2026).
    */
   focusOnMount?: boolean;
+  /** Focus was moved there: the request is used up (a later panel must not take focus too). */
+  onFocused?: () => void;
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -78,6 +80,7 @@ export function ReviewPanel({
   onDecided,
   onKeep,
   focusOnMount = false,
+  onFocused,
 }: ReviewPanelProps) {
   const toast = useToast();
   const status = useUpdateUserStatus();
@@ -94,8 +97,11 @@ export function ReviewPanel({
   useEffect(() => {
     if (focusExpiry > 0) expiryRef.current?.focus();
   }, [focusExpiry]);
+  const focusTaken = useEffectEvent(() => onFocused?.());
   useEffect(() => {
-    if (focusOnMount) headingRef.current?.focus();
+    if (!focusOnMount) return;
+    headingRef.current?.focus();
+    focusTaken();
   }, [focusOnMount]);
   const desktop = layout === 'desktop';
   const name = studentName(student);
@@ -197,13 +203,21 @@ export function ReviewPanel({
   const pendingShortcut = useRef<{ timer: number; toastId: string } | null>(null);
   const [shortcutWaiting, setShortcutWaiting] = useState(false);
 
-  function cancelShortcut() {
+  function cancelShortcut({ dismiss = false }: { dismiss?: boolean } = {}) {
     const pending = pendingShortcut.current;
     if (!pending) return;
     window.clearTimeout(pending.timer);
     pendingShortcut.current = null;
     setShortcutWaiting(false);
+    if (dismiss) toast.dismiss(pending.toastId);
   }
+
+  // The wait sends the approval as it stands when the wait ends: an end date picked meanwhile
+  // goes with it (it used to send the date from when A was pressed).
+  const latestApprove = useRef(approve);
+  useEffect(() => {
+    latestApprove.current = approve;
+  });
 
   function approveFromShortcut() {
     if (deciding.current || pendingShortcut.current) return;
@@ -228,7 +242,7 @@ export function ReviewPanel({
       pendingShortcut.current = null;
       setShortcutWaiting(false);
       toast.dismiss(toastId);
-      void approve();
+      void latestApprove.current();
     }, shortcutUndo.ms);
     pendingShortcut.current = { timer, toastId };
     setShortcutWaiting(true);
@@ -245,6 +259,15 @@ export function ReviewPanel({
     void approve({ moveOn: false });
   });
   useEffect(() => () => flushShortcut(), []);
+
+  /**
+   * "Reject…" while an A is waiting: the approver changed their mind, so the waiting approval is
+   * cancelled before the sheet opens (it used to go through while they picked a reason).
+   */
+  function openReject() {
+    cancelShortcut({ dismiss: true });
+    setRejectOpen(true);
+  }
 
   async function reject(reasonCode: RejectionCode, message: string, allowReupload: boolean) {
     if (deciding.current) return;
@@ -404,12 +427,14 @@ export function ReviewPanel({
         {expiryLine}
         {/* Fixed above the bottom tabs, with the page's 20 px gutter. On a short screen (a phone on
             its side, 400% zoom) it joins the page instead, so it never hides the photos; toasts
-            rise above it while it is fixed (index.css, [data-action-bar]). */}
+            rise above it while it is fixed (index.css, [data-action-bar]). Joined, it pulls out by
+            the page's own gutter (StaffLayout's main: 20 px, or the notch side's safe area), so its
+            rules reach the screen edges and the buttons line up with the photos. */}
         <div
           data-action-bar=""
           className={
             'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20 flex gap-3 border-t border-line bg-white py-3 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:hidden ' +
-            '[@media(max-height:500px)]:static [@media(max-height:500px)]:-mx-5 [@media(max-height:500px)]:border-b'
+            '[@media(max-height:500px)]:static [@media(max-height:500px)]:-mr-[max(1.25rem,env(safe-area-inset-right))] [@media(max-height:500px)]:-ml-[max(1.25rem,env(safe-area-inset-left))] [@media(max-height:500px)]:border-b'
           }
         >
           {/* min-w-0 and no icons below 360 px: with 130% text "Approve" ran past a 320 px
@@ -418,7 +443,7 @@ export function ReviewPanel({
             variant="dangerOutline"
             leadingIcon={X}
             className="min-w-0 flex-1 px-3 max-[359px]:[&>svg]:hidden"
-            onClick={() => setRejectOpen(true)}
+            onClick={openReject}
           >
             Reject…
           </Button>
@@ -506,7 +531,7 @@ export function ReviewPanel({
         className="sticky bottom-0 z-10 -mx-5 -mb-5 flex flex-col gap-2 rounded-b-au border-t border-line bg-white px-5 pt-4 pb-5 md:-mx-6 md:-mb-6 md:px-6 md:pb-6"
       >
         <div className="grid grid-cols-2 gap-3">
-          <Button variant="dangerOutline" leadingIcon={X} onClick={() => setRejectOpen(true)}>
+          <Button variant="dangerOutline" leadingIcon={X} onClick={openReject}>
             Reject…
           </Button>
           <Button

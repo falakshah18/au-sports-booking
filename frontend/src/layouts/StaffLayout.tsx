@@ -64,7 +64,9 @@ export function StaffLayout() {
 
   return (
     <SurfaceContext.Provider value="native">
-      <div className="staff-shell min-h-dvh">
+      {/* data-staff-shell: on a short screen this shell's tabs and decision bars join the page,
+          so index.css drops the toasts' lift (student tabs stay fixed and keep it). */}
+      <div data-staff-shell="" className="staff-shell min-h-dvh">
         {/* Desktop top bar: AU Red, as the staff panel has always had it. */}
         <header className="on-dark fixed inset-x-0 top-0 z-30 hidden h-16 bg-au-red text-white lg:block">
           <div className="flex h-full min-w-0 items-center gap-4 px-6">
@@ -171,8 +173,9 @@ export function StaffLayout() {
           className={cn(
             // Side padding grows to the safe area of a phone held sideways (notch, rounded corners).
             // Bottom: the tabs and 2rem, or the install card's space while it shows (features/
-            // install), whichever is more.
-            'pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px))] pl-[max(1.25rem,env(safe-area-inset-left))] [@media(max-height:500px)]:pb-[max(2rem,var(--install-card-space,0px))] lg:pt-[calc(4rem+2.5rem)] lg:pr-10 lg:pb-16 lg:pl-[calc(var(--spacing-sidebar)+2.5rem)]',
+            // install), whichever is more. On a short phone screen the tabs scroll with the page,
+            // so only 2rem; a short desktop window keeps the desktop's padding (max-lg).
+            'pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px))] pl-[max(1.25rem,env(safe-area-inset-left))] max-lg:[@media(max-height:500px)]:pb-[max(2rem,var(--install-card-space,0px))] lg:pt-[calc(4rem+2.5rem)] lg:pr-10 lg:pb-16 lg:pl-[calc(var(--spacing-sidebar)+2.5rem)]',
           )}
         >
           <div className="mx-auto max-w-6xl">

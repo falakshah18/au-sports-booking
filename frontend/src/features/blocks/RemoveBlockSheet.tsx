@@ -1,17 +1,16 @@
 import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Banner, Button, Radio, RadioGroup, Sheet, useToast } from '@/components/ui';
-import { isApiError } from '@/lib/api/client';
 import { formatDate } from '@/lib/time';
 import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   blockErrorText,
   compactHhmmRange,
   courtsLabel,
-  targetsFor,
+  removalTargetsFor,
   type BlockGroup,
 } from './blockModel';
-import { useDeleteBlocks } from './queries';
+import { PartialRemovalError, useDeleteBlocks, type BlockRemoval } from './queries';
 
 /** "Remove block?" — one day or the whole series. Cancelled bookings stay cancelled. */
 export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClose: () => void }) {
@@ -21,10 +20,17 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
   const flight = useSingleFlight(remove.isPending);
   const days = choice === 'all' || !group.isSeries ? group.dates.length : 1;
 
-  function done() {
+  /**
+   * Every row is gone once the removal succeeds: rows already removed (another device, someone
+   * else) are skipped, not counted as done. Said as it is when this tap removed none of them.
+   */
+  function done({ deleted }: BlockRemoval) {
     toast.show({
       tone: 'success',
-      message: 'Block removed. Students can book these times again.',
+      message:
+        deleted > 0
+          ? 'Block removed. Students can book these times again.'
+          : 'This block was already removed. Students can book these times again.',
     });
     onClose();
   }
@@ -32,16 +38,17 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
   function confirm() {
     // One request however fast the taps (raters, 22 Dec 2026: a double tap sent two deletes).
     flight.run((release) =>
-      remove.mutate(targetsFor(group, choice), {
-        onSettled: release,
-        onSuccess: done,
-        // Already gone (another device, or someone else removed it): the outcome is the same.
-        onError: (error) => {
-          if (isApiError(error, 'NOT_FOUND')) done();
-        },
-      }),
+      remove.mutate(removalTargetsFor(group, choice), { onSettled: release, onSuccess: done }),
     );
   }
+
+  const failure = remove.error;
+  const failureText =
+    failure instanceof PartialRemovalError
+      ? `${blockErrorText(failure.reason)} Part of this block is removed, but the rest is still blocked.`
+      : failure
+        ? blockErrorText(failure)
+        : null;
 
   return (
     <Sheet
@@ -87,9 +94,7 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
           Students will be able to book these times again. Bookings that this block already
           cancelled stay cancelled.
         </p>
-        {remove.error && !isApiError(remove.error, 'NOT_FOUND') ? (
-          <Banner tone="danger" text={blockErrorText(remove.error)} />
-        ) : null}
+        {failureText ? <Banner tone="danger" text={failureText} /> : null}
       </div>
     </Sheet>
   );

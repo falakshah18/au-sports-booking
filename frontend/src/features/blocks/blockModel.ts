@@ -499,6 +499,19 @@ export function editChanges(
   return changes;
 }
 
+/**
+ * What "Remove" sends: the rows of `targetsFor`, except that a whole series lists every row of the
+ * card as an anchor, in order, so a series is still removed when its first row is already gone
+ * (another Admin removed only that day; the API answers 404 for a missing anchor).
+ */
+export function removalTargetsFor(
+  group: BlockGroup,
+  choice: 'day' | 'all',
+): { ids: string[]; scope: BlockScope } {
+  const target = targetsFor(group, choice);
+  return target.scope === 'series' ? { ids: group.rows.map((r) => r.id), scope: 'series' } : target;
+}
+
 /** Which rows/scope an edit or a removal sends for a card (see blockModel.groupBlocks). */
 export function targetsFor(
   group: BlockGroup,

@@ -2,6 +2,7 @@ import { CalendarDays, Check, MapPin } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Banner, Button, Input, Radio, RadioGroup, useToast } from '@/components/ui';
 import { formatDate, hhmmToMinutes } from '@/lib/time';
+import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   blockErrorText,
   blockReasonError,
@@ -62,8 +63,9 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   // these times, so saving would only add a second message under the first.
   const previewFailed = Boolean(preview.error);
   // The button is re-enabled by the next render, so a second click can arrive before it: this
-  // stops the duplicate PATCH without waiting for the state to catch up.
-  const submitting = useRef(false);
+  // stops the duplicate PATCH without waiting for the state to catch up (and frees itself when the
+  // save settles, whatever happened to the per-call callbacks).
+  const flight = useSingleFlight(update.isPending);
   // Raters, 22 Dec 2026: while the new times overlapped another block the button read
   // "Overlaps …" and still sent the save (409). A refusal, or a check that has not answered for
   // these exact times yet, keeps it off too.
@@ -72,36 +74,46 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
     (JSON.stringify(liveTarget) !== JSON.stringify(target) || preview.isFetching);
   const blocked = unchanged || checking || refused;
 
-  /** A refused save's message is about the values it sent: any change clears it (raters). */
+  // From the tap until the save settles (`update.isPending` only arrives with a later render).
+  const saving = useRef(false);
+
+  /**
+   * A refused save's message is about the values it sent: any change clears it (raters). Never
+   * while a save is on its way: a reset then dropped the save's confirmation and closing (and its
+   * refusal), and left Save dead.
+   */
   function changed<T>(set: (value: T) => void, value: T) {
-    update.reset();
+    if (!saving.current) update.reset();
     set(value);
   }
 
   function save() {
-    if (submitting.current || timesError || reasonError || blocked || previewFailed) return;
-    submitting.current = true;
-    update.mutate(
-      { ids, scope, input: changes },
-      {
-        onSuccess: (results) => {
-          // What the save really cancelled (a booking may have come in after the check).
-          const cancelled = results.reduce((n, r) => n + r.affected_bookings_count, 0);
-          toast.show({
-            tone: 'success',
-            icon: Check,
-            message:
-              cancelled > 0
-                ? `Block changed. ${cancelled} ${cancelled === 1 ? 'booking was' : 'bookings were'} cancelled and the students emailed.`
-                : 'Block changed.',
-          });
-          onClose();
+    if (timesError || reasonError || blocked || previewFailed) return;
+    flight.run((release) => {
+      saving.current = true;
+      update.mutate(
+        { ids, scope, input: changes },
+        {
+          onSettled: () => {
+            saving.current = false;
+            release();
+          },
+          onSuccess: (results) => {
+            // What the save really cancelled (a booking may have come in after the check).
+            const cancelled = results.reduce((n, r) => n + r.affected_bookings_count, 0);
+            toast.show({
+              tone: 'success',
+              icon: Check,
+              message:
+                cancelled > 0
+                  ? `Block changed. ${cancelled} ${cancelled === 1 ? 'booking was' : 'bookings were'} cancelled and the students emailed.`
+                  : 'Block changed.',
+            });
+            onClose();
+          },
         },
-        onSettled: () => {
-          submitting.current = false;
-        },
-      },
-    );
+      );
+    });
   }
 
   return (

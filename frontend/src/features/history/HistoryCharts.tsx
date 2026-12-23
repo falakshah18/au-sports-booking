@@ -125,7 +125,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
         <Skeleton className="h-56 rounded-au" />
       </div>
     );
-  } else if (analytics.error) {
+  } else if (!analytics.data) {
     body = (
       <Banner
         tone="danger"

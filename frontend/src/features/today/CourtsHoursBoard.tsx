@@ -252,9 +252,10 @@ function BoardCell({
       onClick={(event) => onSelect(event.currentTarget)}
       className={cn(
         // max-w-40: one long name no longer widens its whole hour column (the full name is in the
-        // cell's accessible name, the tooltip and the booking details). scroll-ml: clear of the
-        // sticky court column when scrolled into view.
-        'flex h-14 w-full max-w-40 min-w-[5.5rem] scroll-ml-44 flex-col items-center justify-center gap-1.5 rounded-au border px-2.5 transition-colors',
+        // cell's accessible name, the tooltip and the booking details); mx-auto keeps the capped
+        // cell centred under its hour when the column is wider. scroll-ml: clear of the sticky
+        // court column when scrolled into view.
+        'mx-auto flex h-14 w-full max-w-40 min-w-[5.5rem] scroll-ml-44 flex-col items-center justify-center gap-1.5 rounded-au border px-2.5 transition-colors',
         'hover:border-au-red',
         styles,
         selected &&

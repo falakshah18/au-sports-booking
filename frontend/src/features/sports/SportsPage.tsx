@@ -56,7 +56,7 @@ export default function SportsPage() {
           <Skeleton className="h-36 rounded-au" />
           <Skeleton className="h-36 rounded-au" />
         </div>
-      ) : sports.error ? (
+      ) : sports.error && !sports.data ? (
         <Banner
           tone="danger"
           title="We couldn't load the sports"

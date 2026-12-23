@@ -13,6 +13,7 @@ import {
   previewBlockUpdate,
   updateBlock,
 } from '@/lib/api/endpoints';
+import { isApiError } from '@/lib/api/client';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type {
   BlockConflict,
@@ -145,11 +146,71 @@ export function useUpdateBlocks() {
   });
 }
 
+/** What a removal did: rows it removed, and rows already gone (someone else, another device). */
+export interface BlockRemoval {
+  deleted: number;
+  alreadyGone: number;
+}
+
+/**
+ * A removal that failed after some of it was already gone (removed by this attempt, an earlier
+ * one or someone else): the rest is still blocked.
+ */
+export class PartialRemovalError extends Error {
+  readonly reason: unknown;
+  readonly done: BlockRemoval;
+
+  constructor(reason: unknown, done: BlockRemoval) {
+    super('The block was only partly removed.');
+    this.name = 'PartialRemovalError';
+    this.reason = reason;
+    this.done = done;
+  }
+}
+
+/**
+ * Remove a card's rows. A row already gone (`404`) is skipped and the rest are still removed: the
+ * loop used to stop there and the sheet said "Block removed" while other rows stayed blocked.
+ *
+ * `scope: 'series'`: `ids` are the card's rows, the first being the anchor. The API removes every
+ * row of the series still to come from any one of them, but answers 404 when that row itself is
+ * gone (another Admin removed only that day). Then the list says which rows are left, and one of
+ * them removes the rest: one more request, not one per row.
+ */
 export function useDeleteBlocks() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ ids, scope }: { ids: string[]; scope: BlockScope }) => {
-      for (const id of ids) await deleteBlock(id, scope);
+    mutationFn: async ({
+      ids,
+      scope,
+    }: {
+      ids: string[];
+      scope: BlockScope;
+    }): Promise<BlockRemoval> => {
+      const done: BlockRemoval = { deleted: 0, alreadyGone: 0 };
+      const stopped = (error: unknown) =>
+        done.deleted + done.alreadyGone > 0 ? new PartialRemovalError(error, { ...done }) : error;
+      let left = ids;
+      while (left.length > 0) {
+        const [id, ...rest] = left;
+        try {
+          done.deleted += (await deleteBlock(id, scope)).deleted_count;
+          if (scope === 'series') return done;
+        } catch (error) {
+          if (!isApiError(error, 'NOT_FOUND')) throw stopped(error);
+          done.alreadyGone += 1;
+          if (scope === 'series' && rest.length > 0) {
+            const still = await listBlocks({}).catch((listError: unknown) => {
+              throw stopped(listError);
+            });
+            const present = new Set(still.map((block) => block.id));
+            left = rest.filter((other) => present.has(other));
+            continue;
+          }
+        }
+        left = rest;
+      }
+      return done;
     },
     onSettled: () => invalidateAfterBlockChange(queryClient),
   });

@@ -4,6 +4,7 @@ import { Banner, Button, Card, Skeleton, useToast } from '@/components/ui';
 import { useCan } from '@/auth/useSession';
 import { whenLabel } from '@/features/history/dates';
 import { getEmailOutboxSummary, listEmailOutbox, retryEmail } from '@/lib/api/endpoints';
+import type { EmailOutboxItem } from '@/lib/api/types';
 import { getErrorMessage } from '@/lib/api/errors';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { usePollWhileOnline } from '@/lib/polling';
@@ -18,8 +19,6 @@ import { delayedText, emailProblems, failedText, jobLine, templateLabel } from '
 export function EmailProblems() {
   const canView = useCan('view_audit_log');
   const canRetry = useCan('manage_setup');
-  const toast = useToast();
-  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const refetchInterval = usePollWhileOnline(60_000); // paused offline (lib/polling.ts)
 
@@ -35,24 +34,11 @@ export function EmailProblems() {
     queryFn: ({ signal }) => listEmailOutbox({ status: 'FAILED', page_size: 50 }, { signal }),
     enabled: canView && open,
   });
-  const retry = useMutation({
-    mutationFn: (id: string) => retryEmail(id),
-    onSuccess: () => {
-      toast.show({ tone: 'success', message: 'Trying that email again.' });
-      // The retry is audited (EMAIL_RETRIED), so the Activity log below changes too.
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.admin.emailOutbox }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.admin.auditAll }),
-      ]);
-    },
-    onError: (error) => toast.show({ tone: 'danger', message: getErrorMessage(error) }),
-  });
-  // One retry however fast the taps (raters, 22 Dec 2026: a double tap sent two).
-  const flight = useSingleFlight(retry.isPending);
 
   if (!canView) return null;
   if (summary.isPending) return <Skeleton className="mb-5 h-14 rounded-au" />;
-  if (summary.error) {
+  // Only with nothing to show: a failed refresh (offline, networkMode 'always') keeps what is here.
+  if (!summary.data) {
     return (
       <Banner
         className="mb-5"
@@ -94,7 +80,7 @@ export function EmailProblems() {
         <Card padding="none" className="overflow-hidden">
           {failed.isPending ? (
             <Skeleton className="h-20" />
-          ) : failed.error ? (
+          ) : !failed.data ? (
             <p className="px-4 py-3 text-danger" role="alert">
               {getErrorMessage(failed.error)}
             </p>
@@ -104,42 +90,7 @@ export function EmailProblems() {
             <>
               <ul aria-label="Emails that couldn't be sent">
                 {failed.data.items.map((email) => (
-                  <li
-                    key={email.id}
-                    className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3 first:border-t-0"
-                  >
-                    {/* Full width on a phone, so the button goes under the text (raters). */}
-                    <div className="min-w-0 flex-1 basis-full sm:basis-0">
-                      <p className="text-ink">
-                        <span className="font-semibold">{templateLabel(email.template)}</span> to{' '}
-                        {/* inline-block: a short address moves to the next line whole instead of
-                            breaking at its hyphen; only one longer than the line breaks inside. */}
-                        <span className="inline-block max-w-full wrap-anywhere">
-                          {email.to_email}
-                        </span>
-                      </p>
-                      <p className="text-[0.9375rem] text-slate">
-                        <time dateTime={email.created_at}>{whenLabel(email.created_at)}</time>
-                        {email.last_error_summary ? ` · ${email.last_error_summary}` : ''}
-                      </p>
-                    </div>
-                    {canRetry && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        loading={retry.isPending && retry.variables === email.id}
-                        onClick={() =>
-                          flight.run((done) => retry.mutate(email.id, { onSettled: done }))
-                        }
-                      >
-                        Try again
-                        <span className="sr-only">
-                          {' '}
-                          sending the {templateLabel(email.template)} email to {email.to_email}
-                        </span>
-                      </Button>
-                    )}
-                  </li>
+                  <FailedEmailRow key={email.id} email={email} canRetry={canRetry} />
                 ))}
               </ul>
               {failed.data.total > failed.data.items.length && (
@@ -164,5 +115,59 @@ export function EmailProblems() {
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * One failed email and its "Try again". Each row has its own retry and its own guard: one guard
+ * for the whole list dropped a second email's tap, silently, while the first was retrying.
+ */
+function FailedEmailRow({ email, canRetry }: { email: EmailOutboxItem; canRetry: boolean }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const retry = useMutation({
+    mutationFn: () => retryEmail(email.id),
+    onSuccess: () => {
+      toast.show({ tone: 'success', message: 'Trying that email again.' });
+      // The retry is audited (EMAIL_RETRIED), so the Activity log below changes too.
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.emailOutbox }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.auditAll }),
+      ]);
+    },
+    onError: (error) => toast.show({ tone: 'danger', message: getErrorMessage(error) }),
+  });
+  // One retry however fast the taps (raters, 22 Dec 2026: a double tap sent two).
+  const flight = useSingleFlight(retry.isPending);
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3 first:border-t-0">
+      {/* Full width on a phone, so the button goes under the text (raters). */}
+      <div className="min-w-0 flex-1 basis-full sm:basis-0">
+        <p className="text-ink">
+          <span className="font-semibold">{templateLabel(email.template)}</span> to{' '}
+          {/* inline-block: a short address moves to the next line whole instead of breaking at
+              its hyphen; only one longer than the line breaks inside. */}
+          <span className="inline-block max-w-full wrap-anywhere">{email.to_email}</span>
+        </p>
+        <p className="text-[0.9375rem] text-slate">
+          <time dateTime={email.created_at}>{whenLabel(email.created_at)}</time>
+          {email.last_error_summary ? ` · ${email.last_error_summary}` : ''}
+        </p>
+      </div>
+      {canRetry && (
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={retry.isPending}
+          onClick={() => flight.run((done) => retry.mutate(undefined, { onSettled: done }))}
+        >
+          Try again
+          <span className="sr-only">
+            {' '}
+            sending the {templateLabel(email.template)} email to {email.to_email}
+          </span>
+        </Button>
+      )}
+    </li>
   );
 }
