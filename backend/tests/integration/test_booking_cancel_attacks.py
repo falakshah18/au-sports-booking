@@ -253,17 +253,16 @@ async def test_signed_out_is_401_and_a_foreign_origin_403(
 # --- Repeats and what a cancel writes ---------------------------------------------------------
 
 
-async def test_a_second_cancel_is_refused_and_keeps_the_first_reason(
+async def test_a_second_cancel_succeeds_but_keeps_the_first_reason(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
+    """The repeat is the first cancel's success again: a new reason in it changes nothing."""
     booking, student = await _open_booking(db_session, frozen_time)
     client = client_as(student)
     assert (await client.post(url(booking), json={"reason": "First"})).status_code == 200
-    error(
-        await client.post(url(booking), json={"reason": "Second"}),
-        409,
-        "BOOKING_ALREADY_CANCELLED",
-    )
+    again = await client.post(url(booking), json={"reason": "Second"})
+    assert again.status_code == 200, again.text
+    assert again.json()["cancellation_reason"] == "First"
     assert await _status(db_session, booking) == (BookingStatus.CANCELLED_BY_USER, "First")
 
 
@@ -272,15 +271,16 @@ async def test_a_double_tap_storm_cancels_once_and_never_moves_the_stamp(
 ) -> None:
     booking, student = await _open_booking(db_session, frozen_time)
     client = client_as(student)
-    assert (await client.post(url(booking), json={"reason": "First"})).status_code == 200
+    first = await client.post(url(booking), json={"reason": "First"})
+    assert first.status_code == 200, first.text
     row = await db_session.get(Booking, booking.id, populate_existing=True)
     assert row is not None
     stamp = row.cancelled_at
     frozen_time(at(7, 1))
-    for body in ({}, {"reason": "Again"}, {"reason": None}):
+    for body in ({}, {"reason": "Again"}, {"reason": None}, {"reason": "x" * 200}):
         resp = await client.post(url(booking), json=body)
-        error(resp, 409, "BOOKING_ALREADY_CANCELLED")
-        assert resp.json()["message"] == "This booking is already cancelled."
+        assert resp.status_code == 200, resp.text
+        assert resp.json() == first.json()
     row = await db_session.get(Booking, booking.id, populate_existing=True)
     assert row is not None
     assert (row.status, row.cancellation_reason, row.cancelled_at) == (
@@ -293,16 +293,54 @@ async def test_a_double_tap_storm_cancels_once_and_never_moves_the_stamp(
 async def test_a_staff_members_second_self_cancel_writes_no_second_audit_row(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
-    """Staff cancel their own bookings here too (ADR-017): the refused repeat audits nothing."""
+    """Staff cancel their own bookings here too (ADR-017): the repeat succeeds and audits
+    nothing."""
     frozen_time(at(7))
     venue = await court(db_session)
     staff = await make_staff(db_session)
     booking = await make_booking(db_session, staff, venue, at(17), created_at=at(6))
     client = client_as(staff)
     assert (await client.post(url(booking))).status_code == 200
-    error(await client.post(url(booking)), 409, "BOOKING_ALREADY_CANCELLED")
+    assert (await client.post(url(booking))).status_code == 200
     audits = await db_session.scalar(select(func.count()).select_from(AuditLog))
     assert audits == 1
+
+
+async def test_a_repeat_still_validates_its_body_first(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    """A hostile body is refused even when the booking is already cancelled: the success is
+    not a way around validation."""
+    booking, student = await _open_booking(db_session, frozen_time)
+    client = client_as(student)
+    assert (await client.post(url(booking), json={"reason": "First"})).status_code == 200
+    error(await client.post(url(booking), json={"reason": "x" * 201}), 422, "VALIDATION_ERROR")
+    error(await client.post(url(booking), json={"other": 1}), 422, "VALIDATION_ERROR")
+    assert await _status(db_session, booking) == (BookingStatus.CANCELLED_BY_USER, "First")
+
+
+async def test_a_repeat_never_turns_a_staff_cancel_into_the_students(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    """Staff cancelled it before the student's tap landed: 409, and the staff reason stays (the
+    student never sees a success for a cancel that was not theirs)."""
+    booking, student = await _open_booking(db_session, frozen_time)
+    staff = await make_staff(db_session)
+    override = await client_as(staff).post(
+        f"/api/v1/admin/bookings/{booking.id}/override",
+        json={"action": "CANCEL", "reason": "Court lights not working"},
+    )
+    assert override.status_code == 200, override.text
+    client = client_as(student)
+    for body in ({}, {"reason": "Mine"}):
+        error(await client.post(url(booking), json=body), 409, "BOOKING_ALREADY_CANCELLED")
+    assert await _status(db_session, booking) == (
+        BookingStatus.CANCELLED_BY_ADMIN,
+        "Court lights not working",
+    )
+    # Only the staff cancel wrote: one audit row, one email to the student.
+    assert await db_session.scalar(select(func.count()).select_from(AuditLog)) == 1
+    assert await db_session.scalar(select(func.count()).select_from(EmailOutbox)) == 1
 
 
 @pytest.mark.parametrize(

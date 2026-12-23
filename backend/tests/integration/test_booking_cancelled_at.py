@@ -244,16 +244,18 @@ async def test_the_time_is_given_in_ist_so_the_sign_off_names_the_ist_day(
 async def test_a_second_cancel_never_moves_the_first_stamp(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
-    """A repeated cancel (double tap, retry) is refused as already cancelled; the first time
-    stays."""
+    """A repeated cancel (double tap, retry after a lost response) is the same success: it
+    answers with the first time and never stamps a second one."""
     student = await make_student(db_session)
     booking = await make_booking(db_session, student, await make_venue(db_session), TUESDAY_10)
     client = client_as(student)
-    assert (await client.post(f"/api/v1/bookings/{booking.id}/cancel")).status_code == 200
+    first = await client.post(f"/api/v1/bookings/{booking.id}/cancel")
+    assert first.status_code == 200, first.text
     clock = frozen_time(NOW + timedelta(minutes=5))
 
     again = await client.post(f"/api/v1/bookings/{booking.id}/cancel")
 
     clock.stop()
-    assert (again.status_code, again.json()["error_code"]) == (409, "BOOKING_ALREADY_CANCELLED")
+    assert again.status_code == 200, again.text
+    assert again.json()["cancelled_at"] == first.json()["cancelled_at"]
     assert await _stamp(db_session, booking) == NOW

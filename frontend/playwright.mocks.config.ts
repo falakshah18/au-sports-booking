@@ -3,7 +3,8 @@ import { defineConfig, devices } from '@playwright/test';
 /**
  * `pnpm e2e:mocks`: specs that need no Docker stack, against `pnpm dev:mocks` (the MSW mock
  * backend, mock personas). Today: the install popup on an Android phone (Chromium) and an iPhone
- * (WebKit). Starts the dev server itself unless one is already on port 5173.
+ * (WebKit), and the History table's wrapping at tablet widths (review of #354). Starts the dev
+ * server itself unless one is already on port 5173.
  *
  * Optional, for machines whose Playwright browsers are a different build than this Playwright
  * wants: E2E_CHROMIUM_CHANNEL=chrome (the installed Chrome) and E2E_WEBKIT_PATH=<Playwright.exe>.
@@ -16,7 +17,7 @@ const webkitPath = process.env.E2E_WEBKIT_PATH;
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /install-.*\.spec\.ts/,
+  testMatch: /(install|history)-.*\.spec\.ts/,
   outputDir: './e2e/test-results',
   workers: 1,
   fullyParallel: false,

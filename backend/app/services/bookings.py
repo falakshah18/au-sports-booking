@@ -351,6 +351,18 @@ async def cancel_student_bookings(
     return bookings
 
 
+async def _cancelled_out(
+    session: AsyncSession, booking: Booking, settings: SystemSettings, now: datetime
+) -> BookingOut:
+    """The cancel response: the booking as stored, with its slot's count of confirmed spots."""
+    booked_count = await bookings_repo.count_confirmed_overlapping(
+        session, booking.venue_id, to_ist(booking.start_time), to_ist(booking.end_time)
+    )
+    return _booking_out(
+        booking, booking.venue, booking.sport, settings, now, booked_count=booked_count
+    )
+
+
 async def cancel_own_booking(
     session: AsyncSession,
     *,
@@ -363,12 +375,14 @@ async def cancel_own_booking(
 
     Order (booking-engine.md §2): feature flag [403 FEATURE_DISABLED]; the booking row locked
     ``FOR UPDATE`` and filtered by ``user_id``, so another student's id is [404 NOT_FOUND]; a
-    booking no longer ``CONFIRMED`` under the lock (cancelled by the student in another tab, by
-    staff, by a block, or by a parallel request that won) [409 BOOKING_ALREADY_CANCELLED]; then
-    ``self_cancel_window`` (the same function that sets ``can_cancel``) [400
-    CANCELLATION_WINDOW_CLOSED], so only a ``CONFIRMED`` booking past its window is "too late".
-    No venue lock or email (Rules 6 and 7); an audit row only when ``student`` is staff
-    (``BOOKING_STAFF_SELF_CANCELLED``, ADR-017).
+    booking the student already cancelled themselves (``CANCELLED_BY_USER``: a retry after a lost
+    response, a double tap, another tab, or a parallel request of theirs that won) is the same
+    ``200`` again with nothing written: no second audit row, the first reason and time kept
+    (idempotent, 23 Dec 2026); one cancelled by staff or a block [409
+    BOOKING_ALREADY_CANCELLED]; then ``self_cancel_window`` (the same function that sets
+    ``can_cancel``) [400 CANCELLATION_WINDOW_CLOSED], so only a ``CONFIRMED`` booking past its
+    window is "too late". No venue lock or email (Rules 6 and 7); an audit row only when
+    ``student`` is staff (``BOOKING_STAFF_SELF_CANCELLED``, ADR-017).
     """
     now = to_ist(now)
     settings = await get_system_settings(session)
@@ -377,6 +391,16 @@ async def cancel_own_booking(
     booking = await bookings_repo.lock_own_booking(session, booking_id, student.id)
     if booking is None:
         raise ApiError(404, ErrorCode.NOT_FOUND, UNKNOWN_BOOKING_MESSAGE)
+    if booking.status is BookingStatus.CANCELLED_BY_USER:
+        # Only the owner can reach this row (``lock_own_booking``), and only their own cancel
+        # sets this status, so it is their earlier cancel: answer as it did, change nothing.
+        out = await _cancelled_out(session, booking, settings, now)
+        await session.commit()  # writes nothing; ends the transaction and the row lock
+        logger.info(
+            "booking.cancel_repeated",
+            extra={"booking_id": str(booking.id), "user_id": str(student.id)},
+        )
+        return out
     if booking.status is not BookingStatus.CONFIRMED:
         raise ApiError(409, ErrorCode.BOOKING_ALREADY_CANCELLED, ALREADY_CANCELLED_MESSAGE)
     if not self_cancel_window(booking, settings, now).can_cancel:
@@ -395,12 +419,7 @@ async def cancel_own_booking(
             before={"status": BookingStatus.CONFIRMED},
             after={"status": BookingStatus.CANCELLED_BY_USER},
         )
-    booked_count = await bookings_repo.count_confirmed_overlapping(
-        session, booking.venue_id, to_ist(booking.start_time), to_ist(booking.end_time)
-    )
-    out = _booking_out(
-        booking, booking.venue, booking.sport, settings, now, booked_count=booked_count
-    )
+    out = await _cancelled_out(session, booking, settings, now)
     await session.commit()
     logger.info(
         "booking.cancelled_by_user",

@@ -103,12 +103,30 @@ describe('self-cancel grace window (Rule 6: 3 minutes while now < end_time)', ()
     await expect(errorCode(cancelBooking(booking.id))).resolves.toBe('CANCELLATION_WINDOW_CLOSED');
   });
 
-  // As the API (bookings.py, raters 22 Dec 2026): anything no longer CONFIRMED is "already
-  // cancelled" (409), not "too late"; only a CONFIRMED booking past its window is too late.
+  // As the API (bookings.py, raters 22 Dec 2026): a booking staff or a block cancelled is
+  // "already cancelled" (409), not "too late"; only a CONFIRMED booking past its window is too late.
   it('refuses with BOOKING_ALREADY_CANCELLED when staff already cancelled the booking', async () => {
     const booking = await bookWalkIn();
     db.bookings.find((b) => b.id === booking.id)!.status = 'CANCELLED_BY_ADMIN';
     await expect(errorCode(cancelBooking(booking.id))).resolves.toBe('BOOKING_ALREADY_CANCELLED');
+  });
+
+  // 23 Dec 2026: the student's own cancel is idempotent. A retry after a lost response (or a
+  // second tab) is the same success, even once the window has closed, and changes nothing.
+  it('answers 200 again for a booking the student already cancelled, even past the window', async () => {
+    const booking = await bookWalkIn();
+    const first = await cancelBooking(booking.id, { reason: 'First' });
+    const stored = db.bookings.find((b) => b.id === booking.id)!;
+    stored.start_time = addMinutes(mockNow(), -50).toISOString(); // the window is long gone
+    stored.created_at = addMinutes(mockNow(), -60).toISOString();
+    const again = await cancelBooking(booking.id, { reason: 'Second' });
+    expect(again).toMatchObject({
+      id: booking.id,
+      status: 'CANCELLED_BY_USER',
+      cancellation_reason: 'First',
+      cancelled_at: first.cancelled_at,
+      can_cancel: false,
+    });
   });
 
   it('answers FEATURE_DISABLED when self-cancellation is off', async () => {

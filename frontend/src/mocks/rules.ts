@@ -282,7 +282,9 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
  *   - within the 3-minute grace after `created_at` (`now − created_at <= 3 min`) while
  *     `now < end_time`, so a walk-in booking made mid-slot can still be undone.
  * `undoUntil` = created_at + 3 min, capped at end_time. A cancelled (non-CONFIRMED) booking
- * can't be cancelled; the server answers 409 BOOKING_ALREADY_CANCELLED for it first.
+ * can't be cancelled again: the owner's own repeat cancel is answered 200 with the booking as
+ * stored (idempotent, review of #354), and a booking cancelled by staff or a block gets
+ * 409 BOOKING_ALREADY_CANCELLED, checked before this window.
  */
 export function cancelWindow(booking: DbBooking) {
   const { enable_self_cancellation, self_cancel_cutoff_mins } = db.settings;

@@ -419,17 +419,32 @@ describe('MyBookingsPage — cancel your booking (S10)', () => {
  * buttons did not fit side by side in the card's narrow column.
  */
 describe('MyBookingsPage — second tab, larger text', () => {
-  it('a booking already cancelled elsewhere says so, closes the panel and refreshes', async () => {
+  it('a booking the office cancelled meanwhile says so, closes the panel and refreshes', async () => {
     const { user } = renderPage();
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
     const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
-    // Cancelled in another tab meanwhile: the mock API now answers 409 BOOKING_ALREADY_CANCELLED.
+    // Cancelled by the office meanwhile: the mock API answers 409 BOOKING_ALREADY_CANCELLED.
     for (const booking of db.bookings) {
-      if (booking.status === 'CONFIRMED') booking.status = 'CANCELLED_BY_USER';
+      if (booking.status === 'CONFIRMED') booking.status = 'CANCELLED_BY_ADMIN';
     }
     await user.click(within(panel).getByRole('button', { name: 'Cancel booking' }));
     expect(await screen.findByText('This booking is already cancelled.')).toBeInTheDocument();
     expect(screen.queryByText(/too late/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
+  });
+
+  // Review of #354 (23 Dec 2026): the student's own repeat cancel is idempotent (200), so a
+  // second tab, or a retry after a lost answer, reads as done, not as an error.
+  it('a booking the student already cancelled in another tab reads as cancelled', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    for (const booking of db.bookings) {
+      if (booking.status === 'CONFIRMED') booking.status = 'CANCELLED_BY_USER';
+    }
+    await user.click(within(panel).getByRole('button', { name: 'Cancel booking' }));
+    expect(await screen.findByText(/booking is cancelled\./)).toBeInTheDocument();
+    expect(screen.queryByText('This booking is already cancelled.')).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
   });
 

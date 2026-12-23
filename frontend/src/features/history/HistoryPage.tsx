@@ -395,7 +395,9 @@ export default function HistoryPage() {
       ) : (
         <>
           {/* Fixed columns from a tablet up: auto layout gave "When" 81 px (3 lines) and the court
-              up to 5 lines while Student had 500 px spare (raters, 22 Dec 2026). */}
+              up to 5 lines while Student had 500 px spare (raters, 22 Dec 2026). A fixed column
+              cannot grow, so a long unbroken court name, email or reason breaks inside its cell
+              (wrap-anywhere) instead of pushing the page sideways (review of #354, H3). */}
           <table
             aria-busy={history.isPlaceholderData}
             className="w-full border-separate border-spacing-0 text-left max-md:block md:table-fixed"
@@ -436,16 +438,16 @@ export default function HistoryPage() {
                     >
                       {keepTimeTogether(whenLabel(row.start_time, serverNow))}
                     </td>
-                    <td className={`${cell} max-md:p-0 max-md:text-slate`}>
+                    <td className={`${cell} wrap-anywhere max-md:p-0 max-md:text-slate`}>
                       {row.sport_name} · {row.venue_name}
                     </td>
-                    <td className={`${cell} max-md:p-0`}>
+                    <td className={`${cell} wrap-anywhere max-md:p-0`}>
                       <button
                         type="button"
                         onClick={() => setStudent({ id: row.user_id, name: studentName(row) })}
                         // 44 px touch target (#92): the 24 px line plus an invisible ::before 10 px
                         // above and below, inside the cell padding, so the row keeps its height.
-                        className="relative min-w-11 rounded text-left font-semibold text-ink underline-offset-2 [overflow-wrap:anywhere] before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] hover:text-au-red hover:underline"
+                        className="relative min-w-11 rounded text-left font-semibold wrap-anywhere text-ink underline-offset-2 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] hover:text-au-red hover:underline"
                       >
                         {studentName(row)}
                         <span className="sr-only">: show only their bookings</span>
@@ -458,13 +460,17 @@ export default function HistoryPage() {
                       )}
                     </td>
                     <td
-                      className={`${cell} md:border-r max-md:p-0 max-md:pt-1 ${last ? 'md:rounded-br-xl' : ''}`}
+                      className={`${cell} wrap-anywhere md:border-r max-md:p-0 max-md:pt-1 ${last ? 'md:rounded-br-xl' : ''}`}
                     >
                       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <Tag tone={o.tone} icon={o.icon} size="sm" wrap>
                           {o.label}
                         </Tag>
-                        {o.extra && <span className="text-sm text-slate">{o.extra}</span>}
+                        {o.extra && (
+                          <span className="min-w-0 text-sm wrap-anywhere text-slate">
+                            {o.extra}
+                          </span>
+                        )}
                       </span>
                     </td>
                   </tr>

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/cn';
 import {
@@ -25,13 +25,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // While a sheet is open, its slot above the footer (Sheet.tsx); otherwise null.
   const host = useToastHost();
 
-  const dismiss = useCallback(
-    (id: string) => {
-      timeLeft.delete(id);
-      setToasts((current) => current.filter((toast) => toast.id !== id));
-    },
-    [timeLeft],
-  );
+  const dismiss = useCallback((id: string) => {
+    setToasts((current) => current.filter((toast) => toast.id !== id));
+  }, []);
 
   const show = useCallback(
     (options: ToastOptions) => {
@@ -45,6 +41,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     },
     [timeLeft],
   );
+
+  // Forget the time left of every toast that is gone: pushed out by the limit, dismissed or
+  // timed out. A toast saves its time when it unmounts (its effect cleanup), which React runs
+  // before this effect in the same commit, so nothing outlives its toast (review of #354, L2).
+  useEffect(() => {
+    const showing = new Set(toasts.map((toast) => toast.id));
+    for (const id of timeLeft.keys()) {
+      if (!showing.has(id)) timeLeft.delete(id);
+    }
+  }, [toasts, timeLeft]);
 
   const api = useMemo<ToastApi>(() => ({ show, dismiss }), [show, dismiss]);
 
@@ -113,17 +119,18 @@ function Toast({
   // toast pushes the oldest out after three.
   const total = duration ?? (tone === 'danger' ? Infinity : action ? 8000 : 5000);
   const [paused, setPaused] = useState(false);
-  const remaining = useRef(timeLeft.get(id) ?? total);
-  const startedAt = useRef(0);
 
   useEffect(() => {
     if (paused || !Number.isFinite(total)) return;
-    startedAt.current = Date.now();
-    const timer = window.setTimeout(() => onDismiss(id), remaining.current);
+    // Read when the countdown (re)starts, not while rendering: a toast that moves into or out of
+    // a sheet mounts again, and the copy it replaces saves its time in its cleanup, which runs
+    // after this toast renders but before this effect.
+    const left = timeLeft.get(id) ?? total;
+    const startedAt = Date.now();
+    const timer = window.setTimeout(() => onDismiss(id), left);
     return () => {
       window.clearTimeout(timer);
-      remaining.current -= Date.now() - startedAt.current;
-      timeLeft.set(id, remaining.current);
+      timeLeft.set(id, left - (Date.now() - startedAt));
     };
   }, [paused, total, id, onDismiss, timeLeft]);
 

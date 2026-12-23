@@ -105,8 +105,8 @@ async def create_booking(
         403: {"description": "`FEATURE_DISABLED` or `CSRF_FAILED`."},
         404: {"description": "`NOT_FOUND`: no such booking, or it is someone else's."},
         409: {
-            "description": "`BOOKING_ALREADY_CANCELLED`: no longer `CONFIRMED` (cancelled in "
-            "another tab, by staff, by a block, or by a parallel request)."
+            "description": "`BOOKING_ALREADY_CANCELLED`: cancelled by staff or by a block. A "
+            "booking you already cancelled yourself is `200` again instead."
         },
         429: {
             "description": "`RATE_LIMITED`: more than 10 cancels by this user in a minute; "
@@ -127,6 +127,9 @@ async def cancel_booking(
     """Own bookings only (students and staff). The optional ``reason`` is stored cleaned.
 
     ``200`` with the updated booking; the spot is free at once and the quota is restored.
+    Idempotent: repeating it on a booking you already cancelled (a retry after a lost response,
+    a double tap, another tab) is the same ``200`` with the booking as the first cancel left it
+    (its reason and time); nothing is written again.
     """
     response.headers["Cache-Control"] = NO_STORE
     return await cancel_own_booking(

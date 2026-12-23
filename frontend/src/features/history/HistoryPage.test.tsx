@@ -659,4 +659,34 @@ describe('History & export — rater fixes', () => {
     expect(firstWhen.textContent).toMatch(/\d:\d\d\u00a0(AM|PM)/);
     expect(table.querySelector('colgroup')).not.toBeNull();
   });
+
+  // Review of #354 (H3, 23 Dec 2026): the fixed columns (md:table-fixed) cannot grow, so an
+  // unbroken court name, email or reason must break inside its cell instead of pushing the page
+  // sideways at tablet widths (the browser check is e2e/history-table-wrap.spec.ts).
+  it('breaks a long unbroken court name, email or reason inside its fixed column', async () => {
+    const court = `Court${'X'.repeat(80)}`;
+    const email = `${'w'.repeat(80)}@ahduni.edu.in`;
+    const reason = `Reason${'r'.repeat(120)}`;
+    for (const venue of db.venues) venue.name = court;
+    for (const person of db.users) {
+      person.full_name = null;
+      person.email = email;
+    }
+    for (const booking of db.bookings) {
+      if (booking.status !== 'CONFIRMED') booking.cancellation_reason = reason;
+    }
+    const { table } = await open();
+
+    const rows = bodyRows(table);
+    const courtCell = within(rows[0]).getAllByRole('cell')[1];
+    expect(courtCell).toHaveTextContent(court);
+    expect(courtCell).toHaveClass('wrap-anywhere');
+    const name = within(rows[0]).getByRole('button', { name: /: show only their bookings$/ });
+    expect(name).toHaveTextContent(email);
+    expect(name).toHaveClass('wrap-anywhere');
+    const reasonText = within(table).getAllByText(reason)[0];
+    expect(reasonText).toHaveClass('wrap-anywhere');
+    // The "What happened" cell itself breaks too, whatever else ends up in it.
+    expect(reasonText.closest('td')).toHaveClass('wrap-anywhere');
+  });
 });
