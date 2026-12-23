@@ -74,6 +74,7 @@ async def _staff_books(
             "venue_id": court.id,
             "start_time": at(hour).isoformat(),
             "end_time": (at(hour) + timedelta(hours=1)).isoformat(),
+            "companions": 0,
         },
     )
     assert resp.status_code == 201, resp.text
@@ -166,7 +167,7 @@ async def test_history_and_both_exports_say_who_booked(
         "Cancelled by staff member",
     )
     assert xlsx_by_id[str(student_booking.id)][8] == "Student"
-    assert sheet.auto_filter.ref == f"A1:N{len(cells)}"
+    assert sheet.auto_filter.ref == f"A1:O{len(cells)}"
 
 
 async def test_the_block_clash_preview_marks_the_staff_booking(

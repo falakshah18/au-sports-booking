@@ -125,6 +125,7 @@ def _book_at(venue_id: int, start: datetime) -> dict[str, Any]:
         "venue_id": venue_id,
         "start_time": start.isoformat(),
         "end_time": (start + timedelta(hours=1)).isoformat(),
+        "companions": 0,
     }
 
 

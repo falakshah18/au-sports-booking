@@ -17,6 +17,8 @@ ALLOWED = {
     ("VenueSlotsOut", "name"),
     ("BookingOut", "venue_name"),
     ("BookingOut", "sport_name"),
+    # Aggregate party size (1 + companions) on the caller's own booking (#348).
+    ("BookingOut", "player_count"),
 }
 
 

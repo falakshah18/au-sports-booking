@@ -132,6 +132,7 @@ describe('Today board and roster', () => {
         'email',
         'full_name',
         'initials',
+        'player_count',
         'spot_no',
         'user_id',
       ].sort(),
@@ -321,6 +322,7 @@ describe('GET /admin/home (the real StaffHomeOut, api-design.md "Home & Numbers"
     'courts_active',
     'courts_in_use_now',
     'free_times_today',
+    'players_today',
   ];
 
   it('has every key, IST times, and numbers that agree with the Today board', async () => {

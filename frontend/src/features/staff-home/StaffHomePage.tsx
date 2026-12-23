@@ -8,6 +8,7 @@ import {
   IdCard,
   RotateCw,
   LandPlot,
+  Users,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { Permission } from '@/auth/permissions';
@@ -162,6 +163,12 @@ export default function StaffHomePage() {
             label="Free times"
             value={summary.today.free_times_today}
             subtitle="still free to book today"
+          />
+          <StatTile
+            icon={Users}
+            label="People booked today"
+            value={summary.today.players_today}
+            subtitle="tentative headcount"
           />
         </ul>
       </section>

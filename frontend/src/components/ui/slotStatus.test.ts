@@ -6,8 +6,8 @@ const STATES: SlotState[] = ['open', 'last', 'full', 'mine', 'blocked', 'limit',
 
 describe('slotStatus', () => {
   it.each([
-    ['open', 'open', 'Free', 'book the whole court', true],
-    ['last', 'open', 'Free', 'book the whole court', true],
+    ['open', 'open', 'Avl', 'book the whole court', true],
+    ['last', 'open', 'Avl', 'book the whole court', true],
     ['full', 'full', 'Booked', 'by someone else', false],
     ['mine', 'mine', 'Yours', null, true],
     ['blocked', 'blocked', 'Closed', null, false],
@@ -71,7 +71,7 @@ describe('slotStatus', () => {
 describe('slotAccessibleName', () => {
   it('joins time, the visible word, the court and what tapping does, skipping blanks', () => {
     expect(slotAccessibleName('2:00 PM', slotStatus({ state: 'open' }), 'Court 1')).toBe(
-      '2:00 PM, Free, Court 1, book the whole court',
+      '2:00 PM, Avl, Court 1, book the whole court',
     );
     expect(slotAccessibleName('2:00 PM', slotStatus({ state: 'past' }))).toBe('2:00 PM, Over');
     expect(
@@ -91,7 +91,7 @@ describe('slotAccessibleName', () => {
 describe('SLOT_KEY', () => {
   it('lists the states in board order with plain labels', () => {
     expect(SLOT_KEY.map((k) => [k.display, k.label, k.meaning])).toEqual([
-      ['open', 'Free', 'book it for the whole hour'],
+      ['open', 'Available', 'book it for the whole hour'],
       ['mine', 'Yours', 'you booked it'],
       ['full', 'Booked', 'someone else has it'],
       ['blocked', 'Closed', 'closed by the Sports Office, with the reason'],
@@ -110,7 +110,7 @@ describe('SLOT_KEY', () => {
 });
 
 describe('SLOT_STYLES (21 Dec look)', () => {
-  it('boxes only Free: a white box with a light border', () => {
+  it('boxes only Avl: a white box with a light border', () => {
     expect(SLOT_STYLES.open).toMatch(/\bbg-white\b/);
     expect(SLOT_STYLES.open).toMatch(/\bborder-line-strong\b/);
     for (const state of ['full', 'blocked', 'past', 'limit'] as const) {

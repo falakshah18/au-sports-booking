@@ -489,6 +489,7 @@ async def test_a_new_walk_in_cutoff_applies_to_the_next_booking(
         "venue_id": venue.id,
         "start_time": at(14).isoformat(),
         "end_time": at(15).isoformat(),
+        "companions": 0,
     }
     # 40 minutes of 14:00-15:00 are left: bookable with the default 15-minute cutoff.
     assert (await first.post(BOOKINGS, json=running)).status_code == 201
@@ -515,6 +516,7 @@ async def test_a_higher_daily_quota_applies_to_the_next_booking(
             "venue_id": venue.id,
             "start_time": at(hour).isoformat(),
             "end_time": at(hour + 1).isoformat(),
+            "companions": 0,
         }
 
     assert (await student.post(BOOKINGS, json=window(16))).status_code == 201

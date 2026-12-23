@@ -32,7 +32,7 @@ const ts = (iso: string) => Date.parse(iso);
 /**
  * Desktop Today board (AD02, AD11): courts as rows (grouped by sport), hours as columns, the
  * current hour labelled "Now". One booking is one whole court, so each cell names who booked it
- * (or says Free / Closed) and opens the booking details. Keyboard: Tab enters the grid once, arrow keys / Home / End move between
+ * (or says Avl / Closed) and opens the booking details. Keyboard: Tab enters the grid once, arrow keys / Home / End move between
  * cells, Enter or Space opens the roster.
  */
 export function CourtsHoursBoard({
@@ -252,7 +252,7 @@ function BoardCell({
           )}
         </>
       ) : (
-        <span className="text-[0.9375rem] font-semibold">{past ? 'Not booked' : 'Free'}</span>
+        <span className="text-[0.9375rem] font-semibold">{past ? 'Not booked' : 'Avl'}</span>
       )}
     </button>
   );
@@ -261,7 +261,7 @@ function BoardCell({
 /** Colour key below the board (AD02). */
 export function BoardKey() {
   const items = [
-    { swatch: 'border-charcoal/60 bg-white', label: 'Free — students can book' },
+    { swatch: 'border-charcoal/60 bg-white', label: 'Available — students can book' },
     { swatch: 'border-transparent bg-booked', label: 'Booked — shows who booked the court' },
     { swatch: 'border-dashed border-blocked-line bg-blocked', label: 'Closed by the office' },
   ];

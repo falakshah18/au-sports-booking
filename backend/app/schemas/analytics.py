@@ -16,6 +16,10 @@ class AnalyticsTotalsOut(BaseModel):
     cancellations: int
     # Of ``bookings``, the staff members' own (ADR-017, open item 36: counted, shown as staff).
     staff_bookings: int
+    # Sum of tentative party sizes (1 + companions) across bookings with headcount (#348).
+    total_players: int
+    reported_bookings: int
+    avg_party_size: float | None
 
 
 class AnalyticsMonthOut(BaseModel):
@@ -24,6 +28,18 @@ class AnalyticsMonthOut(BaseModel):
     cancellations: int
     active_users: int
     new_users: int
+    total_players: int
+
+
+class AnalyticsSportOut(BaseModel):
+    sport_id: int
+    sport_name: str
+    bookings: int
+    total_players: int
+    avg_party_size: float | None
+    booked_minutes: int
+    available_minutes: int
+    utilization_pct: float
 
 
 class AnalyticsCourtOut(BaseModel):
@@ -32,6 +48,8 @@ class AnalyticsCourtOut(BaseModel):
     sport_name: str
     capacity: int
     bookings: int
+    total_players: int
+    avg_party_size: float | None
     booked_minutes: int
     available_minutes: int
     utilization_pct: float
@@ -40,11 +58,13 @@ class AnalyticsCourtOut(BaseModel):
 class AnalyticsHourOut(BaseModel):
     hour: int
     bookings: int
+    total_players: int
 
 
 class AnalyticsWeekdayOut(BaseModel):
     weekday: int
     bookings: int
+    total_players: int
 
 
 class AnalyticsOut(BaseModel):
@@ -55,6 +75,7 @@ class AnalyticsOut(BaseModel):
     pending_approvals_count: int
     totals: AnalyticsTotalsOut
     monthly: list[AnalyticsMonthOut]
+    by_sport: list[AnalyticsSportOut]
     by_court: list[AnalyticsCourtOut]
     by_hour: list[AnalyticsHourOut]
     by_weekday: list[AnalyticsWeekdayOut]

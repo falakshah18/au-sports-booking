@@ -104,6 +104,8 @@ class BookingCreate(BaseModel):
     venue_id: Annotated[int, Field(ge=INT4_MIN, le=INT4_MAX)]
     start_time: AwareDatetime
     end_time: AwareDatetime
+    # How many people are coming with the booker (>= 0); total party size = 1 + companions.
+    companions: Annotated[int, Field(strict=True, ge=0, le=INT4_MAX - 1)]
 
 
 CANCEL_REASON_MAX_LENGTH: Final = 200
@@ -155,6 +157,7 @@ class BookingOut(BaseModel):
     end_time: IstDateTime
     status: BookingStatus
     spot_no: int
+    player_count: int | None
     cancellation_reason: str | None
     # When it was cancelled (IST), or null: still CONFIRMED, or cancelled before migration 0026.
     cancelled_at: IstDateTime | None

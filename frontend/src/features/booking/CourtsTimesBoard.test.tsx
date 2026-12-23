@@ -95,13 +95,13 @@ describe('CourtsTimesBoard', () => {
       .map((b) => b.getAttribute('aria-label'));
     expect(names).toEqual([
       '2:00 PM, Booked, Court 1, by someone else',
-      '3:00 PM, Free, Court 1, book the whole court',
+      '3:00 PM, Avl, Court 1, book the whole court',
       '4:00 PM, Closed · Practice, Court 1',
-      '2:00 PM, Free, Court 2, book the whole court',
+      '2:00 PM, Avl, Court 2, book the whole court',
       '3:00 PM, Yours, Court 2',
       "4:00 PM, Limit reached, Court 2, you've used your bookings for today",
     ]);
-    await user.click(within(table).getByRole('button', { name: /^3:00 PM, Free, Court 1/ }));
+    await user.click(within(table).getByRole('button', { name: /^3:00 PM, Avl, Court 1/ }));
     expect(onPick).toHaveBeenCalledTimes(1);
     expect(onPick.mock.calls[0][0]).toMatchObject({ venue_id: 1 });
     expect(onPick.mock.calls[0][1]).toMatchObject({ start: iso(15 * 60), state: 'open' });
@@ -114,7 +114,7 @@ describe('CourtsTimesBoard', () => {
     });
     const selected = screen.getByRole('button', { name: '3:00 PM, Selected, Court 1' });
     expect(selected).toHaveAttribute('aria-pressed', 'true');
-    const linked = screen.getByRole('button', { name: /^2:00 PM, Free, Court 2/ });
+    const linked = screen.getByRole('button', { name: /^2:00 PM, Avl, Court 2/ });
     expect(linked.closest('[data-highlighted]')).not.toBeNull();
     expect(linked).toHaveAccessibleDescription('The time from your link');
   });
@@ -228,7 +228,7 @@ describe('CourtsTimesBoard', () => {
     });
     expect(screen.getByRole('rowheader', { name: long })).toHaveTextContent(long);
     expect(
-      screen.getByRole('button', { name: `3:00 PM, Free, ${long}, book the whole court` }),
+      screen.getByRole('button', { name: `3:00 PM, Avl, ${long}, book the whole court` }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: '3:00 PM, Booked, ملعب ٢ 🏸, by someone else' }),
@@ -340,7 +340,9 @@ describe('BoardNote', () => {
       note({
         courts: [court(1, 'Court 1', [slot(16, 'blocked', '   '), slot(17, 'blocked', null)])],
       }),
-    ).toBe('Court 1 is closed 4:00 – 6:00 PM. Each slot is one hour. No free times are left on this day.');
+    ).toBe(
+      'Court 1 is closed 4:00 – 6:00 PM. Each slot is one hour. No free times are left on this day.',
+    );
   });
 
   it.each([
@@ -391,7 +393,7 @@ describe('BoardNote', () => {
 
   it('says the quota is why nothing can be booked, not that nothing is free', () => {
     expect(note({ courts: [court(1, 'Court 1', [slot(18, 'limit')])] })).toBe(
-      'Each slot is one hour. You\'ve used your bookings for this day.',
+      "Each slot is one hour. You've used your bookings for this day.",
     );
   });
 

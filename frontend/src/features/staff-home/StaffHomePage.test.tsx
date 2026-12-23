@@ -96,6 +96,10 @@ describe('Staff Home — "Right now" tiles count courts, not players', () => {
       tile('Free times').getByText(String(summary.today.free_times_today)),
     ).toBeInTheDocument();
     expect(tile('Free times').getByText('still free to book today')).toBeInTheDocument();
+    expect(
+      tile('People booked today').getByText(String(summary.today.players_today)),
+    ).toBeInTheDocument();
+    expect(tile('People booked today').getByText('tentative headcount')).toBeInTheDocument();
     expect(screen.queryByText('Players on court')).not.toBeInTheDocument();
     expect(screen.queryByText('No-shows')).not.toBeInTheDocument();
   });
@@ -251,6 +255,7 @@ const API_DESIGN_EXAMPLE: StaffHomeSummary = {
     cancellations_today: 5,
     free_times_today: 40,
     access_ending_soon: 12,
+    players_today: 184,
   },
 };
 

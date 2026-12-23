@@ -192,7 +192,7 @@ describe("Today: the booker's ID card on the desktop panel", () => {
   it('a free or closed court has no ID card', async () => {
     setViewport(1440);
     const user = renderToday('super_admin');
-    let panel = await openDesktopPanel(user, /^Badminton Court 1, 4 PM: Free$/);
+    let panel = await openDesktopPanel(user, /^Badminton Court 1, 4 PM: Avl$/);
     expect(within(panel).queryByText('ID card')).not.toBeInTheDocument();
     panel = await openDesktopPanel(user, /^Badminton Court 1, 6 PM: Closed/);
     expect(within(panel).queryByText('ID card')).not.toBeInTheDocument();

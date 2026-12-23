@@ -12,7 +12,7 @@ export interface SlotStatusInput {
 
 export interface SlotStatus {
   display: SlotDisplayState;
-  /** Visible short text ("Free", "Booked", "Yours", "Closed · Practice"). */
+  /** Visible short text ("Avl", "Booked", "Yours", "Closed · Practice"). */
   text: string;
   /** Extra words for screen readers (appended to the accessible name). */
   srExtra: string | null;
@@ -22,7 +22,7 @@ export interface SlotStatus {
 
 /**
  * Single source of the slot wording (brief §1, AU Native SPEC §4.5): always words, never colour
- * alone. One booking is the whole court (decision #61), so a time is Free, Booked by
+ * alone. One booking is the whole court (decision #61), so a time is Avl (Available), Booked by
  * someone else, yours, closed, over your limit or over — never a count of spots.
  */
 export function slotStatus({ state, selected = false, blockReason }: SlotStatusInput): SlotStatus {
@@ -45,7 +45,7 @@ export function slotStatus({ state, selected = false, blockReason }: SlotStatusI
       return {
         ...base,
         display: 'open',
-        text: 'Free',
+        text: 'Avl',
         srExtra: 'book the whole court',
         icon: CircleCheck,
         actionable: true,
@@ -79,7 +79,7 @@ export function slotStatus({ state, selected = false, blockReason }: SlotStatusI
 }
 
 /**
- * Accessible name for a slot cell on the board ("4 PM" column head over "Free"): "4:00 PM, Free,
+ * Accessible name for a slot cell on the board ("4 PM" column head over "Avl"): "4:00 PM, Avl,
  * Court 1, book the whole court". The visible word comes right after the time, so speech users
  * can say what they see (WCAG 2.5.3 label in name); the court is the row head, the extra words
  * say what tapping does.
@@ -93,7 +93,7 @@ export function slotAccessibleName(
 }
 
 /**
- * Visual per state (AU Native board cells, 21 Dec). Also the rail's key. Free is a white box with
+ * Visual per state (AU Native board cells, 21 Dec). Also the rail's key. Avl is a white box with
  * a light border (the only boxed state, so it reads as "tap me"); yours is filled ink; selected
  * is filled AU Red; booked, closed and over are words only (over the dimmest); limit is amber.
  */
@@ -116,7 +116,7 @@ export const SLOT_KEY: ReadonlyArray<{
   label: string;
   meaning: string;
 }> = [
-  { display: 'open', label: 'Free', meaning: 'book it for the whole hour' },
+  { display: 'open', label: 'Available', meaning: 'book it for the whole hour' },
   { display: 'mine', label: 'Yours', meaning: 'you booked it' },
   { display: 'full', label: 'Booked', meaning: 'someone else has it' },
   { display: 'blocked', label: 'Closed', meaning: 'closed by the Sports Office, with the reason' },

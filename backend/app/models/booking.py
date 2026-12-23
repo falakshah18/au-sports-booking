@@ -8,7 +8,7 @@ every court has ``capacity = 1``: one student books the whole court for their gr
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, SmallInteger, Text, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, SmallInteger, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, CreatedAt, UUIDPrimaryKey, enum_column
@@ -30,6 +30,10 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
     __table_args__ = (
         # CHECK names get the "ck_bookings_" prefix from the naming convention.
         CheckConstraint("spot_no >= 1", name="spot_no_min"),
+        CheckConstraint(
+            "player_count IS NULL OR player_count >= 1",
+            name="player_count_min",
+        ),
         CheckConstraint(
             "status IN ('CONFIRMED', 'CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN')",
             name="status",
@@ -115,6 +119,8 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
     # every cancel path; NULL while CONFIRMED and for rows cancelled before 0026. Students see
     # it on their own bookings ("Sports office, 18 Dec"), never who cancelled.
     cancelled_at: Mapped[datetime | None]
+    # Total party size (1 + companions) recorded at booking time; NULL for pre-0029 rows (#348).
+    player_count: Mapped[int | None] = mapped_column(Integer)
 
     user: Mapped[User] = relationship()
     venue: Mapped[Venue] = relationship()

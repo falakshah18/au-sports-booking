@@ -92,12 +92,13 @@ COLUMNS: Final = (
     "Status",
     "What happened",
     "Spot",
+    "People",
     "Cancellation reason",
     "Booked at",
 )
 # Excel character units, one per column: a date-time needs 16, a UUID 36. Excel shows "####"
 # in a date cell narrower than its value, so every download opened with hashed dates.
-COLUMN_WIDTHS: Final = (38, 12, 18, 18, 16, 16, 22, 30, 12, 14, 40, 8, 30, 18)
+COLUMN_WIDTHS: Final = (38, 12, 18, 18, 16, 16, 22, 30, 12, 14, 40, 8, 10, 30, 18)
 _STATUS_WORDS: Final = {
     "played": "Played",
     "upcoming": "Upcoming",
@@ -179,6 +180,7 @@ def _item(record: HistoryRecord, now: datetime) -> HistoryItem:
         student_email=record.email,
         booked_by_staff=record.booked_by_staff,
         spot_no=record.spot_no,
+        player_count=record.player_count,
         status=record.status,
         outcome=outcome_of(record, now).value,
         cancellation_reason=record.cancellation_reason,
@@ -251,6 +253,7 @@ def _csv_row(record: HistoryRecord, now: datetime) -> list[str | int]:
         record.status.value,
         _what_happened(record, now),
         record.spot_no,
+        record.player_count if record.player_count is not None else "",
         _text(record.cancellation_reason),
         _minute(record.created_at),
     ]
@@ -311,6 +314,7 @@ async def xlsx_file(
             r.status.value,
             _what_happened(r, filters.now),
             r.spot_no,
+            r.player_count,
             xlsx_text(r.cancellation_reason),
             when(r.created_at),
         ]

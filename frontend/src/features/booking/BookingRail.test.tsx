@@ -19,6 +19,7 @@ const booking: Booking = {
   end_time: '2026-12-11T18:00:00+05:30',
   status: 'CONFIRMED',
   spot_no: 1,
+  player_count: 1,
   cancellation_reason: null,
   cancelled_at: null,
   created_at: '2026-12-11T09:00:00+05:30',
@@ -52,7 +53,7 @@ describe('SlotLegend (what the times mean)', () => {
     expect(items).toHaveLength(SLOT_KEY.length);
     // The mini cells say the word drawn in the board's cells ("Limit" for "Limit reached").
     expect(items.map((li) => li.querySelector('[data-swatch]')?.textContent)).toEqual([
-      'Free',
+      'Available',
       'Yours',
       'Booked',
       'Closed',
@@ -81,7 +82,7 @@ describe('SlotLegend (what the times mean)', () => {
         .join(''),
     );
     expect(heard).toEqual([
-      'Free: Book it for the whole hour',
+      'Available: Book it for the whole hour',
       'Yours: You booked it',
       'Booked: Someone else has it',
       'Closed: Closed by the Sports Office, with the reason',

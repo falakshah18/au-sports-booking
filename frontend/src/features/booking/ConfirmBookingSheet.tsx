@@ -1,4 +1,5 @@
-import { MapPin } from 'lucide-react';
+import { Minus, Plus, MapPin } from 'lucide-react';
+import { useId, useState } from 'react';
 import { SportPhoto } from '@/components/brand/SportPhoto';
 import { sportMeta } from '@/components/brand/sportMeta';
 import { Banner, Button, Sheet } from '@/components/ui';
@@ -29,7 +30,7 @@ export interface ConfirmBookingSheetProps {
   unavailableText?: string;
   /** A 429 is cooling down: "Book the court" waits for Retry-After (default 5 s). */
   coolingDown?: boolean;
-  onConfirm: () => void;
+  onConfirm: (companions: number) => void;
   onClose: () => void;
   /**
    * "Change" on the Sport, Court, Day and Time rows. The page closes the sheet and moves focus to
@@ -56,6 +57,16 @@ function buttonRange(start: string, end: string): string {
  * appear, when they matter: the amber "already started" warning and "Cancelling is turned off…"
  * when the office has switched self-cancel off.
  */
+const MAX_COMPANIONS = 2_147_483_646;
+
+function parseCompanions(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  if (!Number.isSafeInteger(n) || n < 0 || n > MAX_COMPANIONS) return null;
+  return n;
+}
+
 export function ConfirmBookingSheet({
   court,
   slot,
@@ -73,6 +84,9 @@ export function ConfirmBookingSheet({
   onClose,
   onChange,
 }: ConfirmBookingSheetProps) {
+  const [companionsText, setCompanionsText] = useState('');
+  const companionsInputId = useId();
+  const parsedCompanions = parseCompanions(companionsText);
   const lines = confirmLines({ slot, settings, serverNow, quota, when });
   const quotaSentence = confirmQuotaSentence(quota, when);
   const { where, photo } = sportMeta(sportName);
@@ -115,14 +129,71 @@ export function ConfirmBookingSheet({
         <Button
           fullWidth
           loading={submitting}
-          disabled={Boolean(unavailableText) || coolingDown}
-          onClick={onConfirm}
+          disabled={Boolean(unavailableText) || coolingDown || parsedCompanions === null}
+          onClick={() => {
+            if (parsedCompanions !== null) onConfirm(parsedCompanions);
+          }}
         >
           Book {court.name}, {buttonRange(slot.start, slot.end)}
         </Button>
       }
     >
       <DetailRows className="mt-1" rows={rows} />
+      <div className="mt-3.5 rounded-au border border-line bg-paper p-3">
+        <label
+          htmlFor={companionsInputId}
+          className="block text-[0.9375rem] font-semibold text-ink"
+        >
+          How many people are coming with you?
+        </label>
+        <p className="mt-0.5 text-[0.8125rem] text-slate">
+          Enter 0 if playing alone, or any tentative number for any sport.
+        </p>
+        <div className="mt-2.5 flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Fewer people"
+            disabled={parsedCompanions !== null && parsedCompanions <= 0}
+            onClick={() => {
+              const next = parsedCompanions === null ? 0 : Math.max(0, parsedCompanions - 1);
+              setCompanionsText(String(next));
+            }}
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-au border border-line-strong bg-white text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Minus aria-hidden="true" size={18} strokeWidth={2} />
+          </button>
+          <input
+            id={companionsInputId}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            step={1}
+            placeholder="0"
+            value={companionsText}
+            onChange={(e) => setCompanionsText(e.target.value)}
+            className="h-11 min-w-0 flex-1 rounded-au border border-line-strong bg-white px-3 text-center text-[1rem] font-semibold text-ink tabular-nums focus:border-ink focus:outline-none"
+          />
+          <button
+            type="button"
+            aria-label="More people"
+            onClick={() => {
+              const next =
+                parsedCompanions === null ? 1 : Math.min(MAX_COMPANIONS, parsedCompanions + 1);
+              setCompanionsText(String(next));
+            }}
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-au border border-line-strong bg-white text-ink transition-colors hover:border-ink"
+          >
+            <Plus aria-hidden="true" size={18} strokeWidth={2} />
+          </button>
+        </div>
+        <p className="mt-2 text-[0.875rem] text-charcoal" aria-live="polite">
+          {parsedCompanions === null
+            ? 'Enter a number (0 or more) before confirming.'
+            : parsedCompanions === 0
+              ? 'Total party size: 1 (just you).'
+              : `Total party size: ${1 + parsedCompanions} (you + ${parsedCompanions}).`}
+        </p>
+      </div>
       {lines.started && (
         <p className="mt-3 text-sm leading-[1.45] font-semibold text-amber">{lines.started}</p>
       )}

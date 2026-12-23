@@ -240,11 +240,22 @@ export const cancelBooking = (bookingId: string, input: CancelBookingInput = {})
 /** [All staff] `GET /admin/home` */
 export const getStaffHome = (opts?: RequestOpts) => apiFetch<StaffHomeSummary>('/admin/home', opts);
 
-/** [All staff] `GET /admin/analytics?from_date=&to_date=` */
+/** [All staff] `GET /admin/analytics?from_date=&to_date=&format=` */
 export const getAnalytics = (
   params: { from_date: IsoDate; to_date: IsoDate },
   opts?: RequestOpts,
 ) => apiFetch<Analytics>('/admin/analytics', { ...opts, query: params });
+
+/** Download the CSV / Excel usage-stats report with the session cookie + server filename. */
+export async function downloadAnalyticsExport(
+  params: { from_date: IsoDate; to_date: IsoDate },
+  format: ExportFormat = 'csv',
+): Promise<DownloadedFile & { filename: string }> {
+  const file = await apiDownload('/admin/analytics', {
+    query: { ...params, format },
+  });
+  return { ...file, filename: file.filename ?? `au-sports-usage-stats.${format}` };
+}
 
 /* ───────────────────────────── Admin: Today & Bookings ───────────────────────────── */
 

@@ -30,3 +30,5 @@ class ManualBookingCreate(BaseModel):
     start_time: AwareDatetime
     end_time: AwareDatetime
     bypass_quota: StrictBool = False
+    # Tentative companions coming with the student (>= 0); stored as player_count = 1 + companions.
+    companions: Annotated[int, Field(strict=True, ge=0, le=INT4_MAX - 1)] = 0

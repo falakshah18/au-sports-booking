@@ -295,7 +295,7 @@ async def test_booking_create_is_limited_per_student_not_per_ip(
 ) -> None:
     frozen_time(NOW)
     venue_id, start, end = await _bookable_court(db_session)
-    body = {"venue_id": venue_id, "start_time": start, "end_time": end}
+    body = {"venue_id": venue_id, "start_time": start, "end_time": end, "companions": 0}
     eager, other = await make_student(db_session), await make_student(db_session)
     # Both come through the same campus IP (the same transport address).
     eager_client, other_client = client_as(eager), client_as(other)
@@ -487,7 +487,7 @@ async def test_staff_booking_tries_count_per_staff_member(
     venue_id, start, end = await _bookable_court(db_session)
     member = await make_staff(db_session, role=role)
     staff = client_as(member)
-    body = {"venue_id": venue_id, "start_time": start, "end_time": end}
+    body = {"venue_id": venue_id, "start_time": start, "end_time": end, "companions": 0}
 
     for _ in range(10):
         response = await staff.post("/api/v1/bookings", json=body)
@@ -505,7 +505,7 @@ async def test_signed_out_and_csrf_failures_never_burn_a_counter(
 ) -> None:
     frozen_time(NOW)
     venue_id, start, end = await _bookable_court(db_session)
-    body = {"venue_id": venue_id, "start_time": start, "end_time": end}
+    body = {"venue_id": venue_id, "start_time": start, "end_time": end, "companions": 0}
     student = client_as(await make_student(db_session))
     del student.headers["X-CSRF-Token"]
 
@@ -741,7 +741,8 @@ async def test_a_counter_that_cannot_be_written_fails_closed_with_the_plain_500(
     )
     async with raw:
         response = await raw.post(
-            "/api/v1/bookings", json={"venue_id": venue_id, "start_time": start, "end_time": end}
+            "/api/v1/bookings",
+            json={"venue_id": venue_id, "start_time": start, "end_time": end, "companions": 0},
         )
 
     assert response.status_code == 500

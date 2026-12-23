@@ -60,9 +60,9 @@ async def test_every_staff_role_gets_200(
     assert resp.status_code == 200, resp.text
     assert resp.headers["cache-control"] == "no-store"
     assert set(resp.json()) == {
-        "from_date", "to_date", "pending_approvals_count", "totals", "monthly", "by_court",
-        "by_hour", "by_weekday", "peak_hours", "low_usage_hours", "utilization_pct",
-        "active_users", "new_users",
+        "from_date", "to_date", "pending_approvals_count", "totals", "monthly", "by_sport",
+        "by_court", "by_hour", "by_weekday", "peak_hours", "low_usage_hours",
+        "utilization_pct", "active_users", "new_users",
     }  # fmt: skip
 
 
@@ -148,11 +148,14 @@ async def test_fixture_month_matches_hand_computed_numbers(
         "played": 5,
         "cancellations": 2,
         "staff_bookings": 0,
+        "total_players": 0,
+        "reported_bookings": 0,
+        "avg_party_size": None,
     }
     assert body["monthly"] == [
         {
             "month": "2026-11", "bookings": 5, "cancellations": 2,
-            "active_users": 4, "new_users": 5,
+            "active_users": 4, "new_users": 5, "total_players": 0,
         }
     ]  # fmt: skip
     assert (body["active_users"], body["new_users"]) == (4, 5)
@@ -161,9 +164,13 @@ async def test_fixture_month_matches_hand_computed_numbers(
     court1, court2 = body["by_court"]
     assert court1 == {
         "venue_id": c1.id, "venue_name": "Court 1", "sport_name": "Badminton", "capacity": 4,
-        "bookings": 4, "booked_minutes": 240, "available_minutes": 4 * 720 * 30,
+        "bookings": 4, "total_players": 0, "avg_party_size": None,
+        "booked_minutes": 240, "available_minutes": 4 * 720 * 30,
         "utilization_pct": round(240 / (4 * 720 * 30) * 100, 1),
     }  # fmt: skip
+    assert len(body["by_sport"]) == 1
+    assert body["by_sport"][0]["sport_name"] == "Badminton"
+    assert body["by_sport"][0]["bookings"] == 5
     assert court2["bookings"] == 1
     assert court2["booked_minutes"] == 60
     assert court2["available_minutes"] == 720 * 30 - 90
@@ -302,6 +309,9 @@ async def test_empty_range_has_every_month_and_weekday_as_zero(
         "played": 0,
         "cancellations": 0,
         "staff_bookings": 0,
+        "total_players": 0,
+        "reported_bookings": 0,
+        "avg_party_size": None,
     }
 
 
@@ -323,9 +333,9 @@ async def test_ist_midnight_and_month_boundaries(
     assert resp.status_code == 200, resp.text
     assert body["monthly"] == [
         {"month": "2026-11", "bookings": 1, "cancellations": 0,
-         "active_users": 1, "new_users": 1},
+         "active_users": 1, "new_users": 1, "total_players": 0},
         {"month": "2026-12", "bookings": 1, "cancellations": 0,
-         "active_users": 1, "new_users": 1},
+         "active_users": 1, "new_users": 1, "total_players": 0},
     ]  # fmt: skip
     hours = {h["hour"]: h["bookings"] for h in body["by_hour"]}
     assert hours[0] == 1 and hours[19] == 1
@@ -368,3 +378,44 @@ async def test_many_rows_are_counted_exactly(db_session: AsyncSession, client_as
     assert body["by_court"][0]["booked_minutes"] == 1440 * 60
     assert body["utilization_pct"] == 100.0
     assert body["active_users"] == 4
+
+
+async def test_player_counts_and_csv_xlsx_exports(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    await make_settings(db_session, closing_time=CLOSING_TIME)
+    sport = await make_sport(db_session, name="Badminton")
+    court = await make_venue(db_session, sport, name="Court 1", capacity=1)
+    staff = await make_staff(db_session, role=Role.ADMIN)
+    s1, s2 = await make_student(db_session), await make_student(db_session)
+    await make_booking(db_session, s1, court, at(9), end=at(10), player_count=4)
+    await make_booking(db_session, s2, court, at(10), end=at(11), player_count=2)
+
+    json_resp = await get(client_as, staff, from_date="2026-11-01", to_date="2026-11-30")
+    assert json_resp.status_code == 200
+    body = json_resp.json()
+    assert body["totals"]["total_players"] == 6
+    assert body["totals"]["reported_bookings"] == 2
+    assert body["totals"]["avg_party_size"] == 3.0
+    assert body["by_sport"][0]["total_players"] == 6
+    assert body["by_sport"][0]["avg_party_size"] == 3.0
+
+    csv_resp = await get(
+        client_as, staff, from_date="2026-11-01", to_date="2026-11-30", format="csv"
+    )
+    assert csv_resp.status_code == 200
+    assert csv_resp.headers["content-type"].startswith("text/csv")
+    assert (
+        "au-sports-usage-stats_2026-11-01_2026-11-30.csv" in csv_resp.headers["content-disposition"]
+    )
+    assert "Total people" in csv_resp.text and "Badminton" in csv_resp.text
+
+    xlsx_resp = await get(
+        client_as, staff, from_date="2026-11-01", to_date="2026-11-30", format="xlsx"
+    )
+    assert xlsx_resp.status_code == 200
+    assert "spreadsheetml.sheet" in xlsx_resp.headers["content-type"]
+    assert (
+        "au-sports-usage-stats_2026-11-01_2026-11-30.xlsx"
+        in xlsx_resp.headers["content-disposition"]
+    )

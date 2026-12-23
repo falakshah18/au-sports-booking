@@ -194,6 +194,7 @@ async def test_a_staff_cancelled_court_can_be_booked_again(
             "venue_id": venue.id,
             "start_time": at(16).isoformat(),
             "end_time": at(17).isoformat(),
+            "companions": 0,
         },
     )
 

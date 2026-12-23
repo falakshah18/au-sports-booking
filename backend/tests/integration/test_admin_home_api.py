@@ -57,6 +57,7 @@ TODAY_KEYS = {
     "cancellations_today",
     "free_times_today",
     "access_ending_soon",
+    "players_today",
 }
 
 
@@ -328,6 +329,7 @@ def expected_home(world: World) -> dict[str, Any]:
             "cancellations_today": 4,
             "free_times_today": 12,
             "access_ending_soon": 2,
+            "players_today": 0,
         },
     }
 

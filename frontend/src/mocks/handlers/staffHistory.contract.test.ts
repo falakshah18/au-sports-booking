@@ -33,6 +33,7 @@ const ROW_KEYS = [
   'created_at',
   'end_time',
   'outcome',
+  'player_count',
   'sport_id',
   'sport_name',
   'spot_no',
@@ -59,6 +60,7 @@ const CSV_HEADER = [
   'Status',
   'What happened',
   'Spot',
+  'People',
   'Cancellation reason',
   'Booked at',
 ];

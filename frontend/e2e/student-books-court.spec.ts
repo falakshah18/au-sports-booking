@@ -5,7 +5,14 @@ import { myBookings } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
-import { bookButton, confirmSheet, pickSport, showSlot, slotButton } from './helpers/slots';
+import {
+  bookButton,
+  confirmSheet,
+  fillCompanions,
+  pickSport,
+  showSlot,
+  slotButton,
+} from './helpers/slots';
 import { expect, newContext, serverDay, test } from './helpers/test';
 
 const fixtures = path.resolve(process.cwd(), 'e2e/fixtures');
@@ -114,6 +121,7 @@ test.describe.serial('student books a court', () => {
     const sheet = confirmSheet(student);
     await expect(sheet.getByText('Check and confirm')).toBeVisible();
     await expect(sheet.getByText('Bring your Ahmedabad University ID card.')).toBeVisible();
+    await fillCompanions(student, 2);
     await bookButton(student, 'Badminton Court 1').click();
     await expect(student.getByRole('heading', { name: "You're in!" })).toBeVisible();
     // "You're in!": Invite friends first, then Add to calendar and Done side by side.
@@ -139,7 +147,7 @@ test.describe.serial('student books a court', () => {
     await expect(student.getByText('Booking undone. The court is free again.')).toBeVisible();
     // On a phone the toast sits over the bottom of the board; close it first.
     await student.getByRole('button', { name: 'Dismiss message' }).click();
-    await expect(await showSlot(student, 'Badminton Court 1')).toContainText('Free');
+    await expect(await showSlot(student, 'Badminton Court 1')).toContainText('Avl');
     expect(await myBookings(student, 'Badminton Court 1')).toEqual([
       expect.objectContaining({ status: 'CANCELLED_BY_USER' }),
     ]);
@@ -186,6 +194,7 @@ test.describe.serial('student books a court', () => {
     for (const { page } of [first, second]) {
       await pickSport(page, 'Table tennis');
       await (await showSlot(page, 'Table tennis Table 1')).click();
+      await fillCompanions(page, 1);
       await expect(bookButton(page, 'Table tennis Table 1')).toBeVisible();
     }
 

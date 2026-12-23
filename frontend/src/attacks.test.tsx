@@ -4,7 +4,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api } from '@/mocks/utils';
-import { bookButton, findSlotCell, freeCell } from '@/features/booking/board.testUtils';
+import {
+  answerCompanions,
+  bookButton,
+  findSlotCell,
+  freeCell,
+} from '@/features/booking/board.testUtils';
 import { clearCsrfCookie, renderApp } from '@/test/app';
 
 /*
@@ -38,6 +43,7 @@ async function openSheet() {
   // The courts × times board: tap the 4 PM cell of Court 1.
   await app.user.click(await findSlotCell(FOUR_PM));
   const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+  await answerCompanions(app.user, dialog, '0');
   return { ...app, dialog };
 }
 
@@ -135,6 +141,12 @@ describe('booking under attack', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
     await user.keyboard(' ');
     const again = await screen.findByRole('dialog', { name: 'Book this court?' });
+    const companionsInput = within(again).getByLabelText('How many people are coming with you?');
+    for (let i = 0; i < 12 && document.activeElement !== companionsInput; i += 1) {
+      await user.tab();
+    }
+    expect(companionsInput).toHaveFocus();
+    await user.keyboard('0');
     const book = bookButton(again);
     for (let i = 0; i < 12 && document.activeElement !== book; i += 1) await user.tab();
     expect(book).toHaveFocus();

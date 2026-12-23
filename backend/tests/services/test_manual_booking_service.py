@@ -112,7 +112,11 @@ async def test_books_beyond_the_advance_window_and_writes_one_audit_row(
     assert (row.actor_id, row.actor_role) == (admin.id, Role.ADMIN)
     assert row.target_id == str(out.id)
     assert row.details["student_id"] == str(student.id)
-    assert row.details["after"] == {"status": "CONFIRMED", "spot_no": out.spot_no}
+    assert row.details["after"] == {
+        "status": "CONFIRMED",
+        "spot_no": out.spot_no,
+        "player_count": 1,
+    }
     assert row.details["bypass_quota"] is False
 
 

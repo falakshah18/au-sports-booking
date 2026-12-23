@@ -20,6 +20,7 @@ const SUMMARY: StaffHomeSummary = {
     cancellations_today: 0,
     free_times_today: 0,
     access_ending_soon: 0,
+    players_today: 0,
   },
 };
 

@@ -581,6 +581,8 @@ export interface Booking {
   status: BookingStatus;
   /** The caller's own spot in the slot (1..capacity), chosen by the server; never sent by the client. */
   spot_no: number;
+  /** Total party size (1 + companions) entered at booking; null for pre-0029 rows (#348). */
+  player_count: number | null;
   /**
    * Set for every `CANCELLED_BY_ADMIN` booking (database.md): the staff reason, the block's
    * reason, a human-readable cause (access revoked, ID photos deleted, sport/court closed) or the
@@ -616,6 +618,7 @@ export interface CreateBookingInput {
   venue_id: number;
   start_time: IsoDateTime;
   end_time: IsoDateTime;
+  companions: number;
 }
 
 /** `POST /bookings/{id}/cancel` body. */
@@ -667,6 +670,7 @@ export interface RosterPlayer {
   email: string;
   /** Always 1 for a whole-court booking (capacity 1). */
   spot_no: number;
+  player_count: number | null;
   created_at: IsoDateTime;
   /** A staff member's own booking (ADR-017, open item 35): shown with a "Staff" mark. */
   booked_by_staff: boolean;
@@ -758,6 +762,7 @@ export interface ManualBookingInput {
   start_time: IsoDateTime;
   end_time: IsoDateTime;
   bypass_quota?: boolean;
+  companions?: number;
 }
 
 /* ───────────────────────────── Staff: Home ───────────────────────────── */
@@ -817,6 +822,7 @@ export interface StaffHomeSummary {
     /** Open (not blocked) slots of active courts today that are not past and have no booking. */
     free_times_today: number;
     access_ending_soon: number;
+    players_today: number;
   };
 }
 
@@ -1033,6 +1039,7 @@ export interface HistoryRow {
   /** A staff member's own booking (ADR-017, open item 35): "Staff" in the table and exports. */
   booked_by_staff: boolean;
   spot_no: number;
+  player_count: number | null;
   status: BookingStatus;
   outcome: HistoryOutcome;
   cancellation_reason: string | null;
@@ -1179,11 +1186,20 @@ export interface Analytics {
   to_date: IsoDate;
   pending_approvals_count: number;
   /** `staff_bookings`: of `bookings`, the staff members' own (open item 36: counted, shown). */
-  totals: { bookings: number; played: number; cancellations: number; staff_bookings: number };
+  totals: {
+    bookings: number;
+    played: number;
+    cancellations: number;
+    staff_bookings: number;
+    total_players: number;
+    reported_bookings: number;
+    avg_party_size: number | null;
+  };
   monthly: Array<AnalyticsMonth>;
+  by_sport: Array<AnalyticsSport>;
   by_court: Array<AnalyticsCourt>;
-  by_hour: Array<{ hour: number; bookings: number }>;
-  by_weekday: Array<{ weekday: Weekday; bookings: number }>;
+  by_hour: Array<{ hour: number; bookings: number; total_players: number }>;
+  by_weekday: Array<{ weekday: Weekday; bookings: number; total_players: number }>;
   peak_hours: number[];
   low_usage_hours: number[];
   utilization_pct: number;
@@ -1198,6 +1214,18 @@ export interface AnalyticsMonth {
   cancellations: number;
   active_users: number;
   new_users: number;
+  total_players: number;
+}
+
+export interface AnalyticsSport {
+  sport_id: number;
+  sport_name: string;
+  bookings: number;
+  total_players: number;
+  avg_party_size: number | null;
+  booked_minutes: number;
+  available_minutes: number;
+  utilization_pct: number;
 }
 
 export interface AnalyticsCourt {
@@ -1206,6 +1234,8 @@ export interface AnalyticsCourt {
   sport_name: string;
   capacity: number;
   bookings: number;
+  total_players: number;
+  avg_party_size: number | null;
   booked_minutes: number;
   available_minutes: number;
   utilization_pct: number;

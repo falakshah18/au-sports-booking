@@ -34,6 +34,17 @@ class MonthCounts:
     active_users: int
     # Of ``bookings``, the staff members' own (ADR-017, open item 36).
     staff_bookings: int
+    total_players: int
+    reported_bookings: int
+
+
+@dataclass(frozen=True, slots=True)
+class UsageCounts:
+    """Confirmed bookings, summed party size and how many bookings recorded headcount."""
+
+    bookings: int
+    total_players: int
+    reported_bookings: int
 
 
 def _month(column: Any) -> Any:
@@ -51,6 +62,10 @@ async def month_counts(
             func.count().filter(Booking.status.in_(_CANCELLED)),
             func.count(distinct(Booking.user_id)).filter(Booking.status.in_(_USES_QUOTA)),
             func.count().filter(Booking.status.in_(_USES_QUOTA), booked_by_staff()),
+            func.coalesce(
+                func.sum(Booking.player_count).filter(Booking.status.in_(_USES_QUOTA)), 0
+            ),
+            func.count(Booking.player_count).filter(Booking.status.in_(_USES_QUOTA)),
         )
         .where(Booking.booking_date.between(first, last))
         .group_by("month")
@@ -80,34 +95,44 @@ async def new_users_by_month(session: AsyncSession, first: date, last: date) -> 
     return {month: count for month, count in (await session.execute(stmt)).all()}
 
 
-async def bookings_by_hour(session: AsyncSession, first: date, last: date) -> dict[int, int]:
-    hour = cast(extract("hour", func.timezone(IST.key, Booking.start_time)), Integer)
+async def _grouped_usage(
+    session: AsyncSession, key_col: Any, first: date, last: date
+) -> dict[int, UsageCounts]:
     stmt = (
-        select(hour.label("h"), func.count())
+        select(
+            key_col.label("k"),
+            func.count(),
+            func.coalesce(func.sum(Booking.player_count), 0),
+            func.count(Booking.player_count),
+        )
         .where(Booking.booking_date.between(first, last), Booking.status.in_(_USES_QUOTA))
-        .group_by("h")
+        .group_by("k")
     )
-    return {h: n for h, n in (await session.execute(stmt)).all()}
+    return {
+        k: UsageCounts(int(bookings), int(players), int(reported))
+        for k, bookings, players, reported in (await session.execute(stmt)).all()
+    }
 
 
-async def bookings_by_weekday(session: AsyncSession, first: date, last: date) -> dict[int, int]:
+async def bookings_by_hour(
+    session: AsyncSession, first: date, last: date
+) -> dict[int, UsageCounts]:
+    hour = cast(extract("hour", func.timezone(IST.key, Booking.start_time)), Integer)
+    return await _grouped_usage(session, hour, first, last)
+
+
+async def bookings_by_weekday(
+    session: AsyncSession, first: date, last: date
+) -> dict[int, UsageCounts]:
     """Monday = 0."""
     weekday = cast(extract("isodow", Booking.booking_date), Integer) - 1
-    stmt = (
-        select(weekday.label("d"), func.count())
-        .where(Booking.booking_date.between(first, last), Booking.status.in_(_USES_QUOTA))
-        .group_by("d")
-    )
-    return {d: n for d, n in (await session.execute(stmt)).all()}
+    return await _grouped_usage(session, weekday, first, last)
 
 
-async def bookings_by_venue(session: AsyncSession, first: date, last: date) -> dict[int, int]:
-    stmt = (
-        select(Booking.venue_id, func.count())
-        .where(Booking.booking_date.between(first, last), Booking.status.in_(_USES_QUOTA))
-        .group_by(Booking.venue_id)
-    )
-    return {v: n for v, n in (await session.execute(stmt)).all()}
+async def bookings_by_venue(
+    session: AsyncSession, first: date, last: date
+) -> dict[int, UsageCounts]:
+    return await _grouped_usage(session, Booking.venue_id, first, last)
 
 
 async def courts(session: AsyncSession) -> list[tuple[Venue, Sport]]:
@@ -272,6 +297,7 @@ async def schedule_audit_details(session: AsyncSession) -> list[tuple[datetime, 
 __all__ = [
     "CourtSeconds",
     "MonthCounts",
+    "UsageCounts",
     "bookings_by_hour",
     "bookings_by_venue",
     "bookings_by_weekday",

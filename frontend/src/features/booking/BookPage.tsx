@@ -312,14 +312,14 @@ export default function BookPage() {
     });
   }
 
-  function confirmBooking() {
+  function confirmBooking(companions: number) {
     if (!selected || bookingInFlight.current) return;
     bookingInFlight.current = true;
     const { court, slot } = selected;
     const remainingAfter = quota ? Math.max(0, quota.remaining - 1) : null;
     const limit = quota?.limit ?? null;
     createBooking.mutate(
-      { venue_id: court.venue_id, start_time: slot.start, end_time: slot.end },
+      { venue_id: court.venue_id, start_time: slot.start, end_time: slot.end, companions },
       {
         onSuccess: (booking) => {
           setSelection(null);
@@ -537,6 +537,7 @@ export default function BookPage() {
 
         {selected && settings && serverNow !== undefined && sport && (
           <ConfirmBookingSheet
+            key={`${selected.court.venue_id}-${selected.slot.start}`}
             court={selected.court}
             slot={selected.slot}
             sportName={sport.name}

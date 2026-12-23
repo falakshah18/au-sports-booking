@@ -16,6 +16,7 @@ const booking: Booking = {
   end_time: '2026-12-19T20:00:00+05:30',
   status: 'CONFIRMED',
   spot_no: 1,
+  player_count: 1,
   cancellation_reason: null,
   cancelled_at: null,
   created_at: '2026-12-19T14:20:00+05:30',
@@ -66,6 +67,7 @@ describe('BookingSuccess (AU Native, SPEC §4.7)', () => {
       ['Day', 'Today, Saturday 19 Dec'],
       ['Time', '7:00 – 8:00 PM'],
       ['Where', 'University Centre, Level 1'],
+      ['People', '1 (just you)'],
     ]);
     expect(screen.queryByRole('button', { name: /Change/ })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/spot|\d+ of \d+|players?/i);
@@ -76,7 +78,12 @@ describe('BookingSuccess (AU Native, SPEC §4.7)', () => {
     expect(container.querySelector('figure')).toBeNull();
     expect(container.querySelector('img')).toBeNull();
     expect(screen.queryByText(/^Photo:/)).not.toBeInTheDocument();
-    expect(detailRows(container).map(([label]) => label)).toEqual(['Court', 'Day', 'Time']);
+    expect(detailRows(container).map(([label]) => label)).toEqual([
+      'Court',
+      'Day',
+      'Time',
+      'People',
+    ]);
     expect(screen.getByRole('heading', { level: 1, name: "You're in!" })).toHaveFocus();
   });
 

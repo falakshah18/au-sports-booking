@@ -10,7 +10,7 @@ import { setPersonaId } from '@/mocks/personas';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
 import { routes } from '@/router';
 import { createTestQueryClient } from '@/test/utils';
-import { bookButton, findSlotCell, freeCell } from './board.testUtils';
+import { answerCompanions, bookButton, findSlotCell, freeCell } from './board.testUtils';
 
 /*
  * A real double-click (or a double tap) lands both clicks before React re-renders the button as
@@ -67,7 +67,9 @@ function doubleClick(button: HTMLElement) {
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await findSlotCell(freeCell('4:00 PM', 'Court 1')));
-  return screen.findByRole('dialog', { name: 'Book this court?' });
+  const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+  await answerCompanions(user, dialog, '0');
+  return dialog;
 }
 
 describe('double-click never sends a booking or cancel twice', () => {

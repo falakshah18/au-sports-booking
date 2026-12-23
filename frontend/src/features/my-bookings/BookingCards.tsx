@@ -80,6 +80,16 @@ function Where({ sportName }: { sportName: string }) {
   return where ? <p className="text-[0.84375rem] text-slate">{where}</p> : null;
 }
 
+function GroupSize({ playerCount }: { playerCount: number | null }) {
+  if (playerCount == null) return null;
+  return (
+    <p className="text-[0.84375rem] text-slate">
+      Group size: {playerCount}{' '}
+      {playerCount === 1 ? 'person (just you)' : `people (you + ${playerCount - 1})`}
+    </p>
+  );
+}
+
 /** "CANCELLED BY OFFICE" (danger) / "CANCELLED" / "PLAYED" (slate). */
 function StatusLabel({ tone, children }: { tone: 'danger' | 'slate'; children: ReactNode }) {
   return (
@@ -197,6 +207,7 @@ export function UpcomingBookingRow({
         {booking.sport_name}, {booking.venue_name}
       </p>
       <Where sportName={booking.sport_name} />
+      <GroupSize playerCount={booking.player_count} />
       {cancelLine && <p className="mt-1 text-[0.84375rem] text-slate">{cancelLine}</p>}
       {(canInvite || canCancel) && !cancelOpen && (
         <div className="flex flex-wrap gap-x-[22px]">
@@ -298,6 +309,7 @@ export function PastBookingRow({ booking, today }: { booking: Booking; today?: I
         {booking.sport_name}, {booking.venue_name}
       </p>
       <Where sportName={booking.sport_name} />
+      <GroupSize playerCount={booking.player_count} />
     </Row>
   );
 }

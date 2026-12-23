@@ -202,7 +202,12 @@ describe('GET /sports (#165)', () => {
 });
 
 describe('POST /bookings (#169)', () => {
-  const fourPm = () => ({ venue_id: 1, start_time: at('16:00'), end_time: at('17:00') });
+  const fourPm = () => ({
+    venue_id: 1,
+    start_time: at('16:00'),
+    end_time: at('17:00'),
+    companions: 0,
+  });
 
   it('answers 201 with exactly the BookingOut keys, times in IST', async () => {
     const booking = await createBooking(fourPm());
@@ -218,6 +223,7 @@ describe('POST /bookings (#169)', () => {
         'created_at',
         'end_time',
         'id',
+        'player_count',
         'sport_id',
         'sport_name',
         'spot_no',
@@ -263,7 +269,9 @@ describe('POST /bookings (#169)', () => {
     ['start after end', at('17:00'), at('16:00')],
     ['zero length', at('16:00'), at('16:00')],
   ])('%s is 400 INVALID_WINDOW', async (_name, start_time, end_time) => {
-    expect(await failure(createBooking({ venue_id: 1, start_time, end_time }))).toMatchObject({
+    expect(
+      await failure(createBooking({ venue_id: 1, start_time, end_time, companions: 0 })),
+    ).toMatchObject({
       status: 400,
       code: 'INVALID_WINDOW',
     });
@@ -285,7 +293,12 @@ describe('POST /bookings (#169)', () => {
   it('a block is checked before the time: a blocked slot that is over is SLOT_UNAVAILABLE', async () => {
     addBlock(3, at('10:00'), at('11:00'), 'Coaching');
     const error = await failure(
-      createBooking({ venue_id: 3, start_time: at('10:00'), end_time: at('11:00') }),
+      createBooking({
+        venue_id: 3,
+        start_time: at('10:00'),
+        end_time: at('11:00'),
+        companions: 0,
+      }),
     );
     expect(error).toMatchObject({ status: 409, code: 'SLOT_UNAVAILABLE' });
     expect(error.details).toEqual({ block_reason: 'Coaching' });
@@ -317,7 +330,14 @@ describe('POST /bookings (#169)', () => {
 
   it('a court someone else booked is 409 SLOT_FULL (the whole court is taken)', async () => {
     expect(
-      await failure(createBooking({ venue_id: 1, start_time: at('15:00'), end_time: at('16:00') })),
+      await failure(
+        createBooking({
+          venue_id: 1,
+          start_time: at('15:00'),
+          end_time: at('16:00'),
+          companions: 0,
+        }),
+      ),
     ).toMatchObject({ status: 409, code: 'SLOT_FULL' });
   });
 
@@ -346,6 +366,7 @@ describe('POST /bookings (#169)', () => {
       venue_id: 1,
       start_time: at('16:00'),
       end_time: at('17:00'),
+      companions: 0,
     });
     expect(booking).toMatchObject({ user_id: 'u-ravi', status: 'CONFIRMED' });
     expect(db.audit.length).toBe(before + 1);
@@ -362,17 +383,36 @@ describe('POST /bookings (#169)', () => {
     setPersonaId('super_admin'); // Sonia has never accepted the rules
     const before = db.bookings.length;
     expect(
-      await failure(createBooking({ venue_id: 1, start_time: at('16:00'), end_time: at('17:00') })),
+      await failure(
+        createBooking({
+          venue_id: 1,
+          start_time: at('16:00'),
+          end_time: at('17:00'),
+          companions: 0,
+        }),
+      ),
     ).toMatchObject({ status: 403, code: 'TERMS_NOT_ACCEPTED' });
     expect(db.bookings.length).toBe(before);
   });
 
   it('staff use the same per-person quota as students (409 QUOTA_EXCEEDED)', async () => {
     setPersonaId('admin');
-    await createBooking({ venue_id: 1, start_time: at('16:00'), end_time: at('17:00') });
+    await createBooking({
+      venue_id: 1,
+      start_time: at('16:00'),
+      end_time: at('17:00'),
+      companions: 0,
+    });
     // Default daily quota 1 per sport: a second tennis court the same day is refused.
     expect(
-      await failure(createBooking({ venue_id: 2, start_time: at('17:00'), end_time: at('18:00') })),
+      await failure(
+        createBooking({
+          venue_id: 2,
+          start_time: at('17:00'),
+          end_time: at('18:00'),
+          companions: 0,
+        }),
+      ),
     ).toMatchObject({ status: 409, code: 'QUOTA_EXCEEDED' });
   });
 
@@ -384,7 +424,14 @@ describe('POST /bookings (#169)', () => {
     setPersonaId('super_admin');
     const before = db.bookings.length;
     expect(
-      await failure(createBooking({ venue_id: 1, start_time: at('16:00'), end_time: at('17:00') })),
+      await failure(
+        createBooking({
+          venue_id: 1,
+          start_time: at('16:00'),
+          end_time: at('17:00'),
+          companions: 0,
+        }),
+      ),
     ).toMatchObject({
       status: 403,
       code: 'FORBIDDEN_ROLE',
@@ -395,7 +442,12 @@ describe('POST /bookings (#169)', () => {
 });
 
 describe('POST /bookings/{id}/cancel (#52)', () => {
-  const fourPm = () => ({ venue_id: 1, start_time: at('16:00'), end_time: at('17:00') });
+  const fourPm = () => ({
+    venue_id: 1,
+    start_time: at('16:00'),
+    end_time: at('17:00'),
+    companions: 0,
+  });
   const cancelRaw = (id: string, body: unknown) =>
     apiFetch(`/bookings/${id}/cancel`, { method: 'POST', body });
 
@@ -495,6 +547,7 @@ describe('GET /me/bookings (#53)', () => {
       venue_id: 1,
       start_time: at('16:00'),
       end_time: at('17:00'),
+      companions: 0,
     });
     const mine = await getMyBookings();
     expect(Object.keys(mine).sort()).toEqual(['past', 'server_time', 'upcoming']);
@@ -521,6 +574,7 @@ describe('GET /me/bookings (#53)', () => {
       venue_id: 1,
       start_time: at('16:00'),
       end_time: at('17:00'),
+      companions: 0,
     });
     const mine = await getMyBookings();
     expect(mine.upcoming.map((b) => b.id)).toEqual([booked.id]);
@@ -593,6 +647,7 @@ describe('GET /me/quota/today (#53)', () => {
       venue_id: open.venue_id,
       start_time: open.slot.start,
       end_time: open.slot.end,
+      companions: 0,
     });
     const after = await getQuota();
     expect(after.courts_used).toBe(1);

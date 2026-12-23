@@ -8,7 +8,7 @@
 > **21–22 Dec 2026 ([ADR-018](../05-decisions/ADR-018-au-native-student-panel.md) amendment, [ADR-020](../05-decisions/ADR-020-official-logo-and-university-name.md)):** the staff pages take the AU Native look too (the AU Red bar stays). Inside the student and staff shells the ground is warm paper (`--color-paper: #faf8f5`) and corners are 6px (`--radius-au: 6px`; 2px elsewhere); titles are Playfair Display 400 in ink, not AU Red; the University's own action photos replace the facility photos; the terms and privacy pages use Roboto 400 (`--font-au-body`) for reading, as ahduni.edu.in does; the selected chip is solid ink. The app shows the official Ahmedabad University logo and never calls the University "AU" (section 5). The sign-in page has its own dark ground (`--color-signin: #0b0c0c`).
 
 - **Calm and institutional:** warm off-white canvas, white cards, thin warm-grey lines, and AU Red used sparingly for the header, the one primary button on each screen, and the current selection.
-- **Words first:** every state is written as a word ("Free", "Booked", "You're in"). Colour and icons support the word; they never replace it.
+- **Words first:** every state is written as a word ("Avl" / "Available", "Booked", "You're in"). Colour and icons support the word; they never replace it.
 - **Big and simple:** large tap targets and readable text for students on phones between lectures and for reception staff at the sports desk.
 
 ## 2. Colour Tokens
@@ -105,7 +105,7 @@ Driven by the slots API `state` field. One booking is the whole court ([ADR-014]
 
 | State | API `state` | Text shown | Icon | Look | Can tap? |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Free | `open` (and `last`, which looks the same) | "Free" | `circle-check` | White, 1px ink border, green "Free" (AU Native court cell) | Yes |
+| Available | `open` (and `last`, which looks the same) | "Avl" (grid cell) / "Available" (legend) | `circle-check` | White, 1px ink border, green "Avl" (AU Native court cell) | Yes |
 | Booked | `full` | "Booked" (screen readers add "by someone else") | `users` | Stone fill `#F2EFEC`, line border, slate text | No |
 | Yours | `mine` | "Yours" | `check` | Ink fill, white text | Yes — opens your booking (Invite friends, Cancel) |
 | Closed | `blocked` | "Closed · {reason}" ("Closed · Practice"), or "Closed" | `ban` | White, dashed `#A9A39C` border, slate text | No |
@@ -122,13 +122,13 @@ Driven by the slots API `state` field. One booking is the whole court ([ADR-014]
 | Cell | Shows | Look |
 | :--- | :--- | :--- |
 | Booked | The booker's short name ("Aisha V.") | Booked fill |
-| Free | "Free" | Green tint, green line |
+| Available | "Avl" (desktop cell) / "Available" (mobile & legend) | Green tint, green line |
 | Blocked | `ban` + reason ("Practice") | Blocked fill, dashed border |
 | Current hour | Column header labelled **"Now"** | AU-red header marker |
 | Past hours | Muted | Muted |
 | Selected | Roster panel open for this cell | 2 px AU-red border |
 
-The board key (`<BoardKey>`) reads "Free — students can book", "Booked — shows who booked the court" and "Closed by the office". There are no player counts, bars or no-shows (removed 14 Dec 2026).
+The board key (`<BoardKey>`) reads "Available — students can book", "Booked — shows who booked the court" and "Closed by the office". There are no player counts, bars or no-shows (removed 14 Dec 2026).
 
 ## 7. Spacing, Radius & Elevation
 - **Spacing:** 4 px base (Tailwind's default `--spacing: 0.25rem`). Common steps: 4, 8, 12, 16, 24, 32, 48. Mobile screen padding 16 px; card padding 16 px; desktop page padding 32 px.

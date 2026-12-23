@@ -56,6 +56,7 @@ BOOKING_KEYS = {
     "end_time",
     "status",
     "spot_no",
+    "player_count",
     "cancellation_reason",
     "cancelled_at",
     "created_at",
@@ -256,7 +257,7 @@ async def test_one_audit_row_names_the_staff_member_the_student_and_the_booking(
     assert row.target_id == resp.json()["id"]
     assert row.actor_id == admin.id
     assert row.actor_role == Role.SUPER_ADMIN
-    assert row.details["after"] == {"status": "CONFIRMED", "spot_no": 1}
+    assert row.details["after"] == {"status": "CONFIRMED", "spot_no": 1, "player_count": 1}
     assert row.details["student_id"] == str(student.id)
     assert row.details["bypass_quota"] is False
 
@@ -719,6 +720,7 @@ async def test_a_desk_booking_skips_the_accepted_terms_check(
             "venue_id": venue.id,
             "start_time": at(11, day=14).isoformat(),
             "end_time": at(12, day=14).isoformat(),
+            "companions": 0,
         },
     )
     assert_error(own, 403, "TERMS_NOT_ACCEPTED")

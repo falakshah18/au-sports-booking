@@ -120,8 +120,9 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     expect(within(dialog).queryByRole('button', { name: /Change/ })).not.toBeInTheDocument();
   });
 
-  it('a sport with no photo and no known place: no picture and no Where row', () => {
+  it('a sport with no photo and no known place: no picture and no Where row', async () => {
     const { dialog } = renderSheet({ sportName: 'Archery' });
+    const user = userEvent.setup();
     expect(dialog.querySelector('img')).toBeNull();
     expect(detailRows(dialog).map(([label]) => label)).toEqual([
       'Sport',
@@ -131,7 +132,10 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
       'Booking',
     ]);
     expect(within(dialog).getByText('Archery')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' })).toBeEnabled();
+    const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
+    expect(book).toBeDisabled();
+    await user.type(within(dialog).getByLabelText('How many people are coming with you?'), '0');
+    expect(book).toBeEnabled();
   });
 
   it('writes another day without "Today"', () => {
@@ -154,12 +158,37 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
     // Named by its own text, so the name is exactly what is drawn.
     expect(book).not.toHaveAttribute('aria-label');
+    expect(book).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'More people' }));
+    await user.click(within(dialog).getByRole('button', { name: 'More people' }));
+    expect(within(dialog).getByText('Total party size: 3 (you + 2).')).toBeInTheDocument();
     await user.click(book);
+    expect(onConfirm).toHaveBeenCalledWith(2);
     expect(onConfirm).toHaveBeenCalledTimes(1);
     // One action: no "Not now" (Close and Escape do that).
     expect(within(dialog).queryByRole('button', { name: 'Not now' })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports + / - stepper and any non-negative number for any sport (#348)', async () => {
+    const { dialog, onConfirm } = renderSheet();
+    const user = userEvent.setup();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
+    const minus = within(dialog).getByRole('button', { name: 'Fewer people' });
+    const plus = within(dialog).getByRole('button', { name: 'More people' });
+    await user.click(minus);
+    expect(input).toHaveValue(0);
+    expect(minus).toBeDisabled();
+    expect(within(dialog).getByText('Total party size: 1 (just you).')).toBeInTheDocument();
+    await user.click(plus);
+    expect(input).toHaveValue(1);
+    expect(minus).toBeEnabled();
+    await user.clear(input);
+    await user.type(input, '25');
+    expect(within(dialog).getByText('Total party size: 26 (you + 25).')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' }));
+    expect(onConfirm).toHaveBeenCalledWith(25);
   });
 
   it.each([

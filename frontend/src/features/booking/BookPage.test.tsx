@@ -14,6 +14,7 @@ import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import BookPage from './BookPage';
 import {
+  answerCompanions,
   bookButton,
   bookedCell,
   byWholeText,
@@ -82,7 +83,9 @@ const pressedDay = () =>
 
 async function openSheet(user: ReturnType<typeof userEvent.setup>, name = FOUR_PM) {
   await user.click(await findSlotCell(name));
-  return screen.findByRole('dialog', { name: 'Book this court?' });
+  const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+  await answerCompanions(user, dialog, '0');
+  return dialog;
 }
 
 describe('BookPage — the board (S05)', () => {
@@ -106,7 +109,7 @@ describe('BookPage — the board (S05)', () => {
     expect(
       within(board).getByRole('button', { name: freeCell('2:00 PM', 'Court 4') }),
     ).not.toHaveAttribute('aria-disabled');
-    expect(within(board).getByRole('button', { name: FOUR_PM })).toHaveTextContent(/^Free$/);
+    expect(within(board).getByRole('button', { name: FOUR_PM })).toHaveTextContent(/^Avl$/);
     // Closed: the reason on a second line under "Closed".
     const practice = within(board).getByRole('button', {
       name: '6:00 PM, Closed · Practice, Court 1',
@@ -271,7 +274,7 @@ describe('BookPage — phones need no colour key', () => {
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
     for (const cell of document.querySelectorAll('[data-state]')) {
       expect(cell.querySelector('[data-status]')?.textContent).toMatch(
-        /^(Free|Selected|Booked|Closed(\n.+)?|Yours|Limit reached|Over)$/,
+        /^(Avl|Selected|Booked|Closed(\n.+)?|Yours|Limit reached|Over)$/,
       );
     }
   });

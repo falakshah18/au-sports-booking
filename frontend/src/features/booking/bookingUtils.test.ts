@@ -47,6 +47,7 @@ function booking(overrides: Partial<Booking> = {}): Booking {
     end_time: iso('15:00'),
     status: 'CONFIRMED',
     spot_no: 1,
+    player_count: 1,
     cancellation_reason: null,
     cancelled_at: null,
     created_at: iso('09:00'),

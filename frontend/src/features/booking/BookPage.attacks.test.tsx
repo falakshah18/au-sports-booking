@@ -15,6 +15,7 @@ import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test
 import BookPage from './BookPage';
 import { formatLongDay } from './bookingUtils';
 import {
+  answerCompanions,
   bookButton,
   byWholeText,
   findBoard,
@@ -69,6 +70,7 @@ function renderBook(path = '/book') {
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await findSlotCell(FOUR_PM));
   const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+  await answerCompanions(user, dialog, '0');
   return { dialog, book: bookButton(dialog) };
 }
 
@@ -279,6 +281,7 @@ describe('hostile sport and court names', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     expect(within(dialog).getByText(evilSport)).toBeInTheDocument();
     expect(within(dialog).getByText(evilCourt)).toBeInTheDocument();
+    await answerCompanions(user, dialog, '0');
     await user.click(bookButton(dialog));
     await screen.findByRole('heading', { name: "You're in!" });
 
@@ -367,7 +370,7 @@ describe('the daily limit', () => {
     const board = await findBoard();
     expect(await screen.findByText(byWholeText('Limit reached for today'))).toBeInTheDocument();
     await waitFor(() =>
-      expect(within(board).queryAllByRole('button', { name: /, Free, / })).toHaveLength(0),
+      expect(within(board).queryAllByRole('button', { name: /, Avl, / })).toHaveLength(0),
     );
     const limited = within(board).getByRole('button', {
       name: "7:00 PM, Limit reached, Court 3, you've used your bookings for today",
@@ -464,7 +467,7 @@ describe('screen reader names on the board', () => {
     for (const cell of within(board).getAllByRole('button', { name: /^\d/ })) {
       const name = cell.getAttribute('aria-label') ?? '';
       expect(name).toMatch(
-        /^\d{1,2}:\d{2} [AP]M, (Free|Booked|Yours|Closed( · .+)?|Limit reached|Over), /,
+        /^\d{1,2}:\d{2} [AP]M, (Avl|Booked|Yours|Closed( · .+)?|Limit reached|Over), /,
       );
       expect(rows.some((court) => name.includes(`, ${court}`))).toBe(true);
     }

@@ -243,7 +243,7 @@ export const bookingHandlers = [
     if (confirmed.length > 0) {
       return apiError(409, 'SLOT_FULL', 'Sorry, someone just booked that court.');
     }
-    const booking = newBooking(user.id, venue.id, sport.id, date, window);
+    const booking = newBooking(user.id, venue.id, sport.id, date, window, input.companions);
     db.bookings.push(booking);
     if (isStaffRole(user.role)) auditStaffSelfBooking(user, booking, 'created');
     return HttpResponse.json(toBooking(booking), { status: 201 });
@@ -389,6 +389,7 @@ function newBooking(
   sportId: number,
   date: string,
   window: { start: string; end: string },
+  companions = 0,
 ): DbBooking {
   return {
     id: newId('b'),
@@ -401,6 +402,7 @@ function newBooking(
     status: 'CONFIRMED',
     cancellation_reason: null,
     spot_no: 1,
+    player_count: 1 + companions,
     created_at: mockNow().toISOString(),
   };
 }
@@ -495,7 +497,7 @@ function parseBookingBody(raw: unknown): CreateBookingInput | Response {
   const body = raw as Record<string, unknown>;
   const issues: ValidationIssue[] = [];
   for (const key of Object.keys(body)) {
-    if (!['venue_id', 'start_time', 'end_time'].includes(key)) {
+    if (!['venue_id', 'start_time', 'end_time', 'companions'].includes(key)) {
       issues.push({
         loc: ['body', key],
         msg: 'Extra inputs are not permitted',
@@ -540,10 +542,27 @@ function parseBookingBody(raw: unknown): CreateBookingInput | Response {
       });
     }
   }
-  if (issues.length || venueId === null) return validationError(issues);
+  const rawCompanions = body.companions;
+  const companions =
+    typeof rawCompanions === 'number' && Number.isInteger(rawCompanions) ? rawCompanions : null;
+  if (companions === null) {
+    issues.push({
+      loc: ['body', 'companions'],
+      msg: rawCompanions === undefined ? 'Field required' : 'Input should be a valid integer',
+      type: rawCompanions === undefined ? 'missing' : 'int_type',
+    });
+  } else if (companions < 0 || companions > 2 ** 31 - 2) {
+    issues.push({
+      loc: ['body', 'companions'],
+      msg: companions < 0 ? 'Input should be >= 0' : 'Input should fit integer range',
+      type: companions < 0 ? 'greater_than_equal' : 'less_than_equal',
+    });
+  }
+  if (issues.length || venueId === null || companions === null) return validationError(issues);
   return {
     venue_id: venueId,
     start_time: body.start_time as string,
     end_time: body.end_time as string,
+    companions,
   };
 }

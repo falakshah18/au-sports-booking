@@ -44,6 +44,7 @@ PLAYER_KEYS = {
     "initials",
     "email",
     "spot_no",
+    "player_count",
     "created_at",
     "booked_by_staff",  # ADR-017, open item 35
 }
@@ -134,6 +135,7 @@ async def test_three_confirmed_and_the_cancelled_are_left_out(
         "initials": "AP",
         "email": "aarav.p@ahduni.edu.in",
         "spot_no": 1,
+        "player_count": None,
         "created_at": "2026-12-14T09:12:00+05:30",
         "booked_by_staff": False,
     }

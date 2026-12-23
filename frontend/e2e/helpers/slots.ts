@@ -52,6 +52,15 @@ export function confirmSheet(page: Page): Locator {
 }
 
 /**
+ * Fills the required companion count inside the open confirm sheet ("How many people are coming
+ * with you?") so the confirm button becomes enabled (#348).
+ */
+export async function fillCompanions(page: Page, companions = 1): Promise<void> {
+  const input = confirmSheet(page).getByLabel('How many people are coming with you?');
+  await input.fill(String(companions));
+}
+
+/**
  * The confirm sheet's one button, which names the court and the time: "Book Court 2, 6–7 PM", or
  * "Book <court>, 11:00 – 11:59 PM" when the slot does not end on the hour.
  */

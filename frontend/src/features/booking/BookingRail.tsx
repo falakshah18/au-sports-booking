@@ -112,7 +112,7 @@ export function SlotLegend({ className }: { className?: string }) {
               aria-hidden="true"
               data-swatch={item.display}
               className={cn(
-                'inline-flex h-8 w-[4.25rem] shrink-0 items-center justify-center rounded-au border text-[0.75rem]',
+                'inline-flex h-8 min-w-[4.25rem] shrink-0 items-center justify-center rounded-au border px-2 text-[0.75rem]',
                 // The board's past cells are faint but aria-disabled; the key's word must be legible.
                 item.display === 'past'
                   ? SLOT_STYLES.past.replace('text-dim-day', 'text-dim')

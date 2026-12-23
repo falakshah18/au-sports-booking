@@ -50,5 +50,8 @@ describe('HistoryCharts and the mock switch', () => {
     renderWithProviders(<HistoryCharts today="2026-12-11" />);
     expect(await screen.findByRole('heading', { name: 'Bookings per month' })).toBeVisible();
     expect(screen.queryByText('Sample numbers, not real bookings')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download stats CSV' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Download stats Excel' })).toBeEnabled();
+    expect(screen.getByText('Total people')).toBeInTheDocument();
   });
 });

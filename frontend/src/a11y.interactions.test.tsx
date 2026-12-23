@@ -23,7 +23,7 @@ beforeEach(() => {
 });
 
 const bookableSlot = async () =>
-  (await screen.findAllByRole('button', { name: /, Free, / })).find(
+  (await screen.findAllByRole('button', { name: /, Avl, / })).find(
     (b) => b.getAttribute('aria-disabled') !== 'true' && !(b as HTMLButtonElement).disabled,
   )!;
 

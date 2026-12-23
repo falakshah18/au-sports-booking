@@ -259,6 +259,7 @@ async def test_ist_midnight_to_the_microsecond(
         "courts_active": 1,
         "cancellations_today": 0,
         "free_times_today": 0,
+        "players_today": 0,
         # 11 Dec (its last valid day) and 10 Jan; 11 Jan is 31 days away.
         "access_ending_soon": 2,
     }
@@ -277,6 +278,7 @@ async def test_ist_midnight_to_the_microsecond(
         "cancellations_today": 0,
         # 12 slots, less the blocked 09:00 and the booked 08:00.
         "free_times_today": 12 - 2,
+        "players_today": 0,
         # 11 Dec has passed (EXPIRED from today); 10 Jan and both 11 Jan count.
         "access_ending_soon": 3,
     }

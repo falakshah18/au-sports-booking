@@ -44,6 +44,7 @@ function fakeBooking(overrides: Partial<Booking>): Booking {
     end_time: addMinutes(start, 60).toISOString(),
     status: 'CONFIRMED',
     spot_no: 1,
+    player_count: 1,
     cancellation_reason: null,
     cancelled_at: null,
     created_at: addMinutes(mockNow(), -120).toISOString(),
@@ -263,7 +264,9 @@ describe('MyBookingsPage — cancel your booking (S10)', () => {
 
     const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
     expect(
-      within(panel).getByText('Table 1 at 5 PM goes back to Free and you get the booking back.'),
+      within(panel).getByText(
+        'Table 1 at 5 PM goes back to Available and you get the booking back.',
+      ),
     ).toBeInTheDocument();
     expect(panel.textContent).not.toMatch(/spot/i);
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();

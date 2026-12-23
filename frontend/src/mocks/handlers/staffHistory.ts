@@ -71,6 +71,7 @@ function toHistoryRow(booking: DbBooking): HistoryRow {
     student_email: user?.email ?? '',
     booked_by_staff: isStaffBooking(booking),
     spot_no: booking.spot_no,
+    player_count: booking.player_count ?? null,
     status: booking.status,
     outcome: outcomeOf(booking),
     cancellation_reason: booking.cancellation_reason,
@@ -164,6 +165,7 @@ function toCsv(rows: HistoryRow[]): string {
     'Status',
     'What happened',
     'Spot',
+    'People',
     'Cancellation reason',
     'Booked at',
   ];
@@ -180,6 +182,7 @@ function toCsv(rows: HistoryRow[]): string {
     r.status,
     whatHappened(r),
     r.spot_no,
+    r.player_count ?? '',
     guardCell(r.cancellation_reason),
     minute(r.created_at),
   ]);
@@ -246,6 +249,15 @@ function buildAnalytics(from: string, to: string): Analytics {
       return m ? month(created) === m : created >= from && created <= to;
     }).length;
 
+  const totalPlayersOf = (rows: DbBooking[]) =>
+    rows.reduce((sum, b) => sum + (b.player_count ?? 0), 0);
+  const reportedCountOf = (rows: DbBooking[]) =>
+    rows.filter((b) => typeof b.player_count === 'number').length;
+  const avgPartyOf = (rows: DbBooking[]) => {
+    const rep = reportedCountOf(rows);
+    return rep > 0 ? Math.round((totalPlayersOf(rows) / rep) * 10) / 10 : null;
+  };
+
   const monthly = months.map((m) => {
     const inMonth = inRange.filter((b) => month(b.booking_date) === m);
     const countedInMonth = counted.filter((b) => month(b.booking_date) === m);
@@ -255,6 +267,7 @@ function buildAnalytics(from: string, to: string): Analytics {
       cancellations: inMonth.filter((b) => b.status.startsWith('CANCELLED')).length,
       active_users: students(countedInMonth),
       new_users: newStudents(m),
+      total_players: totalPlayersOf(countedInMonth),
     };
   });
 
@@ -304,25 +317,81 @@ function buildAnalytics(from: string, to: string): Analytics {
       }
       bookedAll += bookedMins;
       availableAll += available;
+      const courtBookings = counted.filter((b) => b.venue_id === venue.id);
       return {
         venue_id: venue.id,
         venue_name: venue.name,
+        sport_id: venue.sport_id,
         sport_name: sport,
         capacity: venue.capacity,
-        bookings: counted.filter((b) => b.venue_id === venue.id).length,
+        bookings: courtBookings.length,
+        total_players: totalPlayersOf(courtBookings),
+        avg_party_size: avgPartyOf(courtBookings),
+        reported_bookings: reportedCountOf(courtBookings),
         booked_minutes: Math.round(bookedMins),
         available_minutes: Math.round(available),
         utilization_pct: available > 0 ? Math.round((bookedMins / available) * 1000) / 10 : 0,
       };
     });
 
+  const bySportMap = new Map<
+    number,
+    {
+      sport_id: number;
+      sport_name: string;
+      bookings: number;
+      total_players: number;
+      reported_bookings: number;
+      booked_minutes: number;
+      available_minutes: number;
+    }
+  >();
+  for (const c of by_court) {
+    const acc = bySportMap.get(c.sport_id) ?? {
+      sport_id: c.sport_id,
+      sport_name: c.sport_name,
+      bookings: 0,
+      total_players: 0,
+      reported_bookings: 0,
+      booked_minutes: 0,
+      available_minutes: 0,
+    };
+    acc.bookings += c.bookings;
+    acc.total_players += c.total_players;
+    acc.reported_bookings += c.reported_bookings;
+    acc.booked_minutes += c.booked_minutes;
+    acc.available_minutes += c.available_minutes;
+    bySportMap.set(c.sport_id, acc);
+  }
+  const by_sport = [...bySportMap.values()].map((s) => ({
+    sport_id: s.sport_id,
+    sport_name: s.sport_name,
+    bookings: s.bookings,
+    total_players: s.total_players,
+    avg_party_size:
+      s.reported_bookings > 0
+        ? Math.round((s.total_players / s.reported_bookings) * 10) / 10
+        : null,
+    booked_minutes: s.booked_minutes,
+    available_minutes: s.available_minutes,
+    utilization_pct:
+      s.available_minutes > 0
+        ? Math.round((s.booked_minutes / s.available_minutes) * 1000) / 10
+        : 0,
+  }));
+  const cleanCourts = by_court.map(({ sport_id: _sid, reported_bookings: _rb, ...rest }) => rest);
+
   const hours = new Map<number, number>();
+  const hourPlayers = new Map<number, number>();
   const weekdays = new Map<Weekday, number>();
+  const weekdayPlayers = new Map<Weekday, number>();
   for (const b of counted) {
     const hour = Number(toIstTimeString(b.start_time).slice(0, 2));
     hours.set(hour, (hours.get(hour) ?? 0) + 1);
+    hourPlayers.set(hour, (hourPlayers.get(hour) ?? 0) + (b.player_count ?? 0));
     const wd = istWeekday(b.start_time) as Weekday;
     weekdays.set(wd, (weekdays.get(wd) ?? 0) + 1);
+    weekdayPlayers.set(wd, (weekdayPlayers.get(wd) ?? 0) + (b.player_count ?? 0));
   }
   // Every opening hour plus any booked hour, zeros included, in order (as the real API).
   const lastOpenHour = Math.ceil(hhmmToMinutes(closing_time) / 60);
@@ -331,7 +400,7 @@ function buildAnalytics(from: string, to: string): Analytics {
   }
   const by_hour = [...hours.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([hour, bookings]) => ({ hour, bookings }));
+    .map(([hour, bookings]) => ({ hour, bookings, total_players: hourPlayers.get(hour) ?? 0 }));
   const anyBookings = counted.length > 0;
   const peak_hours = anyBookings
     ? by_hour
@@ -358,13 +427,18 @@ function buildAnalytics(from: string, to: string): Analytics {
       played: counted.filter((b) => b.status === 'CONFIRMED' && ts(b.end_time) <= now).length,
       cancellations: inRange.filter((b) => b.status.startsWith('CANCELLED')).length,
       staff_bookings: counted.filter(isStaffBooking).length,
+      total_players: totalPlayersOf(counted),
+      reported_bookings: reportedCountOf(counted),
+      avg_party_size: avgPartyOf(counted),
     },
     monthly,
-    by_court,
+    by_sport,
+    by_court: cleanCourts,
     by_hour,
     by_weekday: ([0, 1, 2, 3, 4, 5, 6] as Weekday[]).map((weekday) => ({
       weekday,
       bookings: weekdays.get(weekday) ?? 0,
+      total_players: weekdayPlayers.get(weekday) ?? 0,
     })),
     peak_hours,
     low_usage_hours,
@@ -435,7 +509,50 @@ export const staffHistoryHandlers = [
     if (datesBetween(from, to).length > 366) {
       return apiError(422, 'VALIDATION_ERROR', 'The range can be at most 366 days.');
     }
-    return HttpResponse.json(buildAnalytics(from, to), {
+    const format = url.searchParams.get('format') ?? 'json';
+    if (!['json', 'csv', 'xlsx'].includes(format)) {
+      return apiError(422, 'VALIDATION_ERROR', 'Unknown format.');
+    }
+    const analytics = buildAnalytics(from, to);
+    if (format !== 'json') {
+      const header = [
+        'Section',
+        'Item',
+        'Bookings',
+        'Total people',
+        'Avg group size',
+        'Utilization %',
+      ];
+      const rows = [
+        [
+          'Summary',
+          `${from} to ${to}`,
+          analytics.totals.bookings,
+          analytics.totals.total_players,
+          analytics.totals.avg_party_size ?? '',
+          analytics.utilization_pct,
+        ],
+        ...analytics.by_sport.map((s) => [
+          'Sport',
+          guardCell(s.sport_name),
+          s.bookings,
+          s.total_players,
+          s.avg_party_size ?? '',
+          s.utilization_pct,
+        ]),
+      ];
+      return new HttpResponse(csvFile(header, rows), {
+        headers: {
+          'Content-Type':
+            format === 'csv'
+              ? 'text/csv; charset=utf-8'
+              : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="au-sports-usage-stats_${from}_${to}.${format}"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+    return HttpResponse.json(analytics, {
       headers: { 'Cache-Control': 'no-store' },
     });
   }),

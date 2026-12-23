@@ -40,6 +40,7 @@ BOOKING_KEYS = {
     "end_time",
     "status",
     "spot_no",
+    "player_count",
     "cancellation_reason",
     "cancelled_at",
     "created_at",

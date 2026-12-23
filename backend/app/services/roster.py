@@ -92,6 +92,7 @@ def _player(booking: RosterBooking) -> RosterPlayer:
         initials=initials_for(booking.full_name, booking.email),
         email=booking.email,
         spot_no=booking.spot_no,
+        player_count=booking.player_count,
         created_at=to_ist(booking.created_at),
         booked_by_staff=booking.booked_by_staff,
     )

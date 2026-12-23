@@ -2,14 +2,14 @@ import { screen, within } from '@testing-library/react';
 
 /*
  * Test helpers for Book a court. Every screen shows the courts × times board (courts as rows,
- * hours across, past hours folded behind "Earlier"). A slot is a button named "4:00 PM, Free,
+ * hours across, past hours folded behind "Earlier"). A slot is a button named "4:00 PM, Avl,
  * Court 1, book the whole court": the time (the column head), the word drawn in the cell, the
  * court (the row head) and what tapping does.
  */
 
-/** "4:00 PM, Free, Court 1, book the whole court" (a free slot's accessible name). */
+/** "4:00 PM, Avl, Court 1, book the whole court" (an available slot's accessible name). */
 export const freeCell = (time: string, court: string) =>
-  `${time}, Free, ${court}, book the whole court`;
+  `${time}, Avl, ${court}, book the whole court`;
 
 /** "4:00 PM, Booked, Court 1, by someone else" */
 export const bookedCell = (time: string, court: string) =>
@@ -35,6 +35,16 @@ export function sportTile(name: string) {
 /** The confirm sheet's one button ("Book Court 1, 4–5 PM"). */
 export function bookButton(dialog: HTMLElement) {
   return within(dialog).getByRole('button', { name: /^Book / });
+}
+
+/** Answer the mandatory "How many people are coming with you?" question inside the sheet. */
+export async function answerCompanions(
+  user: { type: (el: HTMLElement, text: string) => Promise<void> },
+  dialog: HTMLElement,
+  value = '0',
+) {
+  const input = within(dialog).getByLabelText('How many people are coming with you?');
+  await user.type(input, value);
 }
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

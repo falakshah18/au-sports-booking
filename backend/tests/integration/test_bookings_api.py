@@ -48,6 +48,7 @@ BOOKING_KEYS = {
     "end_time",
     "status",
     "spot_no",
+    "player_count",
     "cancellation_reason",
     "cancelled_at",
     "created_at",
@@ -78,6 +79,7 @@ async def book(
     venue: Venue,
     start: datetime,
     end: datetime | None = None,
+    companions: int = 0,
 ) -> httpx.Response:
     end = end or start + timedelta(hours=1)
     return await client.post(
@@ -86,6 +88,7 @@ async def book(
             "venue_id": venue.id,
             "start_time": start.isoformat(),
             "end_time": end.isoformat(),
+            "companions": companions,
         },
     )
 
@@ -166,6 +169,7 @@ async def test_client_cannot_send_server_derived_fields(
         "venue_id": venue.id,
         "start_time": at(9).isoformat(),
         "end_time": at(10).isoformat(),
+        "companions": 0,
     }
     for extra in ({"spot_no": 3}, {"user_id": str(student.id)}, {"booking_date": "2026-12-14"}):
         resp = await client_as(student).post(URL, json=payload | extra)
@@ -181,6 +185,7 @@ async def test_naive_timestamps_are_rejected(db_session: AsyncSession, client_as
             "venue_id": venue.id,
             "start_time": "2026-12-14T09:00:00",
             "end_time": "2026-12-14T10:00:00",
+            "companions": 0,
         },
     )
     assert_error(resp, 422, "VALIDATION_ERROR")
@@ -228,7 +233,12 @@ async def test_unknown_court_is_404(db_session: AsyncSession, client_as: ClientA
     student = await make_student(db_session)
     resp = await client_as(student).post(
         URL,
-        json={"venue_id": 999999, "start_time": at(9).isoformat(), "end_time": at(10).isoformat()},
+        json={
+            "venue_id": 999999,
+            "start_time": at(9).isoformat(),
+            "end_time": at(10).isoformat(),
+            "companions": 0,
+        },
     )
     assert_error(resp, 404, "NOT_FOUND")
 
@@ -504,7 +514,12 @@ async def test_venue_id_outside_the_integer_column_is_a_validation_error(
 ) -> None:
     """``venues.id`` is a 32-bit integer: a larger id is a 422, never a database error (500)."""
     student = await make_student(db_session)
-    body = {"venue_id": venue_id, "start_time": at(9).isoformat(), "end_time": at(10).isoformat()}
+    body = {
+        "venue_id": venue_id,
+        "start_time": at(9).isoformat(),
+        "end_time": at(10).isoformat(),
+        "companions": 0,
+    }
     resp = await client_as(student).post(URL, json=body)
     assert_error(resp, 422, "VALIDATION_ERROR")
 
@@ -514,7 +529,12 @@ async def test_venue_id_in_range_that_names_no_court_is_404(
     db_session: AsyncSession, client_as: ClientAs, venue_id: int
 ) -> None:
     student = await make_student(db_session)
-    body = {"venue_id": venue_id, "start_time": at(9).isoformat(), "end_time": at(10).isoformat()}
+    body = {
+        "venue_id": venue_id,
+        "start_time": at(9).isoformat(),
+        "end_time": at(10).isoformat(),
+        "companions": 0,
+    }
     resp = await client_as(student).post(URL, json=body)
     assert_error(resp, 404, "NOT_FOUND")
 
@@ -533,7 +553,7 @@ async def test_timestamps_that_overflow_in_ist_are_invalid_windows(
     """Valid ISO timestamps whose IST equivalent is outside year 1..9999: a 400, never a 500."""
     venue = await court(db_session)
     student = await make_student(db_session)
-    body = {"venue_id": venue.id, "start_time": start, "end_time": end}
+    body = {"venue_id": venue.id, "start_time": start, "end_time": end, "companions": 0}
     assert_error(await client_as(student).post(URL, json=body), 400, "INVALID_WINDOW")
 
 
@@ -556,7 +576,12 @@ async def test_venue_id_of_the_wrong_type_is_a_validation_error(
     db_session: AsyncSession, client_as: ClientAs, venue_id: object
 ) -> None:
     student = await make_student(db_session)
-    body = {"venue_id": venue_id, "start_time": at(9).isoformat(), "end_time": at(10).isoformat()}
+    body = {
+        "venue_id": venue_id,
+        "start_time": at(9).isoformat(),
+        "end_time": at(10).isoformat(),
+        "companions": 0,
+    }
     assert_error(await client_as(student).post(URL, json=body), 422, "VALIDATION_ERROR")
 
 
@@ -580,7 +605,12 @@ async def test_malformed_timestamps_are_validation_errors(
 ) -> None:
     venue = await court(db_session)
     student = await make_student(db_session)
-    body = {"venue_id": venue.id, "start_time": value, "end_time": at(10).isoformat()}
+    body = {
+        "venue_id": venue.id,
+        "start_time": value,
+        "end_time": at(10).isoformat(),
+        "companions": 0,
+    }
     resp = await client_as(student).post(URL, json=body)
     assert_error(resp, 422, "VALIDATION_ERROR")
     assert await confirmed_count(db_session, venue) == 0
@@ -615,6 +645,7 @@ async def test_a_large_unknown_field_is_refused_without_echoing_it(
         "venue_id": venue.id,
         "start_time": at(9).isoformat(),
         "end_time": at(10).isoformat(),
+        "companions": 0,
         "note": secret,
     }
     resp = await client_as(student).post(URL, json=body)
@@ -639,7 +670,12 @@ async def test_anonymous_caller_is_401_even_with_a_broken_body(
 ) -> None:
     """No session cookie (from an allowed origin): 401 before the body is even looked at."""
     venue = await court(db_session)
-    good = {"venue_id": venue.id, "start_time": at(9).isoformat(), "end_time": at(10).isoformat()}
+    good = {
+        "venue_id": venue.id,
+        "start_time": at(9).isoformat(),
+        "end_time": at(10).isoformat(),
+        "companions": 0,
+    }
     headers = {"Origin": test_config.CORS_ORIGINS[0]}
     for body in (good, {"venue_id": "x"}):
         resp = await client.post(URL, json=body, headers=headers)
@@ -653,7 +689,12 @@ async def test_another_students_csrf_token_or_a_foreign_origin_is_refused(
     venue = await court(db_session)
     alice = client_as(await make_student(db_session))
     bob_token = client_as(await make_student(db_session)).headers["X-CSRF-Token"]
-    body = {"venue_id": venue.id, "start_time": at(9).isoformat(), "end_time": at(10).isoformat()}
+    body = {
+        "venue_id": venue.id,
+        "start_time": at(9).isoformat(),
+        "end_time": at(10).isoformat(),
+        "companions": 0,
+    }
     for headers in (
         {"X-CSRF-Token": bob_token},
         {"Origin": "https://evil.example"},
@@ -685,6 +726,7 @@ async def test_the_booking_is_always_the_callers_own(
         "venue_id": venue.id,
         "start_time": at(9).isoformat(),
         "end_time": at(10).isoformat(),
+        "companions": 0,
         "user_id": str(victim.id),
     }
     assert_error(await client_as(caller).post(URL, json=body), 422, "VALIDATION_ERROR")
@@ -707,6 +749,7 @@ async def test_any_utc_offset_names_the_same_slot_and_the_answer_is_in_ist(
         "venue_id": venue.id,
         "start_time": "2026-12-14T03:30:00Z",  # 09:00 IST
         "end_time": "2026-12-14T00:30:00-04:00",  # 04:30 UTC = 10:00 IST
+        "companions": 0,
     }
     resp = await client_as(student).post(URL, json=body)
     assert resp.status_code == 201, resp.text
@@ -726,6 +769,7 @@ async def test_booking_date_is_the_ist_date_at_ist_midnight(
         "venue_id": venue.id,
         "start_time": "2026-12-13T18:30:00Z",
         "end_time": "2026-12-13T19:30:00Z",
+        "companions": 0,
     }
     frozen_time("2026-12-13T23:59:59+05:30")  # still the 13th: tomorrow is not bookable yet
     assert_error(await client_as(student).post(URL, json=body), 400, "INVALID_WINDOW")
@@ -837,7 +881,12 @@ async def test_window_shape_is_checked_before_the_court_exists(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     client = client_as(await make_student(db_session))
-    body = {"venue_id": 999999, "start_time": at(10).isoformat(), "end_time": at(9).isoformat()}
+    body = {
+        "venue_id": 999999,
+        "start_time": at(10).isoformat(),
+        "end_time": at(9).isoformat(),
+        "companions": 0,
+    }
     assert_error(await client.post(URL, json=body), 400, "INVALID_WINDOW")
 
 
@@ -845,7 +894,12 @@ async def test_unknown_court_is_checked_before_verification(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     pending = await make_student(db_session, status=VerificationStatus.PENDING)
-    body = {"venue_id": 999999, "start_time": at(9).isoformat(), "end_time": at(10).isoformat()}
+    body = {
+        "venue_id": 999999,
+        "start_time": at(9).isoformat(),
+        "end_time": at(10).isoformat(),
+        "companions": 0,
+    }
     assert_error(await client_as(pending).post(URL, json=body), 404, "NOT_FOUND")
 
 
@@ -1031,7 +1085,8 @@ async def test_the_response_times_are_ist_whatever_offset_the_request_used(
     student = await make_student(db_session)
 
     resp = await client_as(student).post(
-        URL, json={"venue_id": venue.id, "start_time": start, "end_time": end}
+        URL,
+        json={"venue_id": venue.id, "start_time": start, "end_time": end, "companions": 0},
     )
 
     assert resp.status_code == 201, resp.text
@@ -1041,3 +1096,29 @@ async def test_the_response_times_are_ist_whatever_offset_the_request_used(
         "2026-12-14T10:00:00+05:30",
     )
     assert body["booking_date"] == "2026-12-14"
+
+
+@pytest.mark.parametrize(("companions", "expected_total"), [(0, 1), (4, 5), (30, 31)])
+async def test_companions_records_one_plus_companions_for_any_sport(
+    db_session: AsyncSession, client_as: ClientAs, companions: int, expected_total: int
+) -> None:
+    venue = await court(db_session, capacity=1)
+    student = await make_student(db_session)
+
+    resp = await book(client_as(student), venue, at(9), companions=companions)
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["player_count"] == expected_total
+    row = await db_session.get(Booking, uuid.UUID(resp.json()["id"]))
+    assert row is not None and row.player_count == expected_total
+
+
+async def test_missing_or_negative_companions_is_rejected(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    venue = await court(db_session, capacity=1)
+    client = client_as(await make_student(db_session))
+    base = {"venue_id": venue.id, "start_time": at(9).isoformat(), "end_time": at(10).isoformat()}
+
+    assert_error(await client.post(URL, json=base), 422, "VALIDATION_ERROR")
+    assert_error(await client.post(URL, json=base | {"companions": -1}), 422, "VALIDATION_ERROR")

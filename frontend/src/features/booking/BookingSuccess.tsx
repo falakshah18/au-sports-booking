@@ -47,6 +47,15 @@ export function BookingSuccess({
     { label: 'Time', value: formatSlotRange(booking.start_time, booking.end_time) },
   ];
   if (meta.where) rows.push({ label: 'Where', value: meta.where });
+  if (booking.player_count != null) {
+    rows.push({
+      label: 'People',
+      value:
+        booking.player_count === 1
+          ? '1 (just you)'
+          : `${booking.player_count} (you + ${booking.player_count - 1})`,
+    });
+  }
 
   return (
     // Phones: one column, the photo full bleed at the top. Desktop: the photo on the left at

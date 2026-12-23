@@ -64,6 +64,7 @@ PLAYER_KEYS = [
     "initials",
     "email",
     "spot_no",
+    "player_count",
     "created_at",
     "booked_by_staff",  # ADR-017, open item 35
 ]
@@ -190,6 +191,7 @@ async def test_one_court_with_players_and_cancelled_bookings(
         "initials": "AP",
         "email": "aarav.p@ahduni.edu.in",
         "spot_no": 1,
+        "player_count": None,
         "created_at": "2026-12-14T09:12:00+05:30",
         "booked_by_staff": False,
     }
@@ -618,9 +620,9 @@ async def test_a_representative_board_of_ten_courts_of_four_players(
     """
     content = await _representative_board(db_session, client_as(staff))
 
-    assert len(content) < 155 * 1024, len(content)
+    assert len(content) < 168 * 1024, len(content)
     slot = dict(json.loads(content)["venues"][0]["slots"][0])
-    assert len(json.dumps(slot.pop("players")[0], separators=(",", ":"))) < 285
+    assert len(json.dumps(slot.pop("players")[0], separators=(",", ":"))) < 310
     assert len(json.dumps(slot, separators=(",", ":"))) < 210
 
 
@@ -631,23 +633,23 @@ async def test_a_v1_whole_court_board_meets_the_150_kb_target(
 
     Decided 2026-12-13: the target applies to whole courts with the full roster player on the
     board (no trimming, no gzip under /api). 57,515 bytes when measured, ~56 KB (with
-    ``booked_by_staff``, 19 Dec 2026).
+    ``booked_by_staff``, 19 Dec 2026, and ``player_count``, #348).
     """
     content = await _representative_board(db_session, client_as(staff), players_per_slot=1)
 
-    assert len(content) < 58 * 1024, len(content)
+    assert len(content) < 62 * 1024, len(content)
 
 
 @pytest.mark.parametrize(
     ("char", "email_char", "players_per_slot", "ceiling"),
     [
         # Plain ASCII: what the longest names and emails really look like.
-        pytest.param("x", "x", 4, 380 * 1024, id="longest-ascii"),  # measured 374,779 bytes
+        pytest.param("x", "x", 4, 405 * 1024, id="longest-ascii"),  # +player_count (#348)
         # V1's whole courts (#61, #152): one player a slot.
-        pytest.param("x", "x", 1, 115 * 1024, id="longest-ascii-whole-courts"),  # 113,779
+        pytest.param("x", "x", 1, 125 * 1024, id="longest-ascii-whole-courts"),  # +player_count
         # The bytes each field can cost in JSON: a control character (storable, as Google gives
         # it) is written \u0001, 6 bytes; an email is printable ASCII, where \\ costs 2.
-        pytest.param("\x01", "\\", 4, 1020 * 1024, id="costliest-characters"),  # 1,009,974
+        pytest.param("\x01", "\\", 4, 1050 * 1024, id="costliest-characters"),
     ],
 )
 async def test_a_board_with_every_text_field_at_its_longest(

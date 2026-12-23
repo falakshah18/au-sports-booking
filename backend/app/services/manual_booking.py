@@ -76,6 +76,7 @@ async def manual_book(
     end: datetime,
     bypass_quota: bool,
     now: datetime,
+    companions: int = 0,
 ) -> BookingOut:
     """Book one spot for the student ``user_id`` on behalf of ``actor`` (``MANAGE_BOOKINGS``).
 
@@ -94,7 +95,11 @@ async def manual_book(
             action=AuditAction.BOOKING_MANUAL_CREATED,
             target_type=AuditTarget.BOOKING,
             target_id=booking.id,
-            after={"status": BookingStatus.CONFIRMED, "spot_no": booking.spot_no},
+            after={
+                "status": BookingStatus.CONFIRMED,
+                "spot_no": booking.spot_no,
+                "player_count": booking.player_count,
+            },
             extra={"student_id": str(booking.user_id), "bypass_quota": bypass_quota},
         )
 
@@ -106,6 +111,7 @@ async def manual_book(
             start=start,
             end=end,
             now=now,
+            companions=companions,
             enforce_window=False,
             enforce_quota=not bypass_quota,
             enforce_terms=False,

@@ -98,8 +98,8 @@ export function CancelPanel({ booking, id, onKeep, onDone }: CancelPanelProps) {
         Cancel this booking?
       </p>
       <p className="mt-0.5 text-[0.84375rem] leading-[1.4] text-charcoal">
-        {booking.venue_name} at {formatTimeShort(booking.start_time)} goes back to Free and you get
-        the booking back.
+        {booking.venue_name} at {formatTimeShort(booking.start_time)} goes back to Available and you
+        get the booking back.
       </p>
       {cancel.isError && (
         <Banner

@@ -103,6 +103,7 @@ async def add_booking(
     end: datetime,
     spot_no: int,
     created_at: datetime,
+    player_count: int | None = None,
 ) -> Booking:
     """Insert a ``CONFIRMED`` booking and flush; never commits.
 
@@ -117,6 +118,7 @@ async def add_booking(
         start_time=start,
         end_time=end,
         spot_no=spot_no,
+        player_count=player_count,
         status=BookingStatus.CONFIRMED,
         created_at=created_at,
     )
@@ -271,6 +273,7 @@ class HomeBookingCounts(NamedTuple):
     bookings_same_weekday_last_week: int
     courts_in_use_now: int
     cancellations_today: int
+    players_today: int
 
 
 _USES_QUOTA = (BookingStatus.CONFIRMED,)
@@ -301,6 +304,9 @@ async def home_booking_counts(
         func.count().filter(Booking.booking_date == last_week, Booking.status.in_(_USES_QUOTA)),
         func.count(distinct(Booking.venue_id)).filter(in_progress),
         func.count().filter(on_today, Booking.status.in_(_CANCELLED)),
+        func.coalesce(
+            func.sum(Booking.player_count).filter(on_today, Booking.status.in_(_USES_QUOTA)), 0
+        ),
     ).where(Booking.booking_date.in_((today, last_week)))
     return HomeBookingCounts(*(await session.execute(stmt)).one())
 
