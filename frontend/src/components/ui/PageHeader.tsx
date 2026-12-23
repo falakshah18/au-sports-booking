@@ -1,5 +1,5 @@
 import { ChevronLeft } from 'lucide-react';
-import { type ReactNode } from 'react';
+import { type ReactNode, type Ref } from 'react';
 import { Link } from 'react-router';
 import { cn } from '@/lib/cn';
 
@@ -13,6 +13,8 @@ export interface PageHeaderProps {
   actions?: ReactNode;
   back?: { to: string; label: string };
   className?: string;
+  /** Focus target after an action (e.g. Discard) that unmounts the focused control. */
+  titleRef?: Ref<HTMLHeadingElement>;
 }
 
 export function PageHeader({
@@ -22,6 +24,7 @@ export function PageHeader({
   actions,
   back,
   className,
+  titleRef,
 }: PageHeaderProps) {
   return (
     <header
@@ -45,7 +48,11 @@ export function PageHeader({
             {eyebrow}
           </div>
         )}
-        <h1 className="font-display text-[2rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink md:text-[2.5rem]">
+        <h1
+          ref={titleRef}
+          tabIndex={titleRef ? -1 : undefined}
+          className="font-display text-[2rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink outline-none md:text-[2.5rem]"
+        >
           {title}
         </h1>
         {subtitle && <p className="mt-1.5 text-[0.9375rem] leading-[1.5] text-slate">{subtitle}</p>}

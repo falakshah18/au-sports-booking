@@ -33,7 +33,7 @@ nginx sets these on SPA responses (`/`, `/index.html`, `/assets/`, SPA deep link
 | `X-Content-Type-Options` | `nosniff` |
 | `X-Frame-Options` | `DENY` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
-| `Permissions-Policy` | `camera=(self), microphone=(), geolocation=(), payment=(), usb=()` |
+| `Permissions-Policy` | `camera=(self), microphone=(), geolocation=(self), payment=(), usb=()` |
 | `Cross-Origin-Opener-Policy` | `same-origin-allow-popups` (the Google sign-in popup) |
 
 Why each CSP source is there:

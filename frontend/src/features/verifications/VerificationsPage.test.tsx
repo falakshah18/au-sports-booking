@@ -676,11 +676,18 @@ describe('ID checks — other statuses', () => {
     // An Admin can do everything but the Booking rules page.
     expect(screen.getByRole('button', { name: 'Delete ID photos…' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Extend access' }));
+    const dateAction = () =>
+      screen.getByRole('button', { name: /^(Extend access|Change end date|Set end date)$/ });
+    await user.click(dateAction());
+    expect(screen.getByLabelText('Last day this student can book')).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(dateAction()).toHaveFocus();
+
+    await user.click(dateAction());
+    const dateInput = screen.getByLabelText('Last day this student can book');
+    expect(dateInput).toHaveFocus();
     const until = addDays(mockToday(), 90);
-    fireEvent.change(screen.getByLabelText('Last day this student can book'), {
-      target: { value: until },
-    });
+    fireEvent.change(dateInput, { target: { value: until } });
     await user.click(screen.getByRole('button', { name: 'Save date' }));
     expect(await screen.findByText(/Vikram Nair can book until/)).toBeInTheDocument();
     expect(findUser('u-student-expired')).toMatchObject({
@@ -689,6 +696,8 @@ describe('ID checks — other statuses', () => {
     });
     // A renewal keeps the agreement on file as it was.
     expect(findUser('u-student-expired')!.terms_accepted_at).toBe(agreed);
+    // The student left the expired queue, so focus moves to the page, not <body>.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'ID checks' })).toHaveFocus());
   });
 
   it('Extend access is refused while the expired student has no agreement on file', async () => {

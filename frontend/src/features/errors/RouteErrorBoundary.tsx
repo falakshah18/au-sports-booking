@@ -2,16 +2,9 @@ import { House, RefreshCw } from 'lucide-react';
 import { isRouteErrorResponse, useRouteError } from 'react-router';
 import { Button, ButtonLink } from '@/components/ui';
 import { useDocumentTitle } from '@/lib/useDocumentTitle';
+import { isChunkLoadError } from './chunkLoadError';
 import { ErrorPageLayout } from './ErrorPageLayout';
 import NotFoundPage from './NotFoundPage';
-
-/** A page's file (a lazy chunk) did not load: Chromium, Safari and Firefox word it differently. */
-const CHUNK_LOAD_FAILED =
-  /dynamically imported module|importing a module script failed|module script failed|failed to fetch/i;
-
-function isChunkLoadError(error: unknown): boolean {
-  return error instanceof Error && CHUNK_LOAD_FAILED.test(error.message);
-}
 
 const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 

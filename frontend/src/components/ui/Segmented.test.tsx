@@ -71,6 +71,14 @@ describe('Segmented', () => {
     expect(segment(/Upcoming/).parentElement).toHaveClass('bg-offwhite');
   });
 
+  it('pill labels shrink and wrap instead of forcing horizontal overflow', () => {
+    render(<Controlled fullWidth />);
+    for (const label of [segment(/Upcoming/), segment(/Past/)]) {
+      expect(label).toHaveClass('min-w-0', 'flex-1');
+      expect(label.className).not.toMatch(/whitespace-nowrap/);
+    }
+  });
+
   it('only calls onChange for a real change, with the option value', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -108,7 +116,8 @@ describe('Segmented', () => {
 /* Raters 22 Dec 2026 (iphone-small IPS-08): Now / Next / Later overflowed its track at 320 px with
    segments of 118 / 94 / 57 px. */
 describe('Segmented pill — fits a 320 px phone', () => {
-  it('segments share the track equally and may shrink below their label (it truncates)', () => {
+  // The label wraps rather than truncating, so 200% text still shows all of it (#351, 23 Dec 2026).
+  it('segments share the track equally and may shrink below their label (it wraps)', () => {
     render(
       <Segmented
         options={[
@@ -125,7 +134,9 @@ describe('Segmented pill — fits a 320 px phone', () => {
     for (const radio of screen.getAllByRole('radio')) {
       const segment = radio.closest('label')!;
       expect(segment).toHaveClass('flex-1', 'basis-0', 'min-w-0');
-      expect(segment.querySelector('.truncate')).not.toBeNull();
+      expect(segment).toHaveClass('text-center');
+      expect(segment.className).not.toMatch(/whitespace-nowrap/);
+      expect(segment.querySelector('.truncate')).toBeNull();
     }
   });
 });

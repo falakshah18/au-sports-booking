@@ -406,7 +406,20 @@ async def test_a_programme_or_year_sent_anyway_is_ignored_and_never_stored(
     resp = await upload(client_as(student), **legacy)
 
     assert resp.status_code == 200, resp.text
-    assert "program" not in resp.json() and "2024" not in resp.text
+    # Check the parsed response keys, never the raw text: the student's random UUID can contain
+    # "2024" (the flake this replaced). The retired fields are absent at every level of the body.
+    payload = resp.json()
+
+    def response_keys(value: object) -> set[str]:
+        if isinstance(value, dict):
+            return set(value) | {key for item in value.values() for key in response_keys(item)}
+        if isinstance(value, list):
+            return {key for item in value for key in response_keys(item)}
+        return set()
+
+    assert not {"program", "program_id", "admission_year", "graduation_year"} & response_keys(
+        payload
+    )
     row = await reload(db_session, student)
     assert (row.program_id, row.admission_year, row.graduation_year) == (None, None, None)
     # A terms tick in the form is ignored: only POST /me/terms records an acceptance.

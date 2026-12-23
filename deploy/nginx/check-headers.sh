@@ -58,7 +58,7 @@ spa_headers() { # spa_headers <expected CSP>
   is X-Content-Type-Options "nosniff"
   is X-Frame-Options "DENY"
   is Referrer-Policy "strict-origin-when-cross-origin"
-  is Permissions-Policy "camera=(self), microphone=(), geolocation=(), payment=(), usb=()"
+  is Permissions-Policy "camera=(self), microphone=(), geolocation=(self), payment=(), usb=()"
   is Cross-Origin-Opener-Policy "same-origin-allow-popups"
   absent Content-Security-Policy-Report-Only
 }

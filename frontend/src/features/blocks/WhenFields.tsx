@@ -168,7 +168,7 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
     return (
       <div className="flex flex-col gap-5">
         {firstDay}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid min-w-0 grid-cols-2 gap-3">
           {starts}
           {ends}
         </div>
@@ -191,7 +191,7 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid min-w-0 gap-3 sm:grid-cols-3">
         {starts}
         {ends}
         {firstDay}

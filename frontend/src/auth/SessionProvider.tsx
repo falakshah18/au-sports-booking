@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { clearOnboardingDraft } from '@/features/onboarding/draft';
-import { logout } from '@/lib/api/endpoints';
+import { logout, resetLocationRequirement } from '@/lib/api/endpoints';
 import { useMe } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { rememberSignedIn } from '@/lib/api/sessionHint';
@@ -27,6 +27,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } catch {
       // Even if the request fails, drop local state so the user is signed out here.
     }
+    resetLocationRequirement();
     queryClient.clear();
     queryClient.setQueryData(queryKeys.me, null);
     clearOnboardingDraft();

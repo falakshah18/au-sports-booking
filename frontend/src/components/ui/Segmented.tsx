@@ -15,6 +15,8 @@ export interface SegmentedProps<T extends string> {
   onChange: (value: T) => void;
   /** Group name read by screen readers ("Show games for"). */
   label: string;
+  /** Optional screen-reader hint: how the group works (it is a radio group, not a tab list). */
+  description?: string;
   fullWidth?: boolean;
   /**
    * `pill` (default): rounded segments on an off-white track (staff pages).
@@ -31,16 +33,26 @@ export function Segmented<T extends string>({
   value,
   onChange,
   label,
+  description,
   fullWidth,
   variant = 'pill',
   className,
 }: SegmentedProps<T>) {
   const name = useId();
+  const descriptionId = description ? `${name}-description` : undefined;
   const tabs = variant === 'tabs';
   const chips = variant === 'chips';
   return (
-    <fieldset className={cn('min-w-0', fullWidth ? 'flex' : 'inline-flex', className)}>
+    <fieldset
+      aria-describedby={descriptionId}
+      className={cn('min-w-0', fullWidth ? 'flex' : 'inline-flex', className)}
+    >
       <legend className="sr-only">{label}</legend>
+      {description && (
+        <p id={descriptionId} className="sr-only">
+          {description}
+        </p>
+      )}
       <div
         className={cn(
           tabs
@@ -58,25 +70,25 @@ export function Segmented<T extends string>({
             <label
               key={option.value}
               className={cn(
-                'flex min-h-11 cursor-pointer items-center whitespace-nowrap transition-colors',
+                'flex min-h-11 min-w-0 cursor-pointer items-center transition-colors',
                 'has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-blue',
                 chips
                   ? cn(
-                      'flex-1 justify-center gap-1 rounded-[4px] px-3 text-[0.9375rem] font-semibold',
+                      'flex-1 justify-center gap-1 rounded-[4px] px-3 text-center text-[0.9375rem] leading-tight font-semibold',
                       selected ? 'bg-ink text-white' : 'text-slate hover:text-ink',
                     )
                   : tabs
                     ? cn(
                         // "Upcoming 2": one word space between label and count, as designed.
-                        '-mb-px gap-1 rounded-au pt-2 pb-2.5 text-base',
+                        '-mb-px gap-1 rounded-au pt-2 pb-2.5 text-base whitespace-nowrap',
                         selected
                           ? 'font-semibold text-au-red shadow-[inset_0_-2px_0_var(--color-au-red)]'
                           : 'text-slate hover:text-ink',
                       )
                     : cn(
-                        // Equal shares of the track that may shrink below the label, which then
-                        // truncates: "Now · 12 PM" overflowed a 320 px phone (raters, 22 Dec 2026).
-                        'min-w-0 flex-1 basis-0 justify-center gap-1.5 rounded-lg px-2 text-[0.9375rem] font-semibold min-[360px]:px-3',
+                        // Equal shares of the track; a long label wraps instead of pushing the page
+                        // wider (320 px Today, 200% text; raters and #351, 22-23 Dec 2026).
+                        'min-w-0 flex-1 basis-0 justify-center gap-1.5 rounded-lg px-2 text-center text-[0.9375rem] leading-tight font-semibold min-[360px]:px-3',
                         selected ? 'bg-white text-au-red shadow-sm' : 'text-slate hover:text-ink',
                       ),
               )}
@@ -97,7 +109,7 @@ export function Segmented<T extends string>({
                   className={cn('shrink-0', !chips && !tabs && 'max-[359px]:hidden')}
                 />
               )}
-              {chips || tabs ? option.label : <span className="truncate">{option.label}</span>}
+              {option.label}
               {option.count !== undefined &&
                 (chips ? (
                   <>

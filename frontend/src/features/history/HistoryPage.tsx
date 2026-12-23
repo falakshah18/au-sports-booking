@@ -207,7 +207,7 @@ export default function HistoryPage() {
   }
 
   return (
-    <div>
+    <div className="min-w-0">
       <PageHeader
         title="History & export"
         subtitle="Every booking and cancellation. Download for reports."
@@ -461,7 +461,7 @@ export default function HistoryPage() {
                       className={`${cell} md:border-r max-md:p-0 max-md:pt-1 ${last ? 'md:rounded-br-xl' : ''}`}
                     >
                       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <Tag tone={o.tone} icon={o.icon} size="sm">
+                        <Tag tone={o.tone} icon={o.icon} size="sm" wrap>
                           {o.label}
                         </Tag>
                         {o.extra && <span className="text-sm text-slate">{o.extra}</span>}

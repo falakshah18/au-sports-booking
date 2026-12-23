@@ -143,6 +143,16 @@ describe('Today — desktop board (AD02)', () => {
     },
   );
 
+  it('returns focus to the board cell when the desktop panel closes', async () => {
+    setViewport(1440);
+    const user = renderToday('super_admin');
+    const cell = await screen.findByRole('button', { name: 'Badminton Court 1, 4 PM: Free' });
+    await user.click(cell);
+    await user.click(within(rosterPanel()).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('region', { name: 'Badminton · Court 1' })).not.toBeInTheDocument();
+    expect(cell).toHaveFocus();
+  });
+
   it('a free court says students can still book it; a past booking has no cancel button', async () => {
     setViewport(1440);
     const user = renderToday('super_admin');

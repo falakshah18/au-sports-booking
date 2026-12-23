@@ -63,6 +63,7 @@ export default function PrivacyEditorPage() {
   const [showRestored, setShowRestored] = useState(kept.restored);
   const [reloading, setReloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const sending = useRef(false);
   const problemRef = useRef<HTMLDivElement>(null);
   const failed = Boolean(publish.error) && !confirming;
@@ -167,6 +168,7 @@ export default function PrivacyEditorPage() {
     <div>
       <PageHeader
         title="Privacy notice"
+        titleRef={titleRef}
         subtitle="The public notice that explains what the app collects, who sees it and how long it is kept. Only Super admins can change it."
       />
       <p className="mb-4 text-slate">
@@ -215,7 +217,7 @@ export default function PrivacyEditorPage() {
       ) : null}
 
       {/* minmax(0,1fr): a long word or link wraps instead of widening the column (raters). */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
         <section aria-labelledby="privacy-edit-title" className="min-w-0">
           <h2 id="privacy-edit-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
             Edit
@@ -238,7 +240,15 @@ export default function PrivacyEditorPage() {
             >
               Publish new version
             </Button>
-            <Button variant="secondary" disabled={draft === null} onClick={() => edit(null)}>
+            <Button
+              variant="secondary"
+              disabled={draft === null}
+              onClick={() => {
+                edit(null);
+                // Discarding disables this button; put focus somewhere stable first.
+                titleRef.current?.focus();
+              }}
+            >
               Discard changes
             </Button>
           </div>
@@ -248,7 +258,7 @@ export default function PrivacyEditorPage() {
           <h2 id="privacy-preview-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
             What everyone sees
           </h2>
-          <Card className="font-au-body">
+          <Card className="min-w-0 font-au-body">
             {cleaned ? (
               <NoticeBody body={cleaned} />
             ) : (

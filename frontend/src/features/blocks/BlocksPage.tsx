@@ -1,5 +1,5 @@
 import { CalendarCheck, History, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Banner, Button, EmptyState, PageHeader, Sheet, Skeleton } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import { addDays } from '@/lib/time';
@@ -39,6 +39,9 @@ export default function BlocksPage() {
     setDraftMode(mode.kind);
     if (mode.kind !== 'new') setNewDraft(null);
   }
+  /** The control that opened the desktop panel: focus returns there when it closes. */
+  const panelTrigger = useRef<HTMLElement | null>(null);
+  const newBlockButton = useRef<HTMLButtonElement>(null);
 
   const upcoming = useBlocks({ from_date: rules.today });
   const past = useBlocks(
@@ -66,7 +69,12 @@ export default function BlocksPage() {
   const newForm =
     mode.kind === 'new' && courts.sports.length > 0 && rules.serverTimeSettled ? (
       isDesktop ? (
-        <BlockPanel title="New block" onClose={close}>
+        <BlockPanel
+          title="New block"
+          onClose={close}
+          returnFocusTo={panelTrigger}
+          fallbackFocusTo={newBlockButton}
+        >
           <NewBlockForm
             key="new"
             sports={courts.sports}
@@ -91,7 +99,7 @@ export default function BlocksPage() {
   const editForm =
     mode.kind === 'edit' ? (
       isDesktop ? (
-        <BlockPanel title="Edit block" onClose={close}>
+        <BlockPanel title="Edit block" onClose={close} returnFocusTo={panelTrigger}>
           <EditBlockForm
             key={mode.group.key}
             group={mode.group}
@@ -122,8 +130,15 @@ export default function BlocksPage() {
             : 'Close courts for practice, events or repairs.'
         }
         actions={
-          isDesktop && mode.kind === 'list' ? (
-            <Button leadingIcon={Plus} onClick={() => setMode({ kind: 'new' })}>
+          isDesktop ? (
+            <Button
+              ref={newBlockButton}
+              leadingIcon={Plus}
+              onClick={(event) => {
+                panelTrigger.current = event.currentTarget;
+                setMode({ kind: 'new' });
+              }}
+            >
               New block
             </Button>
           ) : undefined
@@ -189,7 +204,10 @@ export default function BlocksPage() {
                   now={serverNow}
                   opening={rules.opening}
                   closing={rules.closing}
-                  onEdit={() => setMode({ kind: 'edit', group })}
+                  onEdit={(event) => {
+                    panelTrigger.current = event.currentTarget;
+                    setMode({ kind: 'edit', group });
+                  }}
                   onRemove={() => setRemoving(group)}
                 />
               ))}

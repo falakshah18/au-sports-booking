@@ -629,6 +629,10 @@ export interface CreateBookingInput {
   venue_id: number;
   start_time: IsoDateTime;
   end_time: IsoDateTime;
+  /** A student's position for the campus check; sent only when the server asks (ADR-021). */
+  latitude?: number;
+  longitude?: number;
+  accuracy_m?: number;
 }
 
 /** `POST /bookings/{id}/cancel` body. */
@@ -1238,6 +1242,9 @@ export type KnownApiErrorCode =
   | 'DOMAIN_RESTRICTED'
   | 'ACCOUNT_UNVERIFIED'
   | 'CSRF_FAILED'
+  | 'LOCATION_REQUIRED'
+  | 'LOCATION_TOO_INACCURATE'
+  | 'OUTSIDE_CAMPUS'
   | 'FEATURE_DISABLED'
   | 'FORBIDDEN'
   | 'FORBIDDEN_ROLE'
@@ -1275,6 +1282,8 @@ export type KnownApiErrorCode =
   | 'TIMEOUT'
   | 'PAYLOAD_TOO_LARGE'
   | 'NETWORK_ERROR'
+  | 'LOCATION_BLOCKED'
+  | 'LOCATION_UNAVAILABLE'
   | 'UNKNOWN_ERROR';
 
 /** Unknown server codes still type-check (forward compatible). */

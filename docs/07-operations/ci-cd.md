@@ -84,6 +84,8 @@ gh variable set PRIVACY_CONTACT_EMAIL          --repo <owner>/<repo> --body '<on
 gh variable set SMTP_REPLY_TO                  --repo <owner>/<repo> --body '<inbox the office reads>'
 gh variable set SUPER_ADMIN_PERSONAL_DOMAINS   --repo <owner>/<repo> --body 'gmail.com'
 gh variable set EMAIL_DAILY_LIMIT              --repo <owner>/<repo> --body '1500'
+# Optional. 'true' switches on the campus check for student bookings (ADR-021); unset means off.
+gh variable set GEOFENCE_ENABLED             --repo <owner>/<repo> --body 'true'
 ```
 
 The deploy stops with a message naming any required variable that is empty. The meaning of each one is in [deploy/gcp/README.md](../../deploy/gcp/README.md) and `deploy/gcp/production.env.example`.

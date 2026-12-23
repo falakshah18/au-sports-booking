@@ -46,6 +46,7 @@ export default function RulesPage() {
   const [showRestored, setShowRestored] = useState(kept.restored);
   const [reloading, setReloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   /**
    * Set from the first tap until the request settles: `publish.isPending` (and the loading button)
    * only arrive with the next render, too late for a fast second tap.
@@ -153,6 +154,7 @@ export default function RulesPage() {
     <div>
       <PageHeader
         title="Rules & regulations"
+        titleRef={titleRef}
         subtitle="What students agree to before they book: the booking rules and the sports rules. Changing them asks every student to agree again at their next sign-in."
       />
       <p className="mb-4 text-slate">
@@ -247,7 +249,15 @@ export default function RulesPage() {
             >
               Publish new version
             </Button>
-            <Button variant="secondary" disabled={draft === null} onClick={() => edit(null)}>
+            <Button
+              variant="secondary"
+              disabled={draft === null}
+              onClick={() => {
+                edit(null);
+                // Discarding disables this button; put focus somewhere stable first.
+                titleRef.current?.focus();
+              }}
+            >
               Discard changes
             </Button>
           </div>

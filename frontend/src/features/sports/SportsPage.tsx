@@ -158,7 +158,7 @@ function SportCard({
   }
 
   return (
-    <Card as="li" aria-labelledby={headingId} className="flex flex-col gap-4">
+    <Card as="li" aria-labelledby={headingId} className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2
           id={headingId}

@@ -1,5 +1,5 @@
 import { ChevronLeft, CircleCheck, ListChecks, SearchX } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Banner, Button, EmptyState, PageHeader, Skeleton, useToast } from '@/components/ui';
 import { getAdminStudent } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -46,6 +46,8 @@ export default function VerificationsPage() {
   useEffect(() => {
     if (focusMain > 0) document.getElementById('main')?.focus();
   }, [focusMain]);
+  const [dateSaved, setDateSaved] = useState(0);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   // Server clock for "waited 5 h" and the earliest end date (the Home summary is polled anyway).
   const { data: summary } = useStaffHomeSummary();
@@ -78,6 +80,14 @@ export default function VerificationsPage() {
 
   // Only the next student's photos are fetched ahead of time, never the whole queue.
   usePreloadPhotos(isWaitingView ? students?.[selectedIndex + 1]?.id : null);
+
+  // A saved end date reorders or removes the student, so the date button that had focus can go.
+  // Child effects run first: when that button comes back, it has already taken focus again.
+  useEffect(() => {
+    if (!dateSaved) return;
+    if (document.activeElement !== document.body) return;
+    (document.getElementById('manage-student-name') ?? titleRef.current)?.focus();
+  }, [dateSaved]);
 
   // The student on screen left this page of the queue without us deciding: if someone else
   // approved or rejected them (seen on a refetch), say so once; the panel already shows the next
@@ -251,7 +261,13 @@ export default function VerificationsPage() {
         focusOnMount={focusReview}
       />
     ) : (
-      <ManagePanel key={selected.id} student={selected} today={today} layout={layout} />
+      <ManagePanel
+        key={selected.id}
+        student={selected}
+        today={today}
+        layout={layout}
+        onDateSaved={() => setDateSaved((count) => count + 1)}
+      />
     )
   ) : null;
 
@@ -270,7 +286,12 @@ export default function VerificationsPage() {
     const reviewing = !selecting && detail && isWaitingView;
     return (
       <>
-        <PageHeader title="ID checks" subtitle={subtitle} actions={bulkButton} />
+        <PageHeader
+          title="ID checks"
+          titleRef={titleRef}
+          subtitle={subtitle}
+          actions={bulkButton}
+        />
         {/* 25 list rows sit before the panel in the tab order: one stop jumps past them. */}
         {reviewing && (
           <button
@@ -281,7 +302,7 @@ export default function VerificationsPage() {
             Skip to the student under review
           </button>
         )}
-        <div className="grid grid-cols-[18rem_minmax(0,1fr)] items-start gap-5 xl:grid-cols-[21rem_minmax(0,1fr)]">
+        <div className="grid grid-cols-[min(18rem,30vw)_minmax(0,1fr)] items-start gap-5 xl:grid-cols-[min(21rem,35vw)_minmax(0,1fr)]">
           {list}
           <div className="min-w-0">
             {selecting ? (
@@ -324,6 +345,7 @@ export default function VerificationsPage() {
       showBulkLink={Boolean(isWaitingView && bulkButton)}
       onShowList={() => setMobileList(true)}
       onSelectSeveral={() => setSelecting(true)}
+      titleRef={titleRef}
     />
   );
 }
@@ -362,6 +384,8 @@ interface MobileViewProps {
   showBulkLink: boolean;
   onShowList: () => void;
   onSelectSeveral: () => void;
+  /** The page heading: focus goes there when a saved end date removes the focused button. */
+  titleRef: RefObject<HTMLHeadingElement | null>;
 }
 
 /** Phones: the list, or one student. A student opens at the top; the list comes back where it was. */
@@ -375,6 +399,7 @@ function MobileView({
   showBulkLink,
   onShowList,
   onSelectSeveral,
+  titleRef,
 }: MobileViewProps) {
   useEffect(() => {
     (document.scrollingElement ?? document.documentElement).scrollTop = showList
@@ -386,6 +411,7 @@ function MobileView({
     <>
       <PageHeader
         title="ID checks"
+        titleRef={titleRef}
         subtitle={subtitle}
         actions={showList ? bulkButton : undefined}
         className={showList ? undefined : 'sr-only'}

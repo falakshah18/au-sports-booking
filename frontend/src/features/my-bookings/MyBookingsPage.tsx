@@ -7,7 +7,7 @@ import { addDays, toIstDateString } from '@/lib/time';
 import { cancelInfo } from '@/features/booking/bookingUtils';
 import { useServerNow } from '@/features/booking/hooks';
 import { CancelledBookingRow, DayGroup, PastBookingRow, UpcomingBookingRow } from './BookingCards';
-import { groupByDay } from './bookingDays';
+import { groupByDay, newestBookingFirst } from './bookingDays';
 
 type Tab = 'upcoming' | 'past';
 
@@ -71,11 +71,11 @@ export default function MyBookingsPage() {
           booking.status === 'CANCELLED_BY_ADMIN' && booking.booking_date >= addDays(today, -1),
       )
     : [];
-  // A game the student can still play (or is playing now) comes first, soonest first; the
-  // office's recent cancellations follow, newest first. Sorting the two together put a cancelled
-  // game above a live one whenever it started earlier (yesterday's notice above today's game).
+  // The booking made last comes first, so a staff member (and a student) sees the one just made
+  // without scrolling; the office's recent cancellations follow the games still to play, newest
+  // game first, so a notice never pushes a playable booking down.
   const upcomingRows = [
-    ...[...upcoming].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time)),
+    ...[...upcoming].sort(newestBookingFirst),
     ...[...officeNotices].sort((a, b) => Date.parse(b.start_time) - Date.parse(a.start_time)),
   ];
 
@@ -196,6 +196,7 @@ export default function MyBookingsPage() {
       </h1>
       <Segmented<Tab>
         label="Show bookings"
+        description="Upcoming and Past are one choice in a radio group: use the arrow keys to switch."
         variant="chips"
         fullWidth
         className="mt-4"

@@ -99,7 +99,7 @@ describe('axe with sheets, menus, errors and toasts open', () => {
     setViewport(DESKTOP);
     const { user } = renderApp('/book', { persona: 'student_approved' });
     await user.click(await screen.findByRole('button', { name: /Account menu/ }));
-    await screen.findByRole('button', { name: 'Sign out' });
+    await screen.findByRole('menuitem', { name: 'Sign out' });
     expect(await axeViolations()).toEqual([]);
   });
 
@@ -204,7 +204,7 @@ describe('keyboard only', () => {
     expect(button).toHaveAttribute('aria-expanded', 'true');
     await user.tab();
     await user.tab();
-    expect(screen.getByRole('button', { name: 'Sign out' })).toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: 'Sign out' })).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(button).toHaveAttribute('aria-expanded', 'false');
     expect(button).toHaveFocus();

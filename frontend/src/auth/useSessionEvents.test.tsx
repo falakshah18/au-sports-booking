@@ -9,9 +9,11 @@ import { makeMe } from '@/test/utils';
 import { useSessionEvents } from './useSessionEvents';
 
 const getMe = vi.fn();
+const resetLocationRequirement = vi.hoisted(() => vi.fn());
 /** GET /me fails (kept off the spy: vitest reports a reset spy's rejected result as an error). */
 let meFails = false;
 vi.mock('@/lib/api/endpoints', () => ({
+  resetLocationRequirement,
   getMe: () => {
     if (!meFails) return getMe() as unknown;
     getMe();
@@ -50,6 +52,7 @@ const fire = (name: string, error: ApiError) =>
 describe('useSessionEvents', () => {
   beforeEach(() => {
     getMe.mockReset();
+    resetLocationRequirement.mockReset();
     meFails = false;
   });
 
@@ -65,6 +68,7 @@ describe('useSessionEvents', () => {
     expect(screen.getAllByText('Your session has ended. Please sign in again.')).toHaveLength(1);
     expect(queryClient.getQueryData(queryKeys.me)).toBeNull();
     expect(queryClient.getQueryData(['slots'])).toBeUndefined();
+    expect(resetLocationRequirement).toHaveBeenCalled();
   });
 
   it.each([

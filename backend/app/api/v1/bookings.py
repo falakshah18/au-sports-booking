@@ -11,16 +11,18 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_now
+from app.api.deps import get_app_config, get_now
 from app.api.v1.me import UNAUTHENTICATED_RESPONSE
 from app.auth.dependencies import NO_STORE
 from app.auth.permissions import require_roles
+from app.core.config import AppConfig
 from app.core.rate_limit import rate_limit
 from app.db.session import get_session
 from app.models.enums import Role
 from app.models.user import User
 from app.schemas.booking import BookingCancel, BookingCreate, BookingOut
 from app.services.bookings import book_spot, cancel_own_booking
+from app.services.geofence import enforce_campus
 
 router = APIRouter(tags=["booking"])
 
@@ -36,10 +38,13 @@ PLAYERS = require_roles(Role.STUDENT, Role.ADMIN, Role.SUPER_ADMIN)
     status_code=status.HTTP_201_CREATED,
     responses=UNAUTHENTICATED_RESPONSE
     | {
-        400: {"description": "`INVALID_WINDOW`: not a bookable slot, outside the window or over."},
+        400: {
+            "description": "`INVALID_WINDOW`: not a bookable slot, outside the window or over; "
+            "`LOCATION_REQUIRED` or `LOCATION_TOO_INACCURATE` (a student, campus check on)."
+        },
         403: {
-            "description": "`ACCOUNT_UNVERIFIED`, `TERMS_NOT_ACCEPTED`, `FORBIDDEN_ROLE` (a "
-            "personal-account Super admin) or `CSRF_FAILED`."
+            "description": "`ACCOUNT_UNVERIFIED`, `TERMS_NOT_ACCEPTED`, `OUTSIDE_CAMPUS`, "
+            "`FORBIDDEN_ROLE` (a personal-account Super admin) or `CSRF_FAILED`."
         },
         404: {"description": "`NOT_FOUND`: unknown court."},
         409: {
@@ -59,6 +64,7 @@ async def create_booking(
     user: Annotated[User, Depends(PLAYERS)],
     session: Annotated[AsyncSession, Depends(get_session)],
     now: Annotated[datetime, Depends(get_now)],
+    config: Annotated[AppConfig, Depends(get_app_config)],
     response: Response,
 ) -> BookingOut:
     """Students and staff (for themselves). Locks, validates and inserts in one transaction
@@ -69,6 +75,14 @@ async def create_booking(
     the booking and the slot's ``capacity`` and ``booked_count``.
     """
     response.headers["Cache-Control"] = NO_STORE
+    # A student must be on campus (#347); staff are exempt. Before any lock is taken.
+    enforce_campus(
+        user,
+        config,
+        latitude=body.latitude,
+        longitude=body.longitude,
+        accuracy_m=body.accuracy_m,
+    )
     return await book_spot(
         session,
         student=user,

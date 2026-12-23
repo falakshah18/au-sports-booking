@@ -203,6 +203,7 @@ describe('PrivacyEditorPage', () => {
     await user.click(discardButton());
     expect(box.value).toBe(DEFAULT_NOTICE);
     expect(discardButton()).toBeDisabled();
+    expect(screen.getByRole('heading', { level: 1, name: 'Privacy notice' })).toHaveFocus();
   });
 
   it('shows the API error on the page when a publication is refused (422)', async () => {

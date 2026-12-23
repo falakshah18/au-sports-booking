@@ -243,7 +243,7 @@ describe('the rules gate before the ID photos (ADR-014, 18 Dec 2026)', () => {
     await screen.findByRole('button', { name: 'Agree and continue' });
     expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Account menu/ }));
-    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(await screen.findByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
   });
 
   it('ignores a ?next that leaves the app (open-redirect guard) and lands on the student home', async () => {

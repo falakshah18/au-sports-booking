@@ -12,6 +12,11 @@ const DOCUMENTED_CODES: KnownApiErrorCode[] = [
   'DOMAIN_RESTRICTED',
   'ACCOUNT_UNVERIFIED',
   'CSRF_FAILED',
+  'LOCATION_REQUIRED',
+  'LOCATION_TOO_INACCURATE',
+  'OUTSIDE_CAMPUS',
+  'LOCATION_BLOCKED',
+  'LOCATION_UNAVAILABLE',
   'FEATURE_DISABLED',
   'FORBIDDEN',
   'FORBIDDEN_ROLE',
@@ -46,6 +51,7 @@ const DOCUMENTED_CODES: KnownApiErrorCode[] = [
 /** The exact sentences of the "UI Copy for Errors" table. */
 const DOCS_TABLE: Partial<Record<KnownApiErrorCode, string>> = {
   SLOT_FULL: 'Sorry, someone just booked that court.',
+  OUTSIDE_CAMPUS: 'You can only book a court from inside the university campus.',
   ALREADY_BOOKED_THIS_SLOT: 'You already booked a court at this time.',
   QUOTA_EXCEEDED: "You've used all your bookings for today.",
   SLOT_UNAVAILABLE: 'This time is closed now.',

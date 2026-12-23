@@ -6,7 +6,7 @@ import { useToast } from '@/components/ui/toast/useToast';
 import { clearOnboardingDraft } from '@/features/onboarding/draft';
 import { ACCESS_DENIED_EVENT, SESSION_EXPIRED_EVENT, type ApiError } from '@/lib/api/client';
 import { messageForCode } from '@/lib/api/errors';
-import { getMe } from '@/lib/api/endpoints';
+import { getMe, resetLocationRequirement } from '@/lib/api/endpoints';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { isStaffRole } from '@/lib/api/types';
 import { loginPathFor } from './next';
@@ -45,6 +45,7 @@ export function useSessionEvents(): void {
       // A shared device: the next person to sign in must not get this student's ID photos (#171).
       // Before the early returns, so every 401 clears it.
       clearOnboardingDraft();
+      resetLocationRequirement();
       if (debounced('expired')) return;
       if (queryClient.getQueryData(queryKeys.me) === null) return; // already signed out
       queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== queryKeys.me[0] });

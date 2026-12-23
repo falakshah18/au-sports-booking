@@ -415,7 +415,7 @@ export default function AuditPage() {
           />
           {/* Half the row on a desktop: in a quarter the date boxes cut off the year. */}
           {/* The range error is said once, under both dates, so neither box moves out of line. */}
-          <div role="group" aria-label="Dates" className="sm:col-span-2">
+          <div role="group" aria-label="Dates" className="min-w-0 sm:col-span-2">
             <div className="grid grid-cols-2 items-start gap-3">
               <Input
                 label="From"

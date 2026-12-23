@@ -1,0 +1,27 @@
+# ADR-021: A Student May Book Only From Inside the Campus (Server-Checked Geofence)
+
+- **Status:** Accepted (decision of the product owner, 23 Dec 2026). Built on `feat/campus-geofence` for [#347](https://github.com/falakshah18/au-sports-booking/issues/347). The check ships **off** (`GEOFENCE_ENABLED=false`) and is switched on after a real-phone walk of every gate.
+- **Context:**
+  - The sports office wants courts booked by people who are on the Ahmedabad University campus, not from home or a hostel off campus.
+  - Browsing courts and slots must stay open to everyone; only the final booking is conditional.
+  - Staff are on and off campus all day and book from the desk or their own phones; they are not checked.
+- **Decision:**
+  - **Only a student's `POST /bookings` is checked.** Staff (Admin, Super admin) and the staff desk booking (`POST /admin/bookings/manual`) are never checked. Courts, slots, My bookings, cancelling and every other page work from anywhere.
+  - **The server decides.** The browser sends `latitude`, `longitude` and `accuracy_m` (from `navigator.geolocation`) with the booking; the server tests the point and answers. Nothing the client says about being "inside" is trusted.
+  - **The campus is four polygons**, the features with `properties.kind == "campus"` in `backend/app/data/au-geofence.geojson`: the main campus, the HL College grounds, the school grounds (likely AG School) and the HL Institute of Computer Applications / AES Institute of Computer Studies building, part of which lies up to 59 m outside the other three outlines (added 23 Dec 2026 so nobody inside it is refused). Every other building and pitch of the source file lies inside the campus, so none is shipped. GeoJSON order is `[longitude, latitude]`. Source: OpenStreetMap (ODbL) outlines, drawn 23 Dec 2026.
+  - **Inside means in a polygon, or within `GEOFENCE_BUFFER_M` (default 30 m) of one**, to allow for GPS error and a student standing on University Road by the gate.
+  - **A reading worse than `GEOFENCE_MAX_ACCURACY_M` (default 100 m) is refused** with `400 LOCATION_TOO_INACCURATE` and the student tries again. A missing reading is `400 LOCATION_REQUIRED`; outside is `403 OUTSIDE_CAMPUS`.
+  - **The app asks for location only when needed, and reads a fresh position for each booking.** The first booking is sent without a position; on `LOCATION_REQUIRED` the app reads the browser's position and sends it, and remembers for the rest of the visit that the server wants one, so later bookings send a position with their first request. Each booking still reads a fresh position. That memory is cleared on sign-out and when the session expires, so a shared device never carries it to the next person. Nothing is asked while the check is off or of staff.
+  - **No position is stored or logged.** Not in the database, the audit log or the request log. A refusal is just the error.
+  - **Configuration** is deploy-time environment, not a staff setting: `GEOFENCE_ENABLED`, `GEOFENCE_BUFFER_M`, `GEOFENCE_MAX_ACCURACY_M`. Changing the outline is a code change (the data file).
+  - **`Permissions-Policy` becomes `geolocation=(self)`** (Firebase Hosting and the nginx stack), so the app itself may ask; embedded content still may not.
+- **Consequences:**
+  - A student must allow location in the browser to book. A blocked permission gets a clear message on the confirm sheet.
+  - Browser location is reported by the device and can be faked (developer tools, mock-location apps). This stops casual out-of-campus booking, not a determined student. A stricter check (campus network ranges) would need AU IT and is not part of this.
+  - Indoor GPS can be tens of metres off; the 30 m buffer and 100 m accuracy limit are the agreed trade-off and can be changed without code.
+  - The privacy notice and `privacy-and-data.md` say that a position is read at booking and not kept.
+- **Alternatives considered:**
+  - *Centre point and radius.* Rejected: the campus is not round and sits between city streets.
+  - *Check on the client only.* Rejected: trivially bypassed.
+  - *Store each booking's position.* Rejected: not needed to decide, and it adds personal data to protect.
+  - *Staff setting to turn it on and off.* Not now: a deploy variable is enough for a launch gate and keeps the polygon and rule in one reviewed place.

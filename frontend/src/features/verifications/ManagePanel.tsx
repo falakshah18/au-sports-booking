@@ -9,7 +9,7 @@ import {
   ShieldOff,
   Trash2,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Permission } from '@/auth/permissions';
 import { useCan } from '@/auth/useSession';
 import {
@@ -68,13 +68,15 @@ export interface ManagePanelProps {
   student: AdminStudent;
   today: string | undefined;
   layout: 'desktop' | 'mobile';
+  /** After a saved end date the panel may switch students; the page moves focus somewhere stable. */
+  onDateSaved?: () => void;
 }
 
 /**
  * A student who isn't waiting (approved / rejected / expired): set or extend the end date, revoke
  * access (with a reason, approved or expired students) and — Super admin only — delete ID photos.
  */
-export function ManagePanel({ student, today, layout }: ManagePanelProps) {
+export function ManagePanel({ student, today, layout, onDateSaved }: ManagePanelProps) {
   const toast = useToast();
   const canDeletePhotos = useCan(Permission.DELETE_ID_PHOTOS);
   const verification = useUpdateVerification();
@@ -82,6 +84,8 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
   // guessing which form the buttons below belonged to.
   const [openPanel, setOpenPanel] = useState<'date' | 'revoke' | 'delete' | null>(null);
   const editingDate = openPanel === 'date';
+  const dateInputRef = useRef<HTMLInputElement>(null);
+  const dateTriggerRef = useRef<HTMLButtonElement>(null);
   const [date, setDate] = useState(student.verified_until ?? '');
   const [dateError, setDateError] = useState<string | null>(null);
   const [zoomSide, setZoomSide] = useState<IdCardSide | null>(null);
@@ -105,6 +109,25 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
   // double-click would otherwise send the same change twice (here and in the two sheets below).
   const savingDate = useRef(false);
 
+  /** Set when the date editor closes so focus can return after its trigger button re-renders. */
+  const restoreDateFocus = useRef(false);
+
+  useEffect(() => {
+    if (editingDate) {
+      dateInputRef.current?.focus();
+      return;
+    }
+    if (restoreDateFocus.current) {
+      restoreDateFocus.current = false;
+      dateTriggerRef.current?.focus();
+    }
+  }, [editingDate]);
+
+  function closeDate() {
+    restoreDateFocus.current = true;
+    setOpenPanel(null);
+  }
+
   async function saveDate() {
     if (savingDate.current) return;
     if (!date) {
@@ -127,7 +150,8 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
         message: `${name} can book until ${formatShortDate(date)}.`,
         tone: 'success',
       });
-      setOpenPanel(null);
+      closeDate();
+      onDateSaved?.();
     } catch (error) {
       // A renewal waits for the student to agree to the rules (ADR-014): say so in staff words
       // (the generic copy for this code is written for students).
@@ -153,7 +177,8 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
         <div className="min-w-0 flex-1">
           <h2
             id="manage-student-name"
-            className="font-display text-[1.5rem] leading-tight font-normal text-ink"
+            tabIndex={-1}
+            className="font-display text-[1.5rem] leading-tight font-normal text-ink outline-none"
           >
             {name}
           </h2>
@@ -232,6 +257,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
       {editingDate && (
         <div className="flex flex-col gap-3 rounded-au border border-line p-4">
           <Input
+            ref={dateInputRef}
             type="date"
             label="Last day this student can book"
             hint={
@@ -251,7 +277,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
             <Button size="sm" loading={verification.isPending} onClick={() => void saveDate()}>
               Save date
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => setOpenPanel(null)}>
+            <Button size="sm" variant="secondary" onClick={closeDate}>
               Cancel
             </Button>
           </div>
@@ -261,6 +287,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
       <div className="flex flex-wrap gap-2 border-t border-line pt-4">
         {(status === 'APPROVED' || status === 'EXPIRED') && !editingDate && (
           <Button
+            ref={dateTriggerRef}
             variant="secondary"
             size="sm"
             leadingIcon={CalendarDays}

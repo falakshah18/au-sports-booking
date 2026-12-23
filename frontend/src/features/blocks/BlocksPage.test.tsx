@@ -29,6 +29,34 @@ function renderPage() {
 }
 
 describe('BlocksPage — New block (desktop panel)', () => {
+  it('focuses the panel on open, closes with Escape and returns focus to the trigger', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    expect(within(panel).getByRole('heading', { name: 'New block' })).toHaveFocus();
+
+    await user.click(within(panel).getByRole('button', { name: 'Close new block' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'New block' })).not.toBeInTheDocument(),
+    );
+
+    const trigger = screen.getByRole('button', { name: 'New block' });
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    expect(await screen.findByRole('heading', { name: 'New block' })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'New block' })).not.toBeInTheDocument(),
+    );
+    expect(trigger).toHaveFocus();
+
+    await user.click(trigger);
+    const reopened = await screen.findByRole('region', { name: 'New block' });
+    await user.click(within(reopened).getByRole('button', { name: 'Cancel' }));
+    expect(trigger).toHaveFocus();
+  });
+
   it('names the outcome on the button from the clash check', async () => {
     const user = userEvent.setup();
     renderPage();

@@ -460,7 +460,7 @@ export function ReviewPanel({
             </span>
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-sm text-slate tabular-nums">
             Student {index + 1} of {total}
           </span>

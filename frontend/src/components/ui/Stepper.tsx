@@ -34,8 +34,15 @@ export function Stepper({
   const labelId = useId();
   const clamp = (next: number) => Math.min(max, Math.max(min, next));
   return (
-    <div role="group" aria-labelledby={labelId} className={cn('flex flex-col gap-1.5', className)}>
-      <span id={labelId} className={cn('font-semibold text-ink', hideLabel && 'sr-only')}>
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      className={cn('flex min-w-0 flex-col gap-1.5', className)}
+    >
+      <span
+        id={labelId}
+        className={cn('font-semibold wrap-anywhere text-ink', hideLabel && 'sr-only')}
+      >
         {label}
       </span>
       <div className="inline-flex w-fit items-center rounded-lg border border-control bg-white">

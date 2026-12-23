@@ -24,7 +24,7 @@ export interface CourtsHoursBoardProps {
   nowStart: string | null;
   nowMs: number;
   selected: SelectedSlot | null;
-  onSelect: (slot: SelectedSlot) => void;
+  onSelect: (slot: SelectedSlot, trigger?: HTMLButtonElement) => void;
 }
 
 const ts = (iso: string) => Date.parse(iso);
@@ -174,8 +174,8 @@ export function CourtsHoursBoard({
                             tabIndex={tabStop.r === r && tabStop.c === c ? 0 : -1}
                             onFocus={() => setActive({ r, c })}
                             onKeyDown={(event) => moveFrom(event, r, c)}
-                            onSelect={() =>
-                              onSelect({ venueId: court.venue_id, start: slot.start })
+                            onSelect={(trigger) =>
+                              onSelect({ venueId: court.venue_id, start: slot.start }, trigger)
                             }
                           />
                         ) : (
@@ -205,7 +205,7 @@ interface BoardCellProps {
   tabIndex: number;
   onFocus: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
-  onSelect: () => void;
+  onSelect: (trigger?: HTMLButtonElement) => void;
 }
 
 function BoardCell({
@@ -249,7 +249,7 @@ function BoardCell({
       aria-label={cellAccessibleName(court, slot, isNow, past)}
       onFocus={onFocus}
       onKeyDown={onKeyDown}
-      onClick={onSelect}
+      onClick={(event) => onSelect(event.currentTarget)}
       className={cn(
         // max-w-40: one long name no longer widens its whole hour column (the full name is in the
         // cell's accessible name, the tooltip and the booking details). scroll-ml: clear of the

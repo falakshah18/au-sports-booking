@@ -37,7 +37,7 @@ export function PillSelect({
 }) {
   const describedBy = useDescribedBy();
   return (
-    <span className="relative inline-flex">
+    <span className="relative inline-flex min-w-0 max-w-full">
       <select
         aria-label={label}
         aria-describedby={describedBy}
@@ -47,7 +47,7 @@ export function PillSelect({
           pill,
           // pr-10: Firefox sizes a select from its regular-weight options, so the semibold value
           // was cut under the chevron ("any number o"; raters, 22 Dec 2026).
-          'appearance-none border-control py-1.5 pr-10 pl-3',
+          'min-w-0 max-w-full appearance-none border-control py-1.5 pr-10 pl-3',
           changed && 'ring-2 ring-gold ring-offset-1',
         )}
       >
@@ -95,7 +95,7 @@ export function PillTime({
       onChange={(e) => onChange(e.target.value)}
       className={cn(
         pill,
-        'border-control px-3 py-1.5',
+        'min-w-0 max-w-full border-control px-3 py-1.5',
         changed && 'ring-2 ring-gold ring-offset-1',
       )}
     />
@@ -138,7 +138,7 @@ export function PillNumber({
       onChange={(e) => onChange(e.target.value)}
       className={cn(
         pill,
-        'w-20 border-control px-3 py-1.5 tabular-nums',
+        'w-20 min-w-0 max-w-full border-control px-3 py-1.5 tabular-nums',
         changed && 'ring-2 ring-gold ring-offset-1',
       )}
     />
@@ -159,9 +159,9 @@ export function RuleSentence({
   const errorId = error ? `${id}-error` : undefined;
   const helpId = help ? `${id}-help` : undefined;
   return (
-    <div className="border-t border-line py-4 first:border-t-0 first:pt-1">
+    <div className="min-w-0 border-t border-line py-4 first:border-t-0 first:pt-1">
       <SentenceContext value={{ errorId, helpId }}>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-[1.0625rem] text-ink">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 text-[1.0625rem] text-ink">
           {children}
         </div>
       </SentenceContext>
