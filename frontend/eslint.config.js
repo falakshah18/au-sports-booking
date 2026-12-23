@@ -53,7 +53,7 @@ export default defineConfig([
     rules: { 'react-refresh/only-export-components': 'off' },
   },
   {
-    files: ['*.config.{js,ts}', 'e2e/**/*.ts'],
+    files: ['*.config.{js,ts}', 'e2e/**/*.ts', 'e2e-live/**/*.ts'],
     languageOptions: { globals: globals.node },
   },
   {
