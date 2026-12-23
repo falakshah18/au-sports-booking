@@ -1,0 +1,179 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '@/components/ui';
+import { resetDb } from '@/mocks/db';
+import { server } from '@/mocks/node';
+import { setPersonaId, type PersonaId } from '@/mocks/personas';
+import { ensureMockCsrfCookie } from '@/mocks/utils';
+import { UpdateNotifier } from '@/pwa/UpdateNotifier';
+import { findSlotCell, freeCell } from '@/features/booking/board.testUtils';
+import { routes } from '@/router';
+import { renderApp } from '@/test/app';
+import { PHONES, stubDevice } from '@/test/device';
+import { fakeUpdater, fireInstallEvent, installSheet, passTime } from '@/test/install';
+import { createTestQueryClient } from '@/test/utils';
+import { INSTALL_SHEET_DELAY_MS } from './InstallSheet';
+
+/*
+ * The install popup in the whole app (real routes, guards, layouts, lazy pages, SessionProvider)
+ * against the MSW mock backend: where it appears, where it never does, and how it waits for the
+ * update toast. The page loads with time running; the popup's own delay is then stepped by hand.
+ */
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+beforeEach(() => {
+  resetDb();
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-12-11T14:20:00+05:30') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const signInHeading = () =>
+  screen.findByRole('heading', { name: /Book a court\s*on campus\./ }, { timeout: 15_000 });
+
+describe('the install popup in the app', () => {
+  it('Android: appears on the sign-in page only after the delay, and one tap installs', async () => {
+    stubDevice(PHONES.android);
+    renderApp('/login', { persona: 'signed_out' });
+    await signInHeading();
+    // The browser offers installation once the page has loaded: the delay starts now.
+    const { prompt } = fireInstallEvent();
+    expect(installSheet()).not.toBeInTheDocument();
+    await passTime(INSTALL_SHEET_DELAY_MS);
+    const sheet = await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ });
+    // The sign-in footer offers the same install, and both stay usable.
+    expect(screen.getByRole('button', { name: 'Install the app' })).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Install' }));
+    expect(prompt).toHaveBeenCalledTimes(1);
+    await passTime(0);
+    expect(installSheet()).not.toBeInTheDocument();
+  });
+
+  it('iPhone: the sign-in page shows the Add to Home Screen steps', async () => {
+    stubDevice(PHONES.iphone);
+    renderApp('/login', { persona: 'signed_out' });
+    await signInHeading();
+    await passTime(INSTALL_SHEET_DELAY_MS);
+    const sheet = await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ });
+    expect(within(sheet).getByText(/Add to Home Screen/)).toBeInTheDocument();
+  });
+
+  it('iPhone: "Install the app" in the sign-in footer opens the steps at once', async () => {
+    stubDevice(PHONES.iphone);
+    renderApp('/login', { persona: 'signed_out' });
+    await signInHeading();
+    fireEvent.click(screen.getByRole('button', { name: 'Install the app' }));
+    expect(
+      await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('appears on the student home (Book a court), above the bottom tabs', async () => {
+    stubDevice(PHONES.android);
+    renderApp('/book', { persona: 'student_approved' });
+    await screen.findByRole('heading', { name: 'Book a court' }, { timeout: 15_000 });
+    fireInstallEvent();
+    await passTime(INSTALL_SHEET_DELAY_MS);
+    const sheet = await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ });
+    expect(sheet.className).toMatch(/spacing-tabbar/);
+  });
+
+  it('appears once on the staff home after sign-in (staff are users too)', async () => {
+    stubDevice(PHONES.android);
+    const { router } = renderApp('/admin', { persona: 'admin' });
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/admin'), {
+      timeout: 15_000,
+    });
+    await screen.findByRole('heading', { level: 1 }, { timeout: 15_000 });
+    fireInstallEvent();
+    await passTime(INSTALL_SHEET_DELAY_MS);
+    expect(
+      await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('student home: once per browser session, not again after going to My bookings and back', async () => {
+    stubDevice(PHONES.android);
+    const { user, router } = renderApp('/book', { persona: 'student_approved' });
+    await screen.findByRole('heading', { name: 'Book a court' }, { timeout: 15_000 });
+    fireInstallEvent();
+    await passTime(INSTALL_SHEET_DELAY_MS);
+    const sheet = await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ });
+    await user.click(within(sheet).getByRole('button', { name: 'Later' }));
+    await act(() => router.navigate('/my-bookings'));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/my-bookings'));
+    await act(() => router.navigate('/book'));
+    await screen.findByRole('heading', { name: 'Book a court' }, { timeout: 15_000 });
+    await passTime(INSTALL_SHEET_DELAY_MS * 3);
+    expect(installSheet()).not.toBeInTheDocument();
+  });
+
+  it('the installed app (opened from the home screen) never shows it, even at home', async () => {
+    stubDevice({ ...PHONES.android, displayMode: 'standalone' });
+    renderApp('/book', { persona: 'student_approved' });
+    await screen.findByRole('heading', { name: 'Book a court' }, { timeout: 15_000 });
+    await passTime(INSTALL_SHEET_DELAY_MS * 3);
+    expect(installSheet()).not.toBeInTheDocument();
+  });
+
+  it.each<[PersonaId, string]>([
+    ['admin', '/admin/verifications'],
+    ['super_admin', '/admin/settings'],
+  ])('never appears on other staff pages (%s at %s)', async (persona, path) => {
+    stubDevice(PHONES.android);
+    const { router } = renderApp(path, { persona });
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe(path), { timeout: 15_000 });
+    await screen.findByRole('heading', { level: 1 }, { timeout: 15_000 });
+    fireInstallEvent();
+    await passTime(INSTALL_SHEET_DELAY_MS * 3);
+    expect(installSheet()).not.toBeInTheDocument();
+  });
+
+  it('waits for the "new version" toast, as the app shell mounts both', async () => {
+    stubDevice(PHONES.android);
+    setPersonaId('signed_out');
+    ensureMockCsrfCookie();
+    const updater = fakeUpdater(true);
+    // As App.tsx: the router, then the update notifier, inside one ToastProvider.
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <ToastProvider>
+          <RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/login'] })} />
+          <UpdateNotifier updater={updater} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await signInHeading();
+    fireInstallEvent();
+    await passTime(INSTALL_SHEET_DELAY_MS * 2);
+    expect(screen.getByText('A new version of the app is ready.')).toBeInTheDocument();
+    expect(installSheet()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
+    expect(
+      await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('steps aside while the booking sheet is open on Book a court', async () => {
+    stubDevice(PHONES.android);
+    const { user } = renderApp('/book', { persona: 'student_approved' });
+    await screen.findByRole('heading', { name: 'Book a court' }, { timeout: 15_000 });
+    fireInstallEvent();
+    await passTime(INSTALL_SHEET_DELAY_MS);
+    await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ });
+    // A free hour opens the confirm sheet (a modal): the popup gets out of its way.
+    await user.click(await findSlotCell(freeCell('4:00 PM', 'Court 1')));
+    await screen.findByRole('dialog', { name: 'Book this court?' });
+    expect(installSheet()).not.toBeInTheDocument();
+    await act(async () => {
+      await user.keyboard('{Escape}');
+    });
+    expect(
+      await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ }),
+    ).toBeInTheDocument();
+  });
+});
