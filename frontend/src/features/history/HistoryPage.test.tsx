@@ -49,6 +49,17 @@ describe('History & export', () => {
     expect(await screen.findByRole('heading', { name: 'Bookings per month' })).toBeVisible();
   });
 
+  it('lets a long court name wrap instead of widening the table', async () => {
+    const { table } = await open();
+    const court = within(table).getAllByText(/ · /)[0];
+    expect(court.closest('td')).toHaveClass('wrap-anywhere');
+    // The Student name/email wraps too (`wrap-anywhere` is overflow-wrap: anywhere).
+    const student = within(table)
+      .getAllByRole('button')
+      .find((button) => button.classList.contains('wrap-anywhere'));
+    expect(student).toBeTruthy();
+  });
+
   it('filters with a Status dropdown: All statuses, Booked, Played or Cancelled (22 Dec 2026)', async () => {
     const urls = historyRequests();
     const { user } = await open();

@@ -90,10 +90,14 @@ describe('DayStrip', () => {
  * high contrast the selected day looked like the others.
  */
 describe('DayStrip: names, small screens, high contrast', () => {
-  it('names each day in one string, so no browser adds a space before the comma', () => {
+  it('names each day in one string that starts with the text on screen', () => {
     const { days } = renderStrip();
     expect(days[0]).toHaveAttribute('aria-label', 'Today 11 December');
     expect(days[3]).toHaveAttribute('aria-label', 'Mon 14 December, not open yet');
+    // The visible text must be a real prefix of the aria-label (axe checks this): the space
+    // between the stacked weekday and number is part of the text, not just a layout gap.
+    expect(days[0].textContent).toBe('Today 11');
+    expect(days[3].textContent).toBe('Mon 14');
   });
 
   it('keeps every day at least 44px wide and scrolls the strip instead of squeezing it', () => {
