@@ -68,7 +68,7 @@ export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStr
                       : 'text-dim-day forced-colors:text-[GrayText]',
                 )}
               >
-                {day.label}
+                {day.label}{' '}
               </span>
               <span
                 className={cn(
