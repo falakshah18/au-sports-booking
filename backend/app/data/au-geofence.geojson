@@ -197,6 +197,53 @@
      ]
     ]
    }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "HL Institute of Computer Applications and AES Institute of Computer Studies",
+    "kind": "campus",
+    "osm_id": "way/260053075"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       72.552651,
+       23.040072
+      ],
+      [
+       72.55267,
+       23.038929
+      ],
+      [
+       72.553214,
+       23.038922
+      ],
+      [
+       72.55319,
+       23.039461
+      ],
+      [
+       72.553149,
+       23.039745
+      ],
+      [
+       72.553086,
+       23.039822
+      ],
+      [
+       72.553093,
+       23.040082
+      ],
+      [
+       72.552651,
+       23.040072
+      ]
+     ]
+    ]
+   }
   }
  ]
 }

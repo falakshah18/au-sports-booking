@@ -27,6 +27,9 @@ METRES_PER_DEGREE_LAT = 111_195.0
 TENNIS_COURT = (23.0371, 72.5530)  # inside the main campus polygon
 HL_COLLEGE_GROUNDS = (23.0378, 72.5555)  # inside the HL College grounds polygon
 AG_SCHOOL_GROUNDS = (23.0395, 72.5517)  # inside the school grounds polygon
+# The computer-studies institute building. Part of it lies outside the three outlines drawn from
+# OpenStreetMap, so it is a polygon of its own (up to 59 m of it was refused at a 30 m buffer).
+HL_INSTITUTE_BUILDING = (23.039576, 72.553008)
 # University Road (OpenStreetMap way 167449499) runs along the campus's northern edge.
 UNIVERSITY_ROAD_BESIDE_CAMPUS = (23.0389177, 72.5508561)  # 5.8 m from the campus
 UNIVERSITY_ROAD_FURTHER_ALONG = (23.0388991, 72.5501545)  # 61.6 m from the campus
@@ -34,10 +37,10 @@ UNIVERSITY_ROAD_FAR_WEST = (23.0389184, 72.549338)  # 144.6 m from the campus
 FAR_AWAY = (23.0225, 72.5714)  # Lal Darwaja, about 2.5 km away
 
 
-def test_bundled_file_holds_only_the_three_campus_polygons() -> None:
+def test_bundled_file_holds_only_the_four_campus_polygons() -> None:
     data = json.loads(DEFAULT_GEOFENCE_PATH.read_text(encoding="utf-8"))
     assert {f["properties"]["kind"] for f in data["features"]} == {"campus"}
-    assert len(get_campus().rings) == 3
+    assert len(get_campus().rings) == 4
 
 
 def test_load_campus_ignores_buildings_and_pitches(tmp_path: Path) -> None:
@@ -74,8 +77,10 @@ def test_load_campus_without_a_campus_polygon_fails(tmp_path: Path) -> None:
         load_campus(path)
 
 
-@pytest.mark.parametrize("point", [TENNIS_COURT, HL_COLLEGE_GROUNDS, AG_SCHOOL_GROUNDS])
-def test_a_point_inside_any_of_the_three_polygons_is_on_campus(point: tuple[float, float]) -> None:
+@pytest.mark.parametrize(
+    "point", [TENNIS_COURT, HL_COLLEGE_GROUNDS, AG_SCHOOL_GROUNDS, HL_INSTITUTE_BUILDING]
+)
+def test_a_point_inside_any_of_the_four_polygons_is_on_campus(point: tuple[float, float]) -> None:
     assert distance_to_campus_m(get_campus(), *point) == 0.0
     assert is_on_campus(*point, buffer_m=0)
 
