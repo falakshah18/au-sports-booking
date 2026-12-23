@@ -13,6 +13,8 @@ import {
 } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
+import { couldntRefresh } from '@/lib/api/queries';
+import type { AdminPrivacy } from '@/lib/api/types';
 import { formatShortDate } from '@/lib/time';
 import { useSessionDraft } from '@/lib/useSessionDraft';
 import { DEFAULT_NOTICE } from './defaultNotice';
@@ -49,7 +51,35 @@ function normalise(text: string): string {
 /** The unsaved draft, kept for the tab so a session that ends mid-edit does not lose it. */
 interface NoticeDraft {
   text: string;
+  /** The version the draft was started on (a refetch while editing must not move it). */
   base: string;
+  /** That version's text as the API stores it: a draft that reads the same changes nothing. */
+  from: string;
+}
+
+/** What everyone reads now: the published version, else the built-in notice. */
+function shownText(notice: AdminPrivacy): string {
+  return notice.body ?? DEFAULT_NOTICE;
+}
+
+/** A kept draft as this page writes it (sessionStorage can hold anything). */
+function isNoticeDraft(value: unknown): value is NoticeDraft {
+  if (typeof value !== 'object' || value === null) return false;
+  const { text, base, from } = value as Partial<Record<keyof NoticeDraft, unknown>>;
+  return typeof text === 'string' && typeof base === 'string' && typeof from === 'string';
+}
+
+/**
+ * The draft changes something: the API would store it differently from the version it was
+ * started on and from the notice showing now (when known). Only such a draft is kept, restored,
+ * asked about on leaving and marked out of date. One that reads the same (extra spaces, blank
+ * lines) used to be kept and came back over a colleague's newer notice, and Reload then Publish
+ * made the old text the latest version (review of #354, 24 Dec 2026).
+ */
+function changesSomething(draft: NoticeDraft, current: AdminPrivacy | undefined): boolean {
+  if (!isNoticeDraft(draft)) return false;
+  const cleaned = normalise(draft.text);
+  return cleaned !== draft.from && !(current && cleaned === normalise(shownText(current)));
 }
 
 export default function PrivacyEditorPage() {
@@ -57,9 +87,11 @@ export default function PrivacyEditorPage() {
   const notice = useAdminPrivacy();
   const publish = usePublishPrivacy();
   const { me } = useSession();
-  const kept = useSessionDraft<NoticeDraft>(me ? `privacy:${me.id}` : null);
-  const draft = kept.draft?.text ?? null;
-  const draftBase = kept.draft?.base ?? null;
+  const kept = useSessionDraft<NoticeDraft>(me ? `privacy:${me.id}` : null, (value) =>
+    changesSomething(value, notice.data),
+  );
+  const typed = kept.draft;
+  const setKept = kept.setDraft;
   const [showRestored, setShowRestored] = useState(kept.restored);
   const [reloading, setReloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -75,6 +107,15 @@ export default function PrivacyEditorPage() {
     problemRef.current?.focus({ preventScroll: true });
   }, [failed]);
 
+  // Someone else published exactly this text: it changes nothing now, so it moves onto their
+  // version and a later one can't bring it back as a change.
+  useEffect(() => {
+    const now = notice.data;
+    if (!typed || !now || typed.base === now.version) return;
+    const nowText = normalise(shownText(now));
+    if (normalise(typed.text) === nowText) setKept({ ...typed, base: now.version, from: nowText });
+  }, [typed, notice.data, setKept]);
+
   if (notice.isPending) {
     return (
       <div aria-busy="true">
@@ -83,7 +124,9 @@ export default function PrivacyEditorPage() {
       </div>
     );
   }
-  if (notice.error) {
+  // Only when there is nothing to show: a background refetch that fails (offline) keeps the notice
+  // and any edits on screen (review of #354, 24 Dec 2026).
+  if (!notice.data) {
     return (
       <div>
         <PageHeader title="Privacy notice" />
@@ -97,13 +140,23 @@ export default function PrivacyEditorPage() {
             </Button>
           }
         />
+        {/* A kept draft waits in this tab's storage: closing the tab would lose it. */}
+        <UnsavedChangesGuard when={typed !== null} holdLinks={false} what="the privacy notice" />
       </div>
     );
   }
 
   const current = notice.data;
-  const currentText = current.body ?? DEFAULT_NOTICE;
-  const text = draft ?? currentText;
+  const currentText = shownText(current);
+  const own = typed !== null && changesSomething(typed, current);
+  /** The text as typed, while it changes something; else null. */
+  const draft = own ? typed.text : null;
+  // A draft that reads as the notice showing stays as typed (spaces just typed before the next
+  // word); one that only repeats an older version gives way to the current notice.
+  const text =
+    typed !== null && (own || normalise(typed.text) === normalise(currentText))
+      ? typed.text
+      : currentText;
   const cleaned = normalise(text);
   const problem = !cleaned
     ? 'Write the privacy notice before you publish it.'
@@ -112,36 +165,56 @@ export default function PrivacyEditorPage() {
       : null;
   /** The text is what everyone reads now: the published version, else the built-in notice. */
   const sameAsCurrent = cleaned === normalise(currentText);
-  // A published version can't be published again untouched: that would only ask everyone to agree
-  // again to what they already read (raters, 22 Dec 2026). Before the first publication the
-  // built-in notice can be published as it is, which puts it on record as the first version
-  // (review of #354, 23 Dec 2026).
-  const unchanged = current.body !== null && sameAsCurrent;
-  const basedOn = draft !== null && draftBase !== null ? draftBase : current.version;
+  // The text everyone reads now can't be published untouched: a new version asks everyone to agree
+  // again to what they already read. That holds for a published version (raters, 22 Dec 2026)
+  // and for the built-in notice before the first publication (reviewer, 24 Dec 2026), which
+  // becomes the first version only after an edit.
+  const unchanged = sameAsCurrent;
+  const basedOn = own ? typed.base : current.version;
   const stale409 = isApiError(publish.error, 'PRIVACY_VERSION_CHANGED');
   const stale = stale409 || basedOn !== current.version;
+  /** The built-in notice is showing, untouched: say why Publish is off (not once out of date). */
+  const firstHint = current.body === null && sameAsCurrent && !stale;
 
   function edit(next: string | null) {
     // Not while a publication is on its way (a reset drops its toast and leaves `sending` set), and
     // never a 409: it stays until Reload, so Publish cannot go out again on the old version (review
     // of #354, 23 Dec 2026). Any other refusal is cleared by the next edit.
     if (!sending.current && !publish.isPending && !stale409) publish.reset();
+    // No draft before this edit (the one that came back was changed back): this one is new.
+    if (next === null || draft === null) setShowRestored(false);
     if (next === null) {
       kept.clear();
-      setShowRestored(false);
       return;
     }
-    kept.setDraft((before) => ({ text: next, base: before?.base ?? current.version }));
+    // A draft that changes nothing has no version of its own: the next one starts on the notice
+    // showing now.
+    kept.setDraft((before) =>
+      before && changesSomething(before, current)
+        ? { ...before, text: next }
+        : { text: next, base: current.version, from: normalise(currentText) },
+    );
   }
 
   async function reload() {
     setReloading(true);
     const fresh = await notice.refetch();
     setReloading(false);
-    if (fresh.data) {
-      publish.reset();
-      const loaded = fresh.data.version;
-      kept.setDraft((before) => (before ? { ...before, base: loaded } : before));
+    // Offline or refused: the old notice is still all there is, so the message stays.
+    if (!fresh.isSuccess) return;
+    publish.reset();
+    // The draft stays, now based on the version just loaded. One put back to what it was started
+    // on goes, so the editor shows the new notice (review of #354, 24 Dec 2026).
+    const loaded = fresh.data;
+    kept.setDraft((before) =>
+      before && changesSomething(before, loaded)
+        ? { ...before, base: loaded.version, from: normalise(shownText(loaded)) }
+        : null,
+    );
+    // The button goes with the message: keep focus on the page, not <body> (WCAG 2.4.3).
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || problemRef.current?.contains(focused)) {
+      titleRef.current?.focus();
     }
   }
 
@@ -186,6 +259,17 @@ export default function PrivacyEditorPage() {
             }.`
           : 'The built-in notice is showing. Publishing saves your text as the first version.'}
       </p>
+      {couldntRefresh(notice) ? (
+        <div
+          role="status"
+          className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
+        >
+          <span>Couldn&apos;t refresh — showing the notice as last loaded.</span>
+          <Button size="sm" variant="secondary" onClick={() => void notice.refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
       {showRestored && draft !== null && (
         <Banner
           tone="info"
@@ -241,6 +325,7 @@ export default function PrivacyEditorPage() {
           <div className="mt-4 flex flex-wrap gap-3">
             <Button
               disabled={problem !== null || unchanged || stale}
+              aria-describedby={firstHint ? 'privacy-first-hint' : undefined}
               onClick={() => {
                 publish.reset();
                 setConfirming(true);
@@ -260,6 +345,11 @@ export default function PrivacyEditorPage() {
               Discard changes
             </Button>
           </div>
+          {firstHint ? (
+            <p id="privacy-first-hint" className="mt-2 text-[0.9375rem] text-slate">
+              Edit the notice to publish it as the first version.
+            </p>
+          ) : null}
         </section>
 
         <section aria-labelledby="privacy-preview-title" className="min-w-0">
@@ -301,7 +391,7 @@ export default function PrivacyEditorPage() {
         }
       />
       <UnsavedChangesGuard
-        when={draft !== null && !sameAsCurrent}
+        when={draft !== null}
         what="the privacy notice"
         onLeave={() => kept.clear()}
       />

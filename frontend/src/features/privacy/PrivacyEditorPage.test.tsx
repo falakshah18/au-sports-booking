@@ -65,10 +65,10 @@ describe('PrivacyEditorPage', () => {
       ),
     ).toBeVisible();
     expect(within(preview()).getByRole('heading', { level: 2, name: 'Who we are' })).toBeVisible();
-    // Nothing is published yet, so the built-in notice can be published as it is: that puts it on
-    // record as the first version (review of #354, 23 Dec 2026). Once a version exists, publishing
-    // it again untouched is refused (raters, 22 Dec 2026).
-    expect(publishButton()).toBeEnabled();
+    // Untouched, the built-in notice cannot be published: everyone already agreed to it, and a new
+    // version would ask them again (reviewer, 24 Dec 2026). An edit makes it the first version.
+    expect(publishButton()).toBeDisabled();
+    expect(screen.getByText('Edit the notice to publish it as the first version.')).toBeVisible();
     expect(discardButton()).toBeDisabled();
   });
 
@@ -305,8 +305,10 @@ describe('who can open the editor', () => {
 describe('PrivacyEditorPage — raters, 22 Dec 2026', () => {
   afterEach(() => sessionStorage.clear());
 
-  it('nothing published: the built-in notice, untouched, is published as the first version; then it cannot be published again untouched', async () => {
-    const { user } = await openEditor();
+  it('nothing published: the built-in notice is published as the first version once edited; then it cannot be published again untouched', async () => {
+    const { box, user } = await openEditor();
+    expect(publishButton()).toBeDisabled();
+    setText(box, `${DEFAULT_NOTICE}\n\nUpdated for the new term.`);
     expect(publishButton()).toBeEnabled();
     await confirmPublish(user);
     expect(
@@ -314,6 +316,7 @@ describe('PrivacyEditorPage — raters, 22 Dec 2026', () => {
     ).toBeVisible();
     expect(db.privacyVersions).toHaveLength(1);
     expect(db.privacyVersions[0].body).toMatch(/^## Who we are\n/);
+    expect(db.privacyVersions[0].body).toMatch(/\n\nUpdated for the new term\.$/);
     // The built-in text is the published version now: the raters' rule applies.
     expect(await screen.findByText(/^Version .+, published /)).toBeVisible();
     expect(publishButton()).toBeDisabled();
@@ -335,8 +338,8 @@ describe('PrivacyEditorPage — raters, 22 Dec 2026', () => {
     const { box, router } = await openEditor();
     setText(box, 'Something else.');
     setText(box, DEFAULT_NOTICE);
-    // Publish stays on (nothing is on record yet), but there is nothing to lose by leaving.
-    expect(publishButton()).toBeEnabled();
+    // The built-in text is back as it was: nothing to publish, and nothing to lose by leaving.
+    expect(publishButton()).toBeDisabled();
     await router.navigate('/admin');
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();

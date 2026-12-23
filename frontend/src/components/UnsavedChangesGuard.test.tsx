@@ -57,6 +57,28 @@ describe('UnsavedChangesGuard', () => {
     expect(router.state.location.pathname).toBe('/login');
   });
 
+  // An editor that could not load still has its kept draft in this tab's storage (review of #354,
+  // 24 Dec 2026): going to another page loses nothing, closing the tab does.
+  it('holdLinks={false}: a link goes at once, closing the tab still asks', async () => {
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/admin/settings',
+          element: <UnsavedChangesGuard when holdLinks={false} what="the booking rules" />,
+        },
+        { path: '/admin', element: <p>Home</p> },
+      ],
+      { initialEntries: ['/admin', '/admin/settings'], initialIndex: 1 },
+    );
+    render(<RouterProvider router={router} />);
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    await act(() => router.navigate('/admin'));
+    expect(router.state.location.pathname).toBe('/admin');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   // Leave clears the draft (onLeave), so `when` turns false while the navigation is already going:
   // the "saved meanwhile" effect then called proceed() a second time, and React Router threw
   // "Invalid blocker state transition" during render (23 Dec 2026, seen in the editors' tests).

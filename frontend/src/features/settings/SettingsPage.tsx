@@ -8,7 +8,7 @@ import { focusMainContent } from '@/components/ui/useFocusTrap';
 import { isApiError } from '@/lib/api/client';
 import { updateAdminSettings } from '@/lib/api/endpoints';
 import { getErrorMessage, messageForCode } from '@/lib/api/errors';
-import { useSettings } from '@/lib/api/queries';
+import { couldntRefresh, useSettings } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Settings, SettingsChangedDetails, SettingsPatch } from '@/lib/api/types';
 import { formatLongDate, formatTime, hhmmToMinutes } from '@/lib/time';
@@ -105,6 +105,35 @@ interface SettingsDraft {
 
 const EMPTY_DRAFT: SettingsDraft = { edits: {}, validityText: null, base: null };
 
+/** A kept draft as this page writes it (sessionStorage can hold anything). */
+function isSettingsDraft(value: unknown): value is SettingsDraft {
+  if (typeof value !== 'object' || value === null) return false;
+  const { edits, validityText, base } = value as Partial<Record<keyof SettingsDraft, unknown>>;
+  return (
+    typeof edits === 'object' &&
+    edits !== null &&
+    !Array.isArray(edits) &&
+    (validityText === undefined || validityText === null || typeof validityText === 'string') &&
+    (base === null || typeof base === 'string')
+  );
+}
+
+/**
+ * The draft without the rules that already hold the edited value on `server`, or `null` when none
+ * is left. A rule changed and changed back used to stay in the kept draft: after someone else
+ * saved it came back as a change, and Save put the old value back over theirs (review of #354,
+ * 24 Dec 2026).
+ */
+function settled(draft: SettingsDraft, server: Settings): SettingsDraft | null {
+  const edits = changedSettings(server, draft.edits);
+  if (Object.keys(edits).length === 0) return null;
+  return {
+    ...draft,
+    edits,
+    validityText: 'verification_validity_months' in edits ? draft.validityText : null,
+  };
+}
+
 const ORDER_ERROR = 'Opening time must be before closing time.';
 
 /** "Enter an opening time.": each time box is checked on its own (raters, 22 Dec 2026). */
@@ -150,9 +179,18 @@ export default function SettingsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const { me } = useSession();
-  const kept = useSessionDraft<SettingsDraft>(me ? `settings:${me.id}` : null);
+  // Rules that hold the server's value are dropped from the draft (settled), so a draft with no
+  // edits left is all there is to leave out.
+  const kept = useSessionDraft<SettingsDraft>(
+    me ? `settings:${me.id}` : null,
+    (value) => isSettingsDraft(value) && Object.keys(value.edits).length > 0,
+  );
   const draft = kept.draft ?? EMPTY_DRAFT;
-  const { edits, validityText } = draft;
+  const { edits } = draft;
+  /** The renewal box as typed, while it is an edit. */
+  const validityText = 'verification_validity_months' in edits ? draft.validityText : null;
+  const keptDraft = kept.draft;
+  const setKept = kept.setDraft;
   const [showRestored, setShowRestored] = useState(kept.restored);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [reloading, setReloading] = useState(false);
@@ -204,6 +242,18 @@ export default function SettingsPage() {
     staleBanner.current?.focus({ preventScroll: true });
   }, [stale409]);
 
+  // Someone else saved the value edited here (or a kept draft came back with one): that rule is
+  // no longer an edit, so their next change can't bring it back as one. Not while a save is on its
+  // way: what is left of the draft is worked out when it comes back (draftAfterSave).
+  const saving = save.isPending;
+  useEffect(() => {
+    const now = settings.data;
+    if (!keptDraft || !now || saving) return;
+    const left = settled(keptDraft, now);
+    if (left && Object.keys(left.edits).length === Object.keys(keptDraft.edits).length) return;
+    setKept(left);
+  }, [keptDraft, settings.data, saving, setKept]);
+
   if (settings.isPending) {
     return (
       <div>
@@ -215,7 +265,9 @@ export default function SettingsPage() {
       </div>
     );
   }
-  if (settings.error || !settings.data) {
+  // Only when there is nothing to show: a background refetch that fails (offline) keeps the rules,
+  // the edits and the save bar on screen (review of #354, 24 Dec 2026).
+  if (!settings.data) {
     return (
       <div>
         <PageHeader title="Booking rules" />
@@ -229,6 +281,8 @@ export default function SettingsPage() {
             </Button>
           }
         />
+        {/* A kept draft waits in this tab's storage: closing the tab would lose it. */}
+        <UnsavedChangesGuard when={keptDraft !== null} holdLinks={false} what="the booking rules" />
       </div>
     );
   }
@@ -254,9 +308,21 @@ export default function SettingsPage() {
 
   function update(patch: Partial<SettingsDraft>) {
     clearRefusal();
+    // Nothing changed before this edit (what came back was changed back): this draft is new.
+    if (changedRules === 0) setShowRestored(false);
+    // While a save is on its way the server's value is about to change: a rule set back to it is
+    // still a change from what is being saved (draftAfterSave works out what is left).
+    const onItsWay = sending.current || save.isPending;
     kept.setDraft((current) => {
       const before = current ?? EMPTY_DRAFT;
-      return { ...before, ...patch, base: before.base ?? server.updated_at };
+      if (onItsWay) return { ...before, ...patch, base: before.base ?? server.updated_at };
+      // A draft with nothing left to save has no version of its own: it starts again on what the
+      // server has now. A rule set back to its saved value is dropped (settled).
+      const base =
+        before.base !== null && Object.keys(changedSettings(server, before.edits)).length > 0
+          ? before.base
+          : server.updated_at;
+      return settled({ ...before, ...patch, base }, server);
     });
   }
 
@@ -276,13 +342,21 @@ export default function SettingsPage() {
     setReloading(true);
     const fresh = await settings.refetch();
     setReloading(false);
-    if (fresh.data) {
-      // A save still on its way is left to report for itself.
-      if (!sending.current) save.reset();
-      // The edits stay, now based on what was just loaded; rules the other person changed that
-      // were not edited here show their new values.
-      const loaded = fresh.data.updated_at;
-      kept.setDraft((current) => (current ? { ...current, base: loaded } : current));
+    // Offline or refused: the old rules are still all there is, so the message stays.
+    if (!fresh.isSuccess) return;
+    // A save still on its way is left to report for itself.
+    if (!sending.current) save.reset();
+    // The edits stay, now based on what was just loaded; rules the other person changed that were
+    // not edited here (or were changed back) show their new values.
+    const loaded = fresh.data;
+    kept.setDraft((current) => {
+      const left = current && settled(current, loaded);
+      return left && { ...left, base: loaded.updated_at };
+    });
+    // The button goes with the message: keep focus on the page, not <body> (WCAG 2.4.3).
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || staleBanner.current?.contains(focused)) {
+      titleRef.current?.focus();
     }
   }
 
@@ -346,6 +420,17 @@ export default function SettingsPage() {
           {formatLongDate(server.updated_at)}.
         </p>
       )}
+      {couldntRefresh(settings) ? (
+        <div
+          role="status"
+          className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
+        >
+          <span>Couldn&apos;t refresh — showing the rules as last loaded.</span>
+          <Button size="sm" variant="secondary" onClick={() => void settings.refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
 
       {showRestored && changedRules > 0 && (
         <Banner

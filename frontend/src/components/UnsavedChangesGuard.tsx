@@ -9,6 +9,11 @@ export interface UnsavedChangesGuardProps {
   what: string;
   /** The person chose to leave: drop any kept copy of the draft. */
   onLeave?: () => void;
+  /**
+   * `false`: only closing or reloading the tab asks. For an editor that could not load while a kept
+   * draft waits in this tab's storage: going to another page loses nothing, closing the tab does.
+   */
+  holdLinks?: boolean;
 }
 
 /**
@@ -26,10 +31,16 @@ export interface UnsavedChangesGuardProps {
  *   a 403 FORBIDDEN_ROLE when a Super admin was made an Admin mid-edit. Links and Back push or
  *   pop, so they are still held.
  */
-export function UnsavedChangesGuard({ when, what, onLeave }: UnsavedChangesGuardProps) {
+export function UnsavedChangesGuard({
+  when,
+  what,
+  onLeave,
+  holdLinks = true,
+}: UnsavedChangesGuardProps) {
   const blocker = useBlocker(
     ({ currentLocation, nextLocation, historyAction }) =>
       when &&
+      holdLinks &&
       historyAction !== NavigationType.Replace &&
       currentLocation.pathname !== nextLocation.pathname &&
       nextLocation.pathname !== '/login',
