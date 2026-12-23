@@ -176,10 +176,13 @@ describe('POST /me/onboarding', () => {
     ).resolves.toBe(
       'INVALID_ID_CARD_FILE: The front photo is too big. Please use a photo under 5 MB.',
     );
-    // The type error names no side (the server sniffs the bytes), so both tiles show it.
+    // The type error now names the side too (id_card_images.py, raters 22 Dec 2026), so only the
+    // photo the server refused is marked.
     await expect(
       messageOf(submitOnboarding(input({ back_image: photo('image/gif') }))),
-    ).resolves.toBe('INVALID_ID_CARD_FILE: Please send a JPEG, PNG, WebP or HEIC photo.');
+    ).resolves.toBe(
+      "INVALID_ID_CARD_FILE: The back photo isn't a photo we can read. Please send a JPEG, PNG, WebP or HEIC photo.",
+    );
 
     as('student_approved');
     await expect(messageOf(submitOnboarding(input()))).resolves.toBe(

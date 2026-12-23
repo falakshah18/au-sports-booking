@@ -36,7 +36,7 @@ const twoUpButton =
 
 /**
  * S07 "You're in!" in AU Native (SPEC §4.7): AU's photo of the venue, "Booked", the details,
- * then Invite friends, Add to calendar and Done. The 3-minute Undo toast is shown by the page.
+ * then Invite friends, Add to calendar and Done. The page shows a 10-second Undo toast; after it, "Undo booking until {time}" here keeps the rest of the undo window.
  */
 export function BookingSuccess({
   booking,

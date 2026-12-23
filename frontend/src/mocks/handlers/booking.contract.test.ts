@@ -453,7 +453,7 @@ describe('POST /bookings/{id}/cancel (#52)', () => {
     });
   });
 
-  it("another student's or a missing booking is 404 NOT_FOUND; a second cancel is 400", async () => {
+  it("another student's or a missing booking is 404 NOT_FOUND; a second cancel is 409", async () => {
     const booking = await createBooking(fourPm());
     expect(await failure(cancelBooking('b-nobody'))).toMatchObject({
       status: 404,
@@ -461,8 +461,8 @@ describe('POST /bookings/{id}/cancel (#52)', () => {
     });
     await cancelBooking(booking.id);
     expect(await failure(cancelBooking(booking.id))).toMatchObject({
-      status: 400,
-      code: 'CANCELLATION_WINDOW_CLOSED',
+      status: 409,
+      code: 'BOOKING_ALREADY_CANCELLED',
     });
   });
 

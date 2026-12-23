@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * Where toasts go while a sheet is open (raters, 22 Dec 2026). A toast is fixed at the bottom of
- * the screen, and the 3-minute "Booked. Undo" toast drew over the Invite sheet's "Save image" and
+ * the screen, and the "Booked. Undo" toast (then 3 minutes, now 10 seconds) drew over the Invite sheet's "Save image" and
  * "Copy message" and the cancel panel's buttons, outside the sheet's focus trap. Every open Sheet
  * registers a slot just above its footer; the ToastProvider renders its toasts in the top-most
  * slot, inside the dialog, so a toast never covers a sheet's actions and Tab can reach it.

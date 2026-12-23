@@ -103,10 +103,12 @@ describe('self-cancel grace window (Rule 6: 3 minutes while now < end_time)', ()
     await expect(errorCode(cancelBooking(booking.id))).resolves.toBe('CANCELLATION_WINDOW_CLOSED');
   });
 
-  it('refuses with CANCELLATION_WINDOW_CLOSED when staff already changed the booking', async () => {
+  // As the API (bookings.py, raters 22 Dec 2026): anything no longer CONFIRMED is "already
+  // cancelled" (409), not "too late"; only a CONFIRMED booking past its window is too late.
+  it('refuses with BOOKING_ALREADY_CANCELLED when staff already cancelled the booking', async () => {
     const booking = await bookWalkIn();
     db.bookings.find((b) => b.id === booking.id)!.status = 'CANCELLED_BY_ADMIN';
-    await expect(errorCode(cancelBooking(booking.id))).resolves.toBe('CANCELLATION_WINDOW_CLOSED');
+    await expect(errorCode(cancelBooking(booking.id))).resolves.toBe('BOOKING_ALREADY_CANCELLED');
   });
 
   it('answers FEATURE_DISABLED when self-cancellation is off', async () => {

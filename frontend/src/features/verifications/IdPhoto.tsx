@@ -53,7 +53,11 @@ function IdImage({ userId, name, side, imgClassName, boxClassName, onShape }: Id
       ) : (
         <>
           {state.status === 'loading' && (
-            <div aria-hidden="true" className="absolute inset-0 animate-pulse bg-line" />
+            <div
+              aria-hidden="true"
+              data-image-placeholder=""
+              className="absolute inset-0 animate-pulse bg-line"
+            />
           )}
           <img
             key={state.attempt}

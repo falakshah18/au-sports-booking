@@ -65,7 +65,8 @@ export const PROTECTED_ROUTES = [
 
 /** Console noise that is expected for a signed-out visitor (kept in the JSON, not failed on). */
 const EXPECTED_CONSOLE = [
-  // GET /api/v1/me answers 401 for a signed-out visitor; Chromium and WebKit log every 4xx fetch.
+  // Builds before 23 Dec 2026 asked GET /api/v1/me on every visit and got 401 when signed out
+  // (Chromium and WebKit log every 4xx fetch). Newer builds skip it without a session hint.
   /status of 401/i,
 ];
 
