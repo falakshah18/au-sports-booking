@@ -433,3 +433,172 @@ describe('Rules & regulations — raters, 22 Dec 2026', () => {
     expect(preview.closest('.font-au-body')).not.toBeNull();
   });
 });
+
+/*
+ * Review of #354, 23 Dec 2026 (H1): an edit after a 409 reset the publication, so the stale
+ * message went away and Publish came back on with the old version, refused again on every try.
+ * The stale message and the disabled Publish now stay until Reload. A publication on its way is
+ * never reset by an edit (that dropped its toast and left the page unable to publish again).
+ */
+describe('Rules & regulations — review of #354, 23 Dec 2026', () => {
+  afterEach(() => sessionStorage.clear());
+
+  const STALE = /Someone else published new rules since you opened this page/;
+  const publishButton = () =>
+    within(screen.getByRole('main')).getByRole('button', { name: 'Publish new version' });
+  const setText = (editor: HTMLElement, text: string) =>
+    fireEvent.change(editor, { target: { value: text } });
+
+  async function confirmPublish(user: ReturnType<typeof open>['user']) {
+    await user.click(publishButton());
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish new version',
+      }),
+    );
+  }
+
+  /** Holds every `POST /admin/terms` until `release()`, then the mock API answers it. */
+  function holdPublications() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(api('/admin/terms'), async () => {
+        await gate;
+        return undefined;
+      }),
+    );
+    return release;
+  }
+
+  it('editing after a 409 keeps the message and Publish off; Reload clears it and keeps the edits', async () => {
+    const { user } = open();
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: /The rules/ });
+    setText(editor, 'My draft rule.');
+    publishMockTerms(['Their rule.'], 'Ravi Kumar', mockNow());
+    await confirmPublish(user);
+    expect(await screen.findByText(STALE)).toBeVisible();
+
+    setText(editor, 'My draft rule, edited.');
+    setText(editor, 'My draft rule, edited.\nAnd one more.');
+    expect(screen.getByText(STALE)).toBeVisible();
+    expect(publishButton()).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Reload the rules' }));
+    await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
+    expect(editor.value).toBe('My draft rule, edited.\nAnd one more.');
+    expect(publishButton()).toBeEnabled();
+    await confirmPublish(user);
+    expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
+    expect(adminMockTerms().rules).toEqual(['My draft rule, edited.', 'And one more.']);
+  });
+
+  it('after a 409, Discard still knows the page is out of date until Reload', async () => {
+    const { user } = open();
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: /The rules/ });
+    setText(editor, 'My draft rule.');
+    publishMockTerms(['Their rule.'], 'Ravi Kumar', mockNow());
+    await confirmPublish(user);
+    await screen.findByText(STALE);
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.getByText(STALE)).toBeVisible();
+    setText(editor, 'Another try.');
+    expect(publishButton()).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Reload the rules' }));
+    await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
+    expect(publishButton()).toBeEnabled();
+  });
+
+  it('a refusal that is not a 409 (500) is still cleared by the next edit, as before', async () => {
+    let fail = true;
+    server.use(
+      http.post(api('/admin/terms'), () =>
+        fail
+          ? HttpResponse.json(
+              { error_code: 'SERVER_ERROR', message: 'Something went wrong.', request_id: 'r1' },
+              { status: 500 },
+            )
+          : undefined,
+      ),
+    );
+    const { user } = open();
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: /The rules/ });
+    setText(editor, 'Bring water.');
+    await confirmPublish(user);
+    expect(await screen.findByText('Not published')).toBeVisible();
+    fail = false;
+    setText(editor, 'Bring water and a towel.');
+    expect(screen.queryByText('Not published')).not.toBeInTheDocument();
+    expect(publishButton()).toBeEnabled();
+    await confirmPublish(user);
+    expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
+  });
+
+  it('while a publication is on its way the dialog stays (Esc and Keep editing wait for it)', async () => {
+    const release = holdPublications();
+    const { user } = open();
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: /The rules/ });
+    setText(editor, 'Bring water.');
+    await confirmPublish(user);
+    const dialog = screen.getByRole('alertdialog');
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Publish new version' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      ),
+    );
+    await user.keyboard('{Escape}');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByRole('alertdialog')).toBeVisible();
+    release();
+    expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  });
+
+  it('an edit while a publication is on its way does not drop it: the toast shows and the next one goes', async () => {
+    const posts: unknown[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/admin/terms'))
+        posts.push(request.url);
+    });
+    const release = holdPublications();
+    const { user } = open();
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: /The rules/ });
+    setText(editor, 'Bring water.');
+    await confirmPublish(user);
+    await waitFor(() => expect(posts).toHaveLength(1));
+    // Behind the dialog (a script, an extension, assistive tech): the text changes mid-flight.
+    setText(editor, 'Bring water and a towel.');
+    release();
+    expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    // Not stuck: the next publication is sent.
+    setText(editor, 'Bring water and a towel.\nBe kind.');
+    await confirmPublish(user);
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(await screen.findAllByText(/Published version 20\d\d-\d\d-\d\d/)).not.toHaveLength(0);
+  });
+
+  it('never flashes the "someone else published" message for its own publication', async () => {
+    const seen: string[] = [];
+    const watcher = new MutationObserver(() => {
+      if (STALE.test(document.body.textContent)) seen.push('stale');
+    });
+    watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+    try {
+      const { user } = open();
+      const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+        name: /The rules/,
+      });
+      setText(editor, 'Bring water.');
+      await confirmPublish(user);
+      expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    } finally {
+      watcher.disconnect();
+    }
+    expect(seen).toEqual([]);
+  });
+});

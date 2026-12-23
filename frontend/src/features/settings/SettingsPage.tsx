@@ -21,7 +21,7 @@ import {
   VALIDITY_RANGE_ERROR,
 } from './validityMonths';
 import { PillNumber, PillSelect, PillTime, RuleSentence, type PillOption } from './RuleParts';
-import { changedSettings } from './settingsPatch';
+import { changedSettings, editsLeftAfterSave } from './settingsPatch';
 import { StickySaveBar } from './StickySaveBar';
 
 type Key = keyof SettingsPatch;
@@ -116,6 +116,26 @@ function hoursProblem(opening: string, closing: string): string | undefined {
   return undefined;
 }
 
+/**
+ * The draft once a save of `sent` came back as `saved`: rules changed while the save was on its
+ * way stay, based on the saved version; the rest is saved. `null` when nothing is left (review of
+ * #354, 23 Dec 2026: the whole draft used to be cleared, losing those edits).
+ */
+function draftAfterSave(
+  draft: SettingsDraft | null,
+  sent: SettingsPatch,
+  saved: Settings,
+): SettingsDraft | null {
+  if (!draft) return null;
+  const edits = editsLeftAfterSave(draft.edits, sent, saved);
+  if (Object.keys(edits).length === 0) return null;
+  return {
+    edits,
+    validityText: 'verification_validity_months' in edits ? draft.validityText : null,
+    base: saved.updated_at,
+  };
+}
+
 /** Who saved first: from a 409's details, else from the refetched rules. */
 function changedBy(error: unknown, server: Settings): { name: string | null; at: string | null } {
   if (isApiError(error, 'SETTINGS_CHANGED')) {
@@ -138,13 +158,18 @@ export default function SettingsPage() {
   const [reloading, setReloading] = useState(false);
   const staleBanner = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  /** Set from the tap on Save until the request settles: `save.isPending` arrives a task later. */
+  const sending = useRef(false);
 
   const save = useMutation({
     mutationFn: ({ patch, basedOn }: { patch: SettingsPatch; basedOn: string }) =>
       updateAdminSettings(patch, basedOn),
-    onSuccess: async (result) => {
-      queryClient.setQueryData<Settings>(queryKeys.admin.settings, result.settings);
-      kept.clear();
+    onSuccess: async (result, { patch }) => {
+      const saved = result.settings;
+      queryClient.setQueryData<Settings>(queryKeys.admin.settings, saved);
+      // Only what was sent is saved: a rule changed while the save was on its way stays as a new
+      // unsaved change (review of #354, 23 Dec 2026).
+      kept.setDraft((current) => draftAfterSave(current, patch, saved));
       setShowRestored(false);
       setWarnings(result.warnings);
       toast.show({
@@ -153,8 +178,11 @@ export default function SettingsPage() {
         message: 'Booking rules saved. They apply straight away.',
       });
       // The save bar that held the focused button is gone: put focus somewhere useful, never
-      // <body> (WCAG 2.4.3; raters, 22 Dec 2026).
-      focusMainContent();
+      // <body> (WCAG 2.4.3; raters, 22 Dec 2026). Focus in a rule changed while saving stays there.
+      const focused = document.activeElement;
+      if (!focused || focused === document.body || focused.closest('[data-save-bar]')) {
+        focusMainContent();
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.me }),
         queryClient.invalidateQueries({ queryKey: queryKeys.slots.all }),
@@ -215,8 +243,17 @@ export default function SettingsPage() {
   const stale = changedRules > 0 && (stale409 || basedOn !== server.updated_at);
   const who = changedBy(save.error, server);
 
+  /**
+   * Clears a refused save's message for the next edit. Not while a save is on its way (a reset
+   * drops its clean-up and frees Save for a second PATCH), and never a 409: it stays until Reload,
+   * so Save cannot go out again on the old version (review of #354, 23 Dec 2026).
+   */
+  function clearRefusal() {
+    if (!sending.current && !save.isPending && !stale409) save.reset();
+  }
+
   function update(patch: Partial<SettingsDraft>) {
-    save.reset();
+    clearRefusal();
     kept.setDraft((current) => {
       const before = current ?? EMPTY_DRAFT;
       return { ...before, ...patch, base: before.base ?? server.updated_at };
@@ -228,7 +265,7 @@ export default function SettingsPage() {
   }
 
   function discard() {
-    save.reset();
+    clearRefusal();
     kept.clear();
     setShowRestored(false);
     // The Discard button unmounts with the save bar: keep focus on the page, not <body> (#351).
@@ -240,7 +277,8 @@ export default function SettingsPage() {
     const fresh = await settings.refetch();
     setReloading(false);
     if (fresh.data) {
-      save.reset();
+      // A save still on its way is left to report for itself.
+      if (!sending.current) save.reset();
       // The edits stay, now based on what was just loaded; rules the other person changed that
       // were not edited here show their new values.
       const loaded = fresh.data.updated_at;
@@ -269,9 +307,18 @@ export default function SettingsPage() {
     // The save bar disables Save while a value is invalid or stale; this is the guard behind it.
     if (hoursError || validityError || stale) return;
     // One PATCH per tap, decided now: isPending only arrives a task later (raters, 22 Dec 2026).
-    flight.run((done) =>
-      save.mutate({ patch: changedSettings(server, edits), basedOn }, { onSettled: done }),
-    );
+    flight.run((done) => {
+      sending.current = true;
+      save.mutate(
+        { patch: changedSettings(server, edits), basedOn },
+        {
+          onSettled: () => {
+            sending.current = false;
+            done();
+          },
+        },
+      );
+    });
   }
 
   const open = hhmmToMinutes(value.opening_time);

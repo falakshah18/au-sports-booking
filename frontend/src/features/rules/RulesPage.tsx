@@ -97,11 +97,15 @@ export default function RulesPage() {
   const rulesError = rulesProblem(lines) ?? rulesProblem(rules);
   const unchanged = sameRules(rules, current.rules);
   const basedOn = draft !== null && draftBase !== null ? draftBase : current.version;
+  const stale409 = isApiError(publish.error, 'TERMS_VERSION_CHANGED');
   /** Someone else published since this draft was started: refused by the API, or seen on a refetch. */
-  const stale = isApiError(publish.error, 'TERMS_VERSION_CHANGED') || basedOn !== current.version;
+  const stale = stale409 || basedOn !== current.version;
 
   function edit(text: string | null) {
-    publish.reset();
+    // Not while a publication is on its way (a reset drops its toast and leaves `sending` set), and
+    // never a 409: it stays until Reload, so Publish cannot go out again on the old version (review
+    // of #354, 23 Dec 2026). Any other refusal is cleared by the next edit.
+    if (!sending.current && !publish.isPending && !stale409) publish.reset();
     if (text === null) {
       kept.clear();
       setShowRestored(false);
@@ -298,7 +302,11 @@ export default function RulesPage() {
         tone="default"
         loading={publish.isPending}
         onConfirm={submit}
-        onCancel={() => setConfirming(false)}
+        // The dialog waits for a publication on its way: closed, the text could be edited and the
+        // edit then lost when the reply came (review of #354, 23 Dec 2026).
+        onCancel={() => {
+          if (!sending.current) setConfirming(false);
+        }}
         body={
           <>
             <p className="text-slate">

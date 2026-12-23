@@ -65,9 +65,10 @@ describe('PrivacyEditorPage', () => {
       ),
     ).toBeVisible();
     expect(within(preview()).getByRole('heading', { level: 2, name: 'Who we are' })).toBeVisible();
-    // Raters, 22 Dec 2026: the built-in text is already what everyone reads, so publishing it
-    // untouched would only ask everyone to agree again. Publish waits for an edit.
-    expect(publishButton()).toBeDisabled();
+    // Nothing is published yet, so the built-in notice can be published as it is: that puts it on
+    // record as the first version (review of #354, 23 Dec 2026). Once a version exists, publishing
+    // it again untouched is refused (raters, 22 Dec 2026).
+    expect(publishButton()).toBeEnabled();
     expect(discardButton()).toBeDisabled();
   });
 
@@ -304,14 +305,41 @@ describe('who can open the editor', () => {
 describe('PrivacyEditorPage — raters, 22 Dec 2026', () => {
   afterEach(() => sessionStorage.clear());
 
-  it('the built-in notice cannot be republished untouched: Publish waits for an edit, and goes off after Discard', async () => {
+  it('nothing published: the built-in notice, untouched, is published as the first version; then it cannot be published again untouched', async () => {
+    const { user } = await openEditor();
+    expect(publishButton()).toBeEnabled();
+    await confirmPublish(user);
+    expect(
+      await screen.findByText(/^Published version .+\. It shows on the privacy notice now\.$/),
+    ).toBeVisible();
+    expect(db.privacyVersions).toHaveLength(1);
+    expect(db.privacyVersions[0].body).toMatch(/^## Who we are\n/);
+    // The built-in text is the published version now: the raters' rule applies.
+    expect(await screen.findByText(/^Version .+, published /)).toBeVisible();
+    expect(publishButton()).toBeDisabled();
+    expect(discardButton()).toBeDisabled();
+  });
+
+  it('a published version cannot be republished untouched: Publish waits for an edit, and goes off after Discard', async () => {
+    publishedElsewhere('## Published\nThe current text.');
     const { box } = await openEditor();
     expect(publishButton()).toBeDisabled();
-    setText(box, `${DEFAULT_NOTICE}\nOne more line.`);
+    setText(box, '## Published\nThe current text.\nOne more line.');
     expect(publishButton()).toBeEnabled();
     fireEvent.click(discardButton());
-    expect(box.value).toBe(DEFAULT_NOTICE);
+    expect(box.value).toBe('## Published\nThe current text.');
     expect(publishButton()).toBeDisabled();
+  });
+
+  it('nothing published: putting the built-in text back is not an unsaved change, so leaving is not asked about', async () => {
+    const { box, router } = await openEditor();
+    setText(box, 'Something else.');
+    setText(box, DEFAULT_NOTICE);
+    // Publish stays on (nothing is on record yet), but there is nothing to lose by leaving.
+    expect(publishButton()).toBeEnabled();
+    await router.navigate('/admin');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   it('a 30,000-character word cannot push the page sideways', async () => {
@@ -377,3 +405,147 @@ function blockerErrors(spy: { mock: { calls: unknown[][] } }) {
     ),
   );
 }
+
+/*
+ * Review of #354, 23 Dec 2026 (H1): an edit after a 409 reset the publication, so the stale
+ * message went away and Publish came back on with the old version, refused again on every try.
+ * The stale message and the disabled Publish now stay until Reload. A publication on its way is
+ * never reset by an edit (that dropped its toast and left the page unable to publish again).
+ */
+describe('PrivacyEditorPage — review of #354, 23 Dec 2026', () => {
+  afterEach(() => sessionStorage.clear());
+
+  const STALE = /Someone else published a new privacy notice since you opened this page/;
+
+  /** Holds every `POST /admin/privacy` until `release()`, then the mock API answers it. */
+  function holdPublications() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(api('/admin/privacy'), async () => {
+        await gate;
+        return undefined;
+      }),
+    );
+    return release;
+  }
+
+  it('editing after a 409 keeps the message and Publish off; Reload clears it and keeps the edits', async () => {
+    const { box, user } = await openEditor();
+    setText(box, '## Mine\nMy draft.');
+    publishedElsewhere('## Theirs\nTheir text.');
+    await confirmPublish(user);
+    expect(await screen.findByText(STALE)).toBeVisible();
+
+    setText(box, '## Mine\nMy draft, edited.');
+    setText(box, '## Mine\nMy draft, edited again.');
+    expect(screen.getByText(STALE)).toBeVisible();
+    expect(publishButton()).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Reload the notice' }));
+    await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
+    expect(box.value).toBe('## Mine\nMy draft, edited again.');
+    expect(publishButton()).toBeEnabled();
+    await confirmPublish(user);
+    expect(await screen.findByText(/^Published version .*\.2\. It shows/)).toBeVisible();
+    expect(db.privacyVersions.at(-1)!.body).toBe('## Mine\nMy draft, edited again.');
+  });
+
+  it('after a 409, Discard still knows the page is out of date until Reload', async () => {
+    const { box, user } = await openEditor();
+    setText(box, '## Mine\nMy draft.');
+    publishedElsewhere('## Theirs\nTheir text.');
+    await confirmPublish(user);
+    await screen.findByText(STALE);
+    await user.click(discardButton());
+    expect(screen.getByText(STALE)).toBeVisible();
+    // The built-in text on screen is not what is published any more: it cannot be published.
+    expect(publishButton()).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Reload the notice' }));
+    await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
+    expect(box.value).toBe('## Theirs\nTheir text.');
+  });
+
+  it('a refusal that is not a 409 (500) is still cleared by the next edit, as before', async () => {
+    let fail = true;
+    server.use(
+      http.post(api('/admin/privacy'), () =>
+        fail ? apiError(500, 'SERVER_ERROR', 'Boom.') : undefined,
+      ),
+    );
+    const { box, user } = await openEditor();
+    setText(box, '## Mine\nMy text.');
+    await confirmPublish(user);
+    expect(await screen.findByText('Not published', {}, WAIT)).toBeVisible();
+    fail = false;
+    setText(box, '## Mine\nMy text, again.');
+    expect(screen.queryByText('Not published')).not.toBeInTheDocument();
+    expect(publishButton()).toBeEnabled();
+    await confirmPublish(user);
+    expect(await screen.findByText(/^Published version /)).toBeVisible();
+  });
+
+  it('while a publication is on its way the dialog stays (Esc and Keep editing wait for it)', async () => {
+    const release = holdPublications();
+    const { box, user } = await openEditor();
+    setText(box, '## Mine\nMy text.');
+    await confirmPublish(user);
+    const dialog = screen.getByRole('alertdialog');
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Publish new version' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      ),
+    );
+    await user.keyboard('{Escape}');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByRole('alertdialog')).toBeVisible();
+    release();
+    expect(await screen.findByText(/^Published version /)).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  });
+
+  it('an edit while a publication is on its way does not drop it: the toast shows and the next one goes', async () => {
+    let posts = 0;
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/admin/privacy'))
+        posts++;
+    });
+    const release = holdPublications();
+    const { box, user } = await openEditor();
+    setText(box, '## One\nFirst.');
+    await confirmPublish(user);
+    await waitFor(() => expect(posts).toBe(1));
+    // Behind the dialog (a script, an extension, assistive tech): the text changes mid-flight.
+    setText(box, '## One\nFirst, changed.');
+    release();
+    expect(await screen.findByText(/^Published version /)).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    // Not stuck: the next publication is sent.
+    setText(box, '## Two\nSecond.');
+    await confirmPublish(user);
+    await waitFor(() => expect(posts).toBe(2));
+    server.events.removeAllListeners();
+    await waitFor(() => expect(db.privacyVersions).toHaveLength(2));
+  });
+
+  it('never flashes the "someone else published" message for its own publication', async () => {
+    const seen: string[] = [];
+    const watcher = new MutationObserver(() => {
+      if (STALE.test(document.body.textContent)) seen.push('stale');
+    });
+    watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+    try {
+      const { box, user } = await openEditor();
+      setText(box, '## Mine\nMy text.');
+      await confirmPublish(user);
+      expect(await screen.findByText(/^Published version /)).toBeVisible();
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    } finally {
+      watcher.disconnect();
+    }
+    expect(seen).toEqual([]);
+  });
+});

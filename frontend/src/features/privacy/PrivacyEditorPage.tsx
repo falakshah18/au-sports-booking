@@ -110,14 +110,22 @@ export default function PrivacyEditorPage() {
     : cleaned.length > MAX_LENGTH
       ? `Keep the privacy notice to ${MAX_LENGTH.toLocaleString('en-IN')} characters or fewer.`
       : null;
-  // The built-in notice counts as the current text too: publishing it untouched would only ask
-  // everyone to agree again to what they already read (raters, 22 Dec 2026).
-  const unchanged = cleaned === normalise(currentText);
+  /** The text is what everyone reads now: the published version, else the built-in notice. */
+  const sameAsCurrent = cleaned === normalise(currentText);
+  // A published version can't be published again untouched: that would only ask everyone to agree
+  // again to what they already read (raters, 22 Dec 2026). Before the first publication the
+  // built-in notice can be published as it is, which puts it on record as the first version
+  // (review of #354, 23 Dec 2026).
+  const unchanged = current.body !== null && sameAsCurrent;
   const basedOn = draft !== null && draftBase !== null ? draftBase : current.version;
-  const stale = isApiError(publish.error, 'PRIVACY_VERSION_CHANGED') || basedOn !== current.version;
+  const stale409 = isApiError(publish.error, 'PRIVACY_VERSION_CHANGED');
+  const stale = stale409 || basedOn !== current.version;
 
   function edit(next: string | null) {
-    publish.reset();
+    // Not while a publication is on its way (a reset drops its toast and leaves `sending` set), and
+    // never a 409: it stays until Reload, so Publish cannot go out again on the old version (review
+    // of #354, 23 Dec 2026). Any other refusal is cleared by the next edit.
+    if (!sending.current && !publish.isPending && !stale409) publish.reset();
     if (next === null) {
       kept.clear();
       setShowRestored(false);
@@ -276,7 +284,11 @@ export default function PrivacyEditorPage() {
         tone="default"
         loading={publish.isPending}
         onConfirm={submit}
-        onCancel={() => setConfirming(false)}
+        // The dialog waits for a publication on its way: closed, the text could be edited and the
+        // edit then lost when the reply came (review of #354, 23 Dec 2026).
+        onCancel={() => {
+          if (!sending.current) setConfirming(false);
+        }}
         body={
           <>
             <p className="text-slate">
@@ -289,7 +301,7 @@ export default function PrivacyEditorPage() {
         }
       />
       <UnsavedChangesGuard
-        when={draft !== null && !unchanged}
+        when={draft !== null && !sameAsCurrent}
         what="the privacy notice"
         onLeave={() => kept.clear()}
       />
