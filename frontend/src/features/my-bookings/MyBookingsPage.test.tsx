@@ -109,7 +109,7 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     ).toMatch(/^\/book\?sport=1&date=\d{4}-\d{2}-\d{2}$/);
   });
 
-  it('puts the games still to play above an office cancellation, soonest first', async () => {
+  it('puts the booking made last first, with office cancellations below the games still to play', async () => {
     const on = (date: string, start: string, end: string) => ({
       start_time: `${date}T${start}:00+05:30`,
       end_time: `${date}T${end}:00+05:30`,
@@ -118,10 +118,18 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     server.use(
       http.get(api('/me/bookings'), () =>
         HttpResponse.json<MyBookings>({
-          // Latest first on purpose: the page decides the order, not the answer's order.
+          // Soonest first on purpose: the page decides the order, not the answer's order.
           upcoming: [
-            fakeBooking({ id: 'late', ...on('2026-12-11', '19:00', '20:00') }),
-            fakeBooking({ id: 'soon', ...on('2026-12-11', '16:00', '17:00') }),
+            fakeBooking({
+              id: 'soon',
+              created_at: '2026-12-11T12:00:00+05:30',
+              ...on('2026-12-11', '16:00', '17:00'),
+            }),
+            fakeBooking({
+              id: 'made-last',
+              created_at: '2026-12-11T13:00:00+05:30',
+              ...on('2026-12-11', '19:00', '20:00'),
+            }),
           ],
           past: [
             fakeBooking({
@@ -135,7 +143,7 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
         }),
       ),
     );
-    renderPage();
+    renderPage(makeMe({ role: 'admin' }));
     const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
     expect(
       within(list)
@@ -146,7 +154,70 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
       within(within(list).getByRole('list', { name: 'Today, Friday 11 December' }))
         .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent),
+    ).toEqual(['7:00 – 8:00 PM', '4:00 – 5:00 PM']);
+  });
+
+  it('keeps the sooner game first when two bookings were made at the same time', async () => {
+    const on = (date: string, start: string, end: string) => ({
+      booking_date: date,
+      start_time: `${date}T${start}:00+05:30`,
+      end_time: `${date}T${end}:00+05:30`,
+    });
+    const made = '2026-12-11T13:00:00+05:30';
+    server.use(
+      http.get(api('/me/bookings'), () =>
+        HttpResponse.json<MyBookings>({
+          // Latest start first on purpose: the page keeps the sooner game first on a tie.
+          upcoming: [
+            fakeBooking({ id: 'late', created_at: made, ...on('2026-12-11', '19:00', '20:00') }),
+            fakeBooking({ id: 'soon', created_at: made, ...on('2026-12-11', '16:00', '17:00') }),
+          ],
+          past: [],
+          server_time: mockNow().toISOString(),
+        }),
+      ),
+    );
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
+    expect(
+      within(list)
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent),
     ).toEqual(['4:00 – 5:00 PM', '7:00 – 8:00 PM']);
+  });
+
+  it('puts a booking made later above an older one on an earlier day', async () => {
+    server.use(
+      http.get(api('/me/bookings'), () =>
+        HttpResponse.json<MyBookings>({
+          upcoming: [
+            fakeBooking({
+              id: 'older-today',
+              created_at: '2026-12-10T10:00:00+05:30',
+              booking_date: '2026-12-11',
+              start_time: '2026-12-11T17:00:00+05:30',
+              end_time: '2026-12-11T18:00:00+05:30',
+            }),
+            fakeBooking({
+              id: 'made-last-tomorrow',
+              created_at: '2026-12-11T14:00:00+05:30',
+              booking_date: '2026-12-12',
+              start_time: '2026-12-12T09:00:00+05:30',
+              end_time: '2026-12-12T10:00:00+05:30',
+            }),
+          ],
+          past: [],
+          server_time: mockNow().toISOString(),
+        }),
+      ),
+    );
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
+    expect(
+      within(list)
+        .getAllByRole('heading', { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual(['Tomorrow, Saturday 12 December', 'Today, Friday 11 December']);
   });
 
   it('hides Cancel and explains once the cancellation cutoff has passed', async () => {

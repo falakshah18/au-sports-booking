@@ -13,6 +13,22 @@ export function dayHeading(date: IsoDate, today: IsoDate | undefined): string {
   return long;
 }
 
+/**
+ * The booking made most recently first (`created_at`), so one made just now sits at the top.
+ * When two were made at the same instant, or the timestamp is unusable, the sooner game comes
+ * first and then the id, so the order never changes between replies.
+ */
+export function newestBookingFirst(a: Booking, b: Booking): number {
+  const made = createdMs(b.created_at) - createdMs(a.created_at);
+  if (made !== 0) return made;
+  return Date.parse(a.start_time) - Date.parse(b.start_time) || a.id.localeCompare(b.id);
+}
+
+function createdMs(createdAt: string): number {
+  const ms = Date.parse(createdAt);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
 /** Bookings grouped by their day, keeping the order they come in. */
 export function groupByDay(bookings: readonly Booking[]): Array<[IsoDate, Booking[]]> {
   const groups = new Map<IsoDate, Booking[]>();
