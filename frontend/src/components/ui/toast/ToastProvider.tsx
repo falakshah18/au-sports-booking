@@ -1,5 +1,13 @@
 import { X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/cn';
 import {
@@ -8,7 +16,7 @@ import {
   type ToastApi,
   type ToastOptions,
 } from './toastContext';
-import { useToastHost } from './toastHost';
+import { REGION_READY_MS, slotKey, useToastHosts } from './toastHost';
 
 interface ToastItem extends ToastOptions {
   id: string;
@@ -23,13 +31,30 @@ type Placement = HTMLElement | null | 'moved';
 const MAX_TOASTS = 3;
 let toastCounter = 0;
 
+/**
+ * Is `home` (a sheet's slot, or the page: null) under an open modal dialog it is not inside? Then
+ * a screen reader does not read its live regions: a sheet opened in the same update covers them.
+ */
+function coveredByDialog(home: HTMLElement | null): boolean {
+  const dialogs = document.querySelectorAll('[aria-modal="true"]');
+  const top = dialogs[dialogs.length - 1];
+  return top !== undefined && (home === null || !top.contains(home));
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   // Time left per toast, kept here so a toast that moves into or out of a sheet (and so mounts
   // again) keeps its countdown instead of starting over.
   const [timeLeft] = useState(() => new Map<string, number>());
-  // While a sheet is open, its slot above the footer (Sheet.tsx); otherwise null.
-  const host = useToastHost();
+  // Every open sheet's slot above its footer (Sheet.tsx), top-most last. Each keeps its live
+  // regions, also under another sheet (review of #354, shared-r2-1); toasts go in the top one.
+  const slots = useToastHosts();
+  const host = slots[slots.length - 1] ?? null;
+  // Slots whose live regions have been in the page for REGION_READY_MS: text added to a region in
+  // the frame it arrived is not reliably read out. The page's own regions are always ready.
+  const [readySlots] = useState(() => new WeakSet<HTMLElement>());
+  const [, setReadyCount] = useState(0);
+  const hostReady = host === null || readySlots.has(host);
   // A toast is read out when it is added to a live region that is already in the page. It sits in
   // the live regions of the place it was read out in, and beside them (not read out again) once
   // a sheet opening or closing moves it (review of #354, shared-1). Noted after each commit
@@ -65,37 +90,67 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }
   }, [toasts, timeLeft]);
 
+  // A new sheet's regions become ready a moment after they arrive; a toast held for it shows then.
+  useLayoutEffect(() => {
+    const timers = slots
+      .filter((slot) => !readySlots.has(slot))
+      .map((slot) =>
+        window.setTimeout(() => {
+          readySlots.add(slot);
+          setReadyCount((count) => count + 1);
+        }, REGION_READY_MS),
+      );
+    return () => {
+      for (const timer of timers) window.clearTimeout(timer);
+    };
+  }, [slots, readySlots]);
+
   // After each change, note where each toast now sits. A sheet that closed in this same update
-  // (a toast shown and the sheet closed in one handler, as CancelSpotSheet and BookPage do) has
-  // already taken its slot out of the page: nothing in it was read out, so nothing is noted, and
-  // the next render puts the new toast in the page's live regions, which never left the page.
+  // (a toast shown and the sheet closed in one handler, as CancelSpotSheet, BookPage and
+  // CancelBookingSheet do) has already taken its slot out of the page: nothing in it was read out,
+  // so nothing is noted, and the next render puts the new toast in the live regions of the page or
+  // of the sheet underneath, which were already in the page. Nor is anything noted while another
+  // dialog covers the regions (a sheet opened in this same update): the toast then waits for that
+  // sheet's regions to be ready.
   useLayoutEffect(() => {
     if (host && !host.isConnected) return;
+    const heard = hostReady && !coveredByDialog(host);
     const showing = new Set(toasts.map((toast) => toast.id));
     for (const id of placed.keys()) {
       if (!showing.has(id)) placed.delete(id);
     }
     for (const id of showing) {
       const where = placed.get(id);
-      placed.set(id, where === undefined || where === host ? host : 'moved');
+      if (where === undefined) {
+        if (heard) placed.set(id, host);
+      } else if (where !== host) {
+        placed.set(id, 'moved');
+      }
     }
-  }, [toasts, host, placed]);
+  }, [toasts, host, hostReady, placed]);
 
   const api = useMemo<ToastApi>(() => ({ show, dismiss }), [show, dismiss]);
 
-  const readOutHere = (toast: ToastItem) => {
-    const where = placed.get(toast.id);
-    return where === undefined || where === host;
-  };
-  const byTone = (items: ToastItem[]) => [
-    ...items.filter((toast) => toast.tone === 'danger'),
-    ...items.filter((toast) => toast.tone !== 'danger'),
-  ];
   const showing = {
-    moved: byTone(toasts.filter((toast) => !readOutHere(toast))),
-    errors: toasts.filter((toast) => readOutHere(toast) && toast.tone === 'danger'),
-    others: toasts.filter((toast) => readOutHere(toast) && toast.tone !== 'danger'),
+    moved: [] as ToastItem[],
+    errors: [] as ToastItem[],
+    others: [] as ToastItem[],
   };
+  for (const toast of toasts) {
+    const where = placed.get(toast.id);
+    if (where === host || (where === undefined && hostReady)) {
+      // Not read out yet, or read out here: in the live regions.
+      (toast.tone === 'danger' ? showing.errors : showing.others).push(toast);
+    } else if (where !== undefined) {
+      // Read out elsewhere; a sheet opening or closing moved it here.
+      showing.moved.push(toast);
+    }
+    // Else it waits (REGION_READY_MS) for the regions of the sheet that just opened.
+  }
+  showing.moved = [
+    ...showing.moved.filter((toast) => toast.tone === 'danger'),
+    ...showing.moved.filter((toast) => toast.tone !== 'danger'),
+  ];
   const none = { moved: [], errors: [], others: [] };
   const region = 'flex w-full flex-col items-center gap-2';
   const card = (toast: ToastItem) => (
@@ -140,15 +195,40 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       >
         {stack(host ? none : showing)}
       </div>
-      {host &&
-        // A sheet is open: the toasts sit inside it, just above its buttons, so they never cover
-        // them and are inside its focus trap (raters, 22 Dec 2026).
+      {slots.map((slot) =>
+        // A sheet is open: the toasts sit inside the top one, just above its buttons, so they never
+        // cover them and are inside its focus trap (raters, 22 Dec 2026). The sheets under it keep
+        // their (empty) live regions in the page.
         createPortal(
-          <div className="flex flex-col items-center px-5 pt-2 md:px-6">{stack(showing)}</div>,
-          host,
-        )}
+          <div className="flex flex-col items-center px-5 pt-2 md:px-6">
+            {stack(slot === host ? showing : none)}
+          </div>,
+          slot,
+          slotKey(slot),
+        ),
+      )}
     </ToastContext>
   );
+}
+
+/**
+ * Where keyboard focus goes when a toast's own "Dismiss message" button removes it (review of #354,
+ * round 3): back to the control it came from, if that is still on screen and, for a toast in a
+ * sheet, in that sheet; else the sheet; else the page heading. Never <body>, never behind a sheet.
+ */
+function focusAfterDismiss(card: HTMLElement, cameFrom: HTMLElement | null) {
+  const dialog = card.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+  const tryFocus = (target: HTMLElement | null | undefined) => {
+    if (!target?.isConnected || card.contains(target)) return false;
+    if (dialog && !dialog.contains(target)) return false;
+    target.focus({ preventScroll: true });
+    return document.activeElement === target;
+  };
+  if (tryFocus(cameFrom) || tryFocus(dialog)) return;
+  const heading =
+    document.querySelector<HTMLElement>('main h1') ?? document.querySelector<HTMLElement>('main');
+  if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+  tryFocus(heading);
 }
 
 function Toast({
@@ -165,6 +245,19 @@ function Toast({
   // toast pushes the oldest out after three.
   const total = duration ?? (tone === 'danger' ? Infinity : action ? 8000 : 5000);
   const [paused, setPaused] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  // The control focus came from when it moved into this toast (Tab, or a screen reader).
+  const cameFrom = useRef<HTMLElement | null>(null);
+
+  function close() {
+    const card = cardRef.current;
+    const active = document.activeElement;
+    // Only when focus is on this toast (or already lost): a mouse click elsewhere keeps its focus.
+    if (card && (card.contains(active) || !active || active === document.body)) {
+      focusAfterDismiss(card, cameFrom.current);
+    }
+    onDismiss(id);
+  }
 
   useEffect(() => {
     if (paused || !Number.isFinite(total)) return;
@@ -182,9 +275,16 @@ function Toast({
 
   return (
     <div
+      ref={cardRef}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
+      onFocus={(event) => {
+        setPaused(true);
+        const from = event.relatedTarget;
+        if (from instanceof HTMLElement && !event.currentTarget.contains(from)) {
+          cameFrom.current = from;
+        }
+      }}
       onBlur={() => setPaused(false)}
       className={cn(
         // flex-wrap: at large text the buttons go under the message instead of squeezing it.
@@ -209,7 +309,7 @@ function Toast({
         )}
         <button
           type="button"
-          onClick={() => onDismiss(id)}
+          onClick={close}
           aria-label="Dismiss message"
           className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-white/80 hover:bg-white/10 hover:text-white"
         >
