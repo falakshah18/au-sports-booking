@@ -8,7 +8,7 @@ The sports office cancelled your booking:
 
 Reason: “The court floor is being repaired.”
 
-These bookings don't count towards your daily limit, so you can book another time.
+This booking doesn't count towards your daily limit, so you can book another time.
 
 Book another time: https://sports.ahduni.edu.in/book
 

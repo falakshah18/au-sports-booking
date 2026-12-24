@@ -36,7 +36,7 @@ Product owner, 22 Dec 2026 ([ADR-019](05-decisions/ADR-019-privacy-notice-in-app
 
 - [ ] **Migration 0028** runs on Cloud SQL (it adds `users.privacy_accepted_at` and `users.privacy_version`, both empty for every existing row). The migrate job runs it before the api is updated; check the job log afterwards.
 - [ ] **Tell the Sports Office that everyone agrees once more.** Nobody has a privacy agreement on file yet, so at their next visit every student, and every staff member who books, is sent to `/terms` once ("Please agree to the new privacy notice") and cannot book or send photos until they tick. Approvals and desk renewals are not held up. An app still open from before the deploy gets an error on agree until its "Reload" update toast is tapped ([ADR-015](05-decisions/ADR-015-installable-app-service-worker.md)).
-- [ ] **Super admins know that publishing asks everyone again.** Each publication on Privacy notice or Rules & regulations now sends everyone back to `/terms`; an unchanged text publishes nothing. Publish the approved notice and terms (item 39) together, so people agree only once.
+- [ ] **Super admins know that publishing asks everyone again.** Each publication on Privacy notice or Rules & regulations now sends everyone back to `/terms`; an unchanged text publishes nothing. The editor will not publish the built-in notice untouched: edit it (the approved wording) first (24 Dec 2026, [open item 56](06-open-items.md)). Publish the approved notice and terms (item 39) together, so people agree only once.
 
 **Still to check:**
 - A test email reaching an `@ahduni.edu.in` inbox and an outside inbox, inbox not spam (#297).
@@ -68,7 +68,7 @@ Steps 1 and 2 were the blockers. Steps 1, 2, 3 and 5 are done by the project own
 - [x] Open the Firebase console and select the `sportsbooking-ahduni` project.
 - [x] Click the gear icon, then **Usage and billing**, then **Modify plan**.
 - [x] Choose **Blaze** and attach a billing account.
-- Cost: about $10 a month at list prices ([ADR-016](05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)); not checked against a real bill.
+- Cost: about ₹1,050 a month before GST (USD 11.36 at Mumbai list prices, almost all Cloud SQL), ₹12,900 for 2027 in the Expected scenario ([cost model](07-operations/cost-model.md), [ADR-016](05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)); not yet checked against a real bill.
 - Why: Cloud Run and Cloud SQL need billing, so nothing deploys without it.
 
 ## 2. Set up the sending mailbox (issue #297)
@@ -146,6 +146,14 @@ bash deploy/gcp/deploy.sh
 
 - [ ] The sports office runs user acceptance testing (UAT) and signs off.
 - [ ] Transfer the project and billing to Ahmedabad University.
+
+Billing and monitoring (from the [cost model](07-operations/cost-model.md#8-optimisation-ranked), 22 Dec 2026; open item 52):
+
+- [ ] Raise or remove the Firebase spend cap on Cloud Run (₹100 a month) before 1 Jan 2027; it was lifted for December 2026 only.
+- [ ] Raise the budget alert from ₹500 to about ₹1,500 a month.
+- [ ] Destroy the two disabled secret versions (`database-url` v1, `smtp-password` v1).
+- [ ] Delete the leftover Cloud Run job `worker`.
+- [x] Uptime check `api-health` points at `/api/v1/health` (corrected 23 Dec 2026).
 
 ---
 

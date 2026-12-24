@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { StaffBookingTag } from '@/components/StaffBookingTag';
 import { controlClasses } from '@/components/ui';
 import type { RosterCourt } from '@/lib/api/types';
@@ -9,13 +9,15 @@ import { courtLabel, playerName, type SelectedSlot } from './boardModel';
 
 export interface PlayerSearchProps {
   courts: RosterCourt[];
-  onPick: (slot: SelectedSlot) => void;
+  /** `from`: the search box, where focus is when the roster that opens closes again. */
+  onPick: (slot: SelectedSlot, from: HTMLInputElement | null) => void;
 }
 
 /** "Find a student by name" (AD02): lists today's matching players; picking one opens that roster. */
 export function PlayerSearch({ courts, onPick }: PlayerSearchProps) {
   const [query, setQuery] = useState('');
   const resultsId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const q = query.trim().toLowerCase();
   const searching = q.length >= 2;
   const matches = searching
@@ -33,7 +35,7 @@ export function PlayerSearch({ courts, onPick }: PlayerSearchProps) {
     : [];
 
   return (
-    <div className="relative w-full lg:w-80">
+    <div className="relative w-full sm:w-72 lg:w-80">
       <Search
         aria-hidden="true"
         size={20}
@@ -41,6 +43,7 @@ export function PlayerSearch({ courts, onPick }: PlayerSearchProps) {
         className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-slate"
       />
       <input
+        ref={inputRef}
         type="search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
@@ -70,8 +73,15 @@ export function PlayerSearch({ courts, onPick }: PlayerSearchProps) {
                 <li key={player.booking_id} className="border-b border-line last:border-b-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      onPick({ venueId: court.venue_id, start: slot.start });
+                    onClick={(event) => {
+                      // The results close when one is picked (review of #354, round 3): focus
+                      // goes back to the search box first, never to <body> (and a roster sheet
+                      // opened from here returns there when it closes).
+                      const active = document.activeElement;
+                      if (!active || active === document.body || active === event.currentTarget) {
+                        inputRef.current?.focus();
+                      }
+                      onPick({ venueId: court.venue_id, start: slot.start }, inputRef.current);
                       setQuery('');
                     }}
                     className="flex w-full flex-col items-start px-4 py-2.5 text-left hover:bg-paper"

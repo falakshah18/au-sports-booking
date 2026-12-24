@@ -60,8 +60,10 @@
   /* Typography: Playfair Display stands in for Zarah (page titles & greetings only),
      Source Sans 3 stands in for Bliss 2 (everything else). Self-hosted via @fontsource. */
   --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
-  /* ahduni.edu.in's body face: long reading pages (terms) use it, loaded only there. */
-  --font-au-body: 'Roboto', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Long reading pages (terms, privacy, the status notices). Was Roboto, ahduni.edu.in's body face:
+     a third font, loaded at 400 only, so its 600 headings were drawn as faux bold (raters, 22 Dec
+     2026). Now the app's own body font. */
+  --font-au-body: var(--font-sans);
   --font-sans:
     'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     sans-serif;
@@ -85,6 +87,8 @@
   --spacing-sidebar: 248px;
   --spacing-appbar: 56px;
   --spacing-tabbar: 64px;
+  /* ID checks' fixed decision bar: 12 px padding, a 52 px button, 12 px padding and a 1 px rule. */
+  --spacing-actionbar: 77px;
 }
 
 @layer base {
@@ -114,9 +118,49 @@
     border-radius: 4px;
   }
 
+  /* Toasts sit above the mobile bottom tabs only on pages that show them (ToastProvider). */
+  :root:has([data-bottom-tabs]) {
+    --toast-offset: var(--spacing-tabbar);
+  }
+
+  /* ...and above a decision bar (Approve / Reject), so a toast never covers the next decision
+     (raters, 22 Dec 2026). On a short screen the phone bar joins the page, so only the tabs count. */
+  :root:has([data-action-bar]) {
+    --toast-offset: calc(var(--spacing-tabbar) + var(--spacing-actionbar));
+    --toast-offset-lg: calc(var(--spacing-actionbar) + 1.5rem);
+  }
+  @media (max-height: 500px) {
+    :root:has([data-action-bar]) {
+      --toast-offset: var(--spacing-tabbar);
+    }
+    /* Staff pages (StaffLayout's [data-staff-shell]): the tabs and the decision bars join the page
+       too, so a toast sits on the bottom edge (it floated 64 px up over the page). Student tabs
+       stay fixed, so student pages keep the lift. After the rule above: same specificity. */
+    :root:has([data-staff-shell]) {
+      --toast-offset: 0px;
+    }
+  }
+
+  /* Booking rules' save bar (two rows on a phone, about 100 px) sits on the bottom tabs: keep a
+     focused field clear of both (WCAG 2.4.11; raters, 22 Dec 2026). On a short screen the bar
+     joins the page and the default padding applies. */
+  @media (min-height: 501px) {
+    :root:has([data-save-bar]) {
+      scroll-padding-bottom: calc(var(--spacing-tabbar) + 8rem);
+    }
+  }
+
   /* On AU-red bars the ring turns white so it stays visible. */
   .on-dark :focus-visible {
     outline-color: var(--color-white);
+  }
+
+  /* The page heading (RouteAnnouncer) and <main> (skip link) are focused by script so the next
+     Tab starts in the page; they are not controls, so no ring (engines drew one on every
+     redirect). Every control keeps its ring above. */
+  h1[tabindex='-1']:focus,
+  main[tabindex='-1']:focus {
+    outline: none;
   }
 
   /* Student and staff panels: warm paper ground and 6px corners on every control. */

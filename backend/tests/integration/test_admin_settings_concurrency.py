@@ -7,6 +7,7 @@ row's ``before`` is what the other save left.
 
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -192,3 +193,77 @@ async def test_parallel_saves_of_different_settings_keep_both(
         ],
         key=str,
     )
+
+
+# --- Two editors on the same page version (raters, 22 Dec 2026) --------------------------------
+
+
+async def _opened_at(committed_db: CommittedDb) -> str:
+    """The ``updated_at`` a page opened now would send as ``based_on_updated_at``."""
+    async with committed_db.session() as check:
+        return (await get_system_settings(check)).updated_at.isoformat()
+
+
+@pytest.mark.parametrize(
+    ("first_body", "second_body"),
+    [
+        ({"max_block_series_days": 91}, {"max_block_series_days": 274}),
+        ({"default_daily_quota": 2}, {"advance_booking_days": 3}),
+    ],
+    ids=["same rule", "different rules"],
+)
+async def test_two_saves_from_the_same_page_version_one_wins_one_is_told(
+    committed_db: CommittedDb,
+    test_config: AppConfig,
+    first_body: dict[str, Any],
+    second_body: dict[str, Any],
+) -> None:
+    first, second = await _setup(committed_db, admins=2)
+    app = _app_on(committed_db, test_config)
+    base = await _opened_at(committed_db)
+    barrier = asyncio.Barrier(2)
+
+    async def save(admin: User, body: dict[str, Any]) -> httpx.Response:
+        async with _client_for(admin, app) as client:
+            await barrier.wait()
+            return await client.patch(SETTINGS, json={**body, "based_on_updated_at": base})
+
+    outcomes = await run_concurrently(save(first, first_body), save(second, second_body))
+
+    responses = [o for o in outcomes if isinstance(o, httpx.Response)]
+    assert len(responses) == 2, outcomes
+    assert sorted(r.status_code for r in responses) == [200, 409], [r.text for r in responses]
+    loser = next(r for r in responses if r.status_code == 409)
+    assert loser.json()["error_code"] == "SETTINGS_CHANGED"
+    # Exactly one save was written and audited: the winner's.
+    winner_body = first_body if responses[0].status_code == 200 else second_body
+    (details,) = await _audit_details(committed_db)
+    assert details["after"] == winner_body
+
+
+async def test_a_save_waiting_for_the_lock_is_refused_when_the_holder_commits_a_change(
+    committed_db: CommittedDb, test_config: AppConfig
+) -> None:
+    """The check runs after the row lock, so a save that waited sees the committed version."""
+    (admin,) = await _setup(committed_db, admins=1)
+    app = _app_on(committed_db, test_config)
+    base = await _opened_at(committed_db)
+
+    async with committed_db.session() as other, _client_for(admin, app) as client:
+        row = await get_system_settings_for_update(other)
+        row.expiry_reminder_days = 14
+        row.updated_at = row.updated_at + timedelta(seconds=1)
+        await other.flush()
+
+        request = asyncio.create_task(
+            client.patch(SETTINGS, json={"expiry_reminder_days": 21, "based_on_updated_at": base})
+        )
+        done, _ = await asyncio.wait({request}, timeout=STILL_WAITING_SECONDS)
+        assert not done, "the PATCH did not wait for the row lock"
+
+        await other.commit()
+        resp = await asyncio.wait_for(request, timeout=10)
+
+    assert (resp.status_code, resp.json()["error_code"]) == (409, "SETTINGS_CHANGED"), resp.text
+    async with committed_db.session() as check:
+        assert (await get_system_settings(check)).expiry_reminder_days == 14

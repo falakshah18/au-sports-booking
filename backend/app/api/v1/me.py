@@ -144,10 +144,16 @@ MAX_FORM_FIELDS: Final = 7
 
 
 async def _read_photo(value: object, side: str) -> bytes:
-    """The bytes of an uploaded file part, reading at most one byte over the 5 MB limit."""
+    """The bytes of an uploaded file part, reading at most one byte over the 5 MB limit.
+
+    A missing photo names its side in ``details`` too, like every refusal of one photo.
+    """
     if not isinstance(value, UploadFile):
         raise ApiError(
-            400, ErrorCode.INVALID_ID_CARD_FILE, f"The {side} photo is missing. Please choose one."
+            400,
+            ErrorCode.INVALID_ID_CARD_FILE,
+            f"The {side} photo is missing. Please choose one.",
+            details={"side": side},
         )
     return await value.read(MAX_FILE_BYTES + 1)
 

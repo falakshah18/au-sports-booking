@@ -395,6 +395,22 @@ describe('booking error table (error-handling.md)', () => {
       'This option is turned off by the sports office right now.',
     );
   });
+
+  // Raters, 22 Dec 2026: cancelling in a second tab after the first said "too late to cancel".
+  it('a booking cancelled already (another tab, or staff) says so, not "too late"', () => {
+    expect(cancelErrorMessage(fail('BOOKING_ALREADY_CANCELLED', 409))).toBe(
+      'This booking is already cancelled.',
+    );
+  });
+
+  it('QUOTA_EXCEEDED for another day names that day and points to another sport or day', () => {
+    const notice = bookingErrorNotice(fail('QUOTA_EXCEEDED'), court, target, 'on Sat, 12 Dec');
+    expect(notice?.title).toBe("You've used all your bookings on Sat, 12 Dec.");
+    expect(notice?.text).toBe(
+      'The times now show “Limit reached”. Try another sport or another day.',
+    );
+    expect(notice?.text).not.toMatch(/tomorrow/);
+  });
 });
 
 describe('cancel and undo boundaries, to the millisecond (Rule 6)', () => {

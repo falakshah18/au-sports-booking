@@ -3,11 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { submitOnboarding } from '@/lib/api/endpoints';
 import type * as Endpoints from '@/lib/api/endpoints';
+import { LATCH_MS } from '@/components/ui/Button';
 import { ApiError } from '@/lib/api/client';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Me } from '@/lib/api/types';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
-import { clearOnboardingDraft } from './draft';
+import { clearOnboardingDraft, draftTabId, setDraftStoreForTests, type StoredDraft } from './draft';
 import { prepareIdPhoto } from './imagePipeline';
 import type * as ImagePipeline from './imagePipeline';
 import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT } from './PhotosPage';
@@ -47,6 +48,7 @@ function renderPhotos(me: Me = NEW_STUDENT) {
 }
 
 beforeEach(() => {
+  setDraftStoreForTests(null);
   sessionStorage.clear();
   clearOnboardingDraft();
   Object.defineProperty(URL, 'createObjectURL', {
@@ -237,7 +239,7 @@ describe('PhotosPage (S03)', () => {
   it('keeps the student on the page with a plain message when sending fails', async () => {
     const user = userEvent.setup();
     vi.mocked(submitOnboarding).mockRejectedValue(
-      new ApiError(400, 'INVALID_ID_CARD_FILE', 'bad file'),
+      new ApiError(400, 'INVALID_ID_CARD_FILE', 'Your photos could not be read.'),
     );
     // A rejected student: details come from the earlier submission, the reason is repeated.
     renderPhotos(
@@ -261,9 +263,8 @@ describe('PhotosPage (S03)', () => {
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 
     // Error on the tiles; both photos are kept for a retake.
-    expect(
-      await screen.findAllByText('Please upload a JPEG, PNG or WebP photo under 5 MB.'),
-    ).toHaveLength(2);
+    // No side named: both tiles, with the API's words.
+    expect(await screen.findAllByText('Your photos could not be read.')).toHaveLength(2);
     expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Retake\s*the back photo/ })).toBeInTheDocument();
     expect(screen.queryByText('Waiting page')).not.toBeInTheDocument();
@@ -334,6 +335,8 @@ describe('PhotosPage (S03)', () => {
       await screen.findByRole('button', { name: /Retake\s*the front photo/ }),
     ).toBeInTheDocument();
     expect(screen.queryByText(wait)).not.toBeInTheDocument();
+    // Past Button's double-tap latch (LATCH_MS) from the first, refused tap.
+    await new Promise((resolve) => setTimeout(resolve, LATCH_MS + 50));
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
     expect(await screen.findByText('Waiting page')).toBeInTheDocument();
     expect((vi.mocked(submitOnboarding).mock.calls[0][0].front_image as File).name).toBe(
@@ -368,6 +371,9 @@ describe('PhotosPage (S03)', () => {
     await fillAndSend(user);
     expect(await screen.findByText("Your photos weren't sent")).toBeInTheDocument();
 
+    // Button's double-tap latch (LATCH_MS) ignores taps for 300ms when the failure came back
+    // before the button had shown "Sending…"; a person reading the message takes longer.
+    await new Promise((resolve) => setTimeout(resolve, LATCH_MS + 50));
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
     expect(await screen.findByText('Waiting page')).toBeInTheDocument();
     expect(submitOnboarding).toHaveBeenCalledTimes(2);
@@ -380,7 +386,131 @@ describe('PhotosPage (S03)', () => {
     await fillAndSend(user);
 
     const button = await screen.findByRole('button', { name: 'Sending…' });
-    expect(button).toBeDisabled();
+    // Busy, not disabled: it keeps focus while the photos go (Button, raters A4 22 Dec 2026).
+    expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAttribute('aria-busy', 'true');
+  });
+});
+
+/*
+ * Raters, 22 Dec 2026: the fixed "Send for approval" bar hid the consent error (focus moved, the
+ * page did not scroll), and a tab the browser discarded while the camera was open lost the photos.
+ */
+describe('PhotosPage: errors in view, photos kept across a reload', () => {
+  it('scrolls the consent error into view, not just the box, when only the tick is missing', async () => {
+    const user = userEvent.setup();
+    const scrolled: Element[] = [];
+    const scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    renderPhotos();
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
+    await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
+    await screen.findByRole('button', { name: /Retake\s*the back photo/ });
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    const consent = screen.getByRole('checkbox', { name: CONSENT_TEXT });
+    expect(consent).toHaveFocus();
+    const error = screen.getByText('Tick the box to agree before you send your photos.');
+    expect(scrolled).toContain(error);
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
+  it('brings back the photos picked on this device before the tab was reloaded', async () => {
+    const kept: StoredDraft = {
+      userId: NEW_STUDENT.id,
+      tabId: draftTabId()!,
+      savedAt: Date.now(),
+      photos: { front: jpeg('front.jpg') },
+    };
+    setDraftStoreForTests({
+      get: vi.fn(() => Promise.resolve(kept)),
+      put: vi.fn(() => Promise.resolve()),
+      clear: vi.fn(() => Promise.resolve()),
+    });
+    renderPhotos();
+    expect(
+      await screen.findByRole('button', { name: /Retake\s*the front photo/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Add back side of your ID card' }),
+    ).toBeInTheDocument();
+  });
+
+  it("never shows another student's kept photos", async () => {
+    const clear = vi.fn(() => Promise.resolve());
+    setDraftStoreForTests({
+      get: vi.fn(() =>
+        Promise.resolve({
+          userId: 'u-someone-else',
+          tabId: draftTabId()!,
+          savedAt: Date.now(),
+          photos: { front: jpeg('front.jpg') },
+        }),
+      ),
+      put: vi.fn(() => Promise.resolve()),
+      clear,
+    });
+    renderPhotos();
+    await waitFor(() => expect(clear).toHaveBeenCalled());
+    expect(
+      screen.getByRole('button', { name: 'Add front side of your ID card' }),
+    ).toBeInTheDocument();
+  });
+
+  // Review of #354: the copy is for the tab that picked the photos, for an hour at most.
+  it.each([
+    ['made in another tab (or before the browser was closed)', 'another-tab-000000000000', 0],
+    ['older than an hour', 'this tab', 61 * 60_000],
+  ])('never shows a kept copy %s, and deletes it', async (_case, tab, ageMs) => {
+    const clear = vi.fn(() => Promise.resolve());
+    const kept: StoredDraft = {
+      userId: NEW_STUDENT.id,
+      tabId: tab === 'this tab' ? draftTabId()! : tab,
+      savedAt: Date.now() - ageMs,
+      photos: { front: jpeg('front.jpg') },
+    };
+    setDraftStoreForTests({
+      get: vi.fn(() => Promise.resolve(kept)),
+      put: vi.fn(() => Promise.resolve()),
+      clear,
+    });
+    renderPhotos();
+    await waitFor(() => expect(clear).toHaveBeenCalled());
+    expect(
+      screen.getByRole('button', { name: 'Add front side of your ID card' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Retake/ })).not.toBeInTheDocument();
+  });
+
+  it('the action bar pads the page by its own height, so a scrolled-to error lands above it', () => {
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ height: 184 } as DOMRect);
+    const position = vi
+      .spyOn(window, 'getComputedStyle')
+      .mockReturnValue({ position: 'fixed' } as CSSStyleDeclaration);
+    const { unmount } = renderPhotos();
+    const spacer = document.querySelector<HTMLElement>('[data-action-bar-spacer]')!;
+    expect(spacer.style.height).toBe('184px');
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('200px');
+    unmount();
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+    height.mockRestore();
+    position.mockRestore();
+  });
+
+  it('on a short screen the bar joins the page: no spacer and no extra padding', () => {
+    const position = vi
+      .spyOn(window, 'getComputedStyle')
+      .mockReturnValue({ position: 'static' } as CSSStyleDeclaration);
+    renderPhotos();
+    const spacer = document.querySelector<HTMLElement>('[data-action-bar-spacer]')!;
+    expect(spacer.style.height).toBe('0px');
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+    position.mockRestore();
   });
 });

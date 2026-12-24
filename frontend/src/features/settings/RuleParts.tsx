@@ -1,6 +1,15 @@
 import { ChevronDown, CircleAlert } from 'lucide-react';
-import { type ReactNode } from 'react';
+import { createContext, use, useId, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
+
+/** Ids of the sentence's error and help text, so each pill is described by them (WCAG 1.3.1). */
+const SentenceContext = createContext<{ errorId?: string; helpId?: string }>({});
+
+/** `aria-describedby` for a pill: the help always, the error only when the pill is invalid. */
+function useDescribedBy(invalid?: boolean): string | undefined {
+  const { errorId, helpId } = use(SentenceContext);
+  return [invalid ? errorId : undefined, helpId].filter(Boolean).join(' ') || undefined;
+}
 
 const pill =
   'min-h-11 rounded-au border bg-white font-semibold text-ink hover:border-slate ' +
@@ -26,15 +35,19 @@ export function PillSelect({
   onChange: (value: string) => void;
   changed?: boolean;
 }) {
+  const describedBy = useDescribedBy();
   return (
     <span className="relative inline-flex min-w-0 max-w-full">
       <select
         aria-label={label}
+        aria-describedby={describedBy}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
           pill,
-          'min-w-0 max-w-full appearance-none border-control py-1.5 pr-9 pl-3',
+          // pr-10: Firefox sizes a select from its regular-weight options, so the semibold value
+          // was cut under the chevron ("any number o"; raters, 22 Dec 2026).
+          'min-w-0 max-w-full appearance-none border-control py-1.5 pr-10 pl-3',
           changed && 'ring-2 ring-gold ring-offset-1',
         )}
       >
@@ -70,11 +83,13 @@ export function PillTime({
   changed?: boolean;
   step?: number;
 }) {
+  const describedBy = useDescribedBy(invalid);
   return (
     <input
       type="time"
       aria-label={label}
       aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       value={value}
       step={step}
       onChange={(e) => onChange(e.target.value)}
@@ -108,12 +123,14 @@ export function PillNumber({
   invalid?: boolean;
   changed?: boolean;
 }) {
+  const describedBy = useDescribedBy(invalid);
   return (
     <input
       type="number"
       inputMode="numeric"
       aria-label={label}
       aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       value={value}
       min={min}
       max={max}
@@ -138,18 +155,30 @@ export function RuleSentence({
   help?: ReactNode;
   error?: string;
 }) {
+  const id = useId();
+  const errorId = error ? `${id}-error` : undefined;
+  const helpId = help ? `${id}-help` : undefined;
   return (
     <div className="min-w-0 border-t border-line py-4 first:border-t-0 first:pt-1">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 text-[1.0625rem] text-ink">
-        {children}
-      </div>
+      <SentenceContext value={{ errorId, helpId }}>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 text-[1.0625rem] text-ink">
+          {children}
+        </div>
+      </SentenceContext>
       {error && (
-        <p className="mt-2 flex items-center gap-1.5 text-[0.9375rem] font-semibold text-danger">
-          <CircleAlert aria-hidden="true" size={16} strokeWidth={2} />
+        <p
+          id={errorId}
+          className="mt-2 flex items-start gap-1.5 text-[0.9375rem] font-semibold text-danger"
+        >
+          <CircleAlert aria-hidden="true" size={16} strokeWidth={2} className="mt-0.5 shrink-0" />
           {error}
         </p>
       )}
-      {help && <p className="mt-1.5 text-[0.9375rem] text-slate">{help}</p>}
+      {help && (
+        <p id={helpId} className="mt-1.5 text-[0.9375rem] text-slate">
+          {help}
+        </p>
+      )}
     </div>
   );
 }

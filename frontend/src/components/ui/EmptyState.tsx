@@ -42,7 +42,8 @@ export function EmptyState({
       <div className={cn(framed ? 'px-5 pt-5 pb-8' : 'border-t border-ink pt-5 pb-8', className)}>
         <div className="flex min-w-0 items-center gap-2.5">
           <Icon aria-hidden="true" size={22} strokeWidth={1.6} className="shrink-0 text-slate" />
-          <Title className="min-w-0 font-display text-[1.375rem] leading-[1.15] font-bold wrap-anywhere text-ink">
+          {/* Playfair 400, like the page titles (bold read as a different style; raters 22 Dec). */}
+          <Title className="min-w-0 font-display text-[1.375rem] leading-[1.15] font-normal wrap-anywhere text-ink">
             {title}
           </Title>
         </div>

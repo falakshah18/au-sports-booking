@@ -1,7 +1,9 @@
 """Hostile and unusual photos for ``process_id_card`` (security.md "ID card photos").
 
-Every case either becomes a clean WebP or is refused with ``400 INVALID_ID_CARD_FILE``; nothing
-may raise anything else (a 500) or let original bytes through. Images are built in memory.
+Every case either becomes a clean WebP or is refused with ``400 INVALID_ID_CARD_FILE`` naming the
+side in its message and in ``details.side``; nothing may raise anything else (a 500) or let
+original bytes through. Images are built in memory, at least 400 px on the short side when they
+are meant to be accepted.
 """
 
 import io
@@ -10,7 +12,7 @@ import struct
 import zlib
 
 import pytest
-from PIL import Image, ImageCms, ImageOps, features
+from PIL import Image, ImageCms, ImageFile, ImageOps, features
 
 from app.core.errors import ApiError, ErrorCode
 from app.services import id_card_images
@@ -18,6 +20,7 @@ from app.services.id_card_images import (
     MAX_FILE_BYTES,
     MAX_IMAGE_PIXELS,
     MAX_SIDE_PIXELS,
+    MIN_SHORT_SIDE_PIXELS,
     ProcessedImage,
     process_id_card,
     sniff_format,
@@ -32,9 +35,8 @@ def refused(data: bytes, side: str = "front") -> ApiError:
         process_id_card(data, side)  # type: ignore[arg-type]
     assert excinfo.value.status_code == 400
     assert excinfo.value.error_code == ErrorCode.INVALID_ID_CARD_FILE
-    assert f"The {side} photo" in excinfo.value.message or "Please send a JPEG" in (
-        excinfo.value.message
-    )
+    assert excinfo.value.message.startswith(f"The {side} photo ")
+    assert excinfo.value.details == {"side": side}
     return excinfo.value
 
 
@@ -53,7 +55,7 @@ def save(image: Image.Image, fmt: str, **params: object) -> bytes:
     return out.getvalue()
 
 
-def quadrants(size: tuple[int, int] = (80, 60)) -> Image.Image:
+def quadrants(size: tuple[int, int] = (640, 480)) -> Image.Image:
     width, height = size
     image = Image.new("RGB", size)
     image.paste(QUADRANTS[0], (0, 0, width // 2, height // 2))
@@ -96,7 +98,7 @@ def test_every_exif_orientation_is_applied_before_the_metadata_is_dropped(
     out = decoded(process_id_card(source, "front"))
 
     assert out.size == expected.size
-    assert out.size == ((60, 80) if orientation >= 5 else (80, 60))
+    assert out.size == ((480, 640) if orientation >= 5 else (640, 480))
     assert [nearest_quadrant(p) for p in corners(out)] == [
         nearest_quadrant(p) for p in corners(expected)
     ]
@@ -110,12 +112,12 @@ def test_an_invalid_orientation_leaves_the_photo_as_it_is(orientation: int) -> N
 
     out = decoded(process_id_card(source, "back"))
 
-    assert out.size == (80, 60)
+    assert out.size == (640, 480)
     assert [nearest_quadrant(p) for p in corners(out)] == [0, 1, 2, 3]
 
 
 def test_a_corrupt_exif_block_is_refused_or_ignored_never_a_crash() -> None:
-    source = imaging.encode((64, 48), "JPEG")
+    source = imaging.encode((640, 480), "JPEG")
     # Insert an APP1 "Exif" segment whose TIFF header is garbage, right after SOI.
     body = b"Exif\x00\x00MM\x00\x2a\xff\xff\xff\xff" + b"\x13" * 40
     segment = b"\xff\xe1" + struct.pack(">H", len(body) + 2) + body
@@ -126,7 +128,7 @@ def test_a_corrupt_exif_block_is_refused_or_ignored_never_a_crash() -> None:
     except ApiError as error:
         assert error.error_code == ErrorCode.INVALID_ID_CARD_FILE
     else:
-        assert decoded(result).size == (64, 48)
+        assert decoded(result).size == (640, 480)
 
 
 # --- Polyglots and lying magic bytes ----------------------------------------------------------
@@ -143,12 +145,12 @@ def test_a_corrupt_exif_block_is_refused_or_ignored_never_a_crash() -> None:
 )
 @pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP"])
 def test_a_polyglot_keeps_only_the_pixels(fmt: str, payload: bytes) -> None:
-    source = imaging.encode((48, 32), fmt) + payload
+    source = imaging.encode((600, 400), fmt) + payload
 
     result = process_id_card(source, "front")
 
     assert payload not in result.webp
-    assert decoded(result).size == (48, 32)
+    assert decoded(result).size == (600, 400)
 
 
 @pytest.mark.parametrize(
@@ -161,12 +163,12 @@ def test_a_polyglot_keeps_only_the_pixels(fmt: str, payload: bytes) -> None:
 )
 def test_a_magic_that_lies_about_the_content_is_refused(magic: bytes, body_fmt: str) -> None:
     # Pillow is only allowed the sniffed format's decoder, so it cannot fall back to the real one.
-    refused(magic + imaging.encode((32, 32), body_fmt))
+    refused(magic + imaging.encode((400, 400), body_fmt))
 
 
 def test_html_and_svg_with_an_image_name_are_refused() -> None:
     assert refused(b"<html><img src=x onerror=alert(1)></html>").message == (
-        "Please send a JPEG, PNG, WebP or HEIC photo."
+        "The front photo isn't a photo we can read. Please send a JPEG, PNG, WebP or HEIC photo."
     )
 
 
@@ -194,7 +196,9 @@ def test_sniff_format_edge_cases(data: bytes, expected: str | None) -> None:
 
 def test_an_mp4_is_refused_by_type() -> None:
     video = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00isom" + b"\x00" * 64
-    assert refused(video).message == "Please send a JPEG, PNG, WebP or HEIC photo."
+    assert refused(video).message == (
+        "The front photo isn't a photo we can read. Please send a JPEG, PNG, WebP or HEIC photo."
+    )
 
 
 def test_a_heif_brand_on_garbage_is_refused() -> None:
@@ -205,22 +209,55 @@ def test_a_heif_brand_on_garbage_is_refused() -> None:
 
 
 def test_exactly_5_mib_is_accepted() -> None:
-    small = imaging.encode((16, 16), "PNG")
+    small = imaging.encode((400, 400), "PNG")
     padded = small + b"\x00" * (MAX_FILE_BYTES - len(small))  # trailing bytes after IEND
     assert len(padded) == MAX_FILE_BYTES
 
     result = process_id_card(padded, "front")
 
     assert result.input_bytes == MAX_FILE_BYTES
-    assert decoded(result).size == (16, 16)
+    assert decoded(result).size == (400, 400)
 
 
-@pytest.mark.parametrize("size", [(1, 1), (1, 2), (MAX_SIDE_PIXELS, 1), (1, MAX_SIDE_PIXELS)])
-def test_tiny_and_extremely_thin_photos_are_accepted(size: tuple[int, int]) -> None:
-    result = process_id_card(save(Image.new("RGB", size, (9, 9, 9)), "PNG"), "back")
-    out = decoded(result)
+@pytest.mark.parametrize(
+    "size",
+    [
+        (1, 1),
+        (1, 2),
+        (MAX_SIDE_PIXELS, 1),
+        (1, MAX_SIDE_PIXELS),
+        (MAX_SIDE_PIXELS, MIN_SHORT_SIDE_PIXELS - 1),
+        (MIN_SHORT_SIDE_PIXELS - 1, MIN_SHORT_SIDE_PIXELS - 1),
+    ],
+)
+def test_tiny_and_extremely_thin_photos_are_refused_as_too_small(size: tuple[int, int]) -> None:
+    """A 1x1 PNG used to be accepted end to end (raters, 23 Dec 2026): nobody can read a card."""
+    data = save(Image.new("RGB", size, (9, 9, 9)), "PNG")
+    assert refused(data, "back").message == (
+        "The back photo is too small to read. Take it again with your phone camera, close to the "
+        "card."
+    )
+
+
+@pytest.mark.parametrize(
+    "size", [(MAX_SIDE_PIXELS, MIN_SHORT_SIDE_PIXELS), (MIN_SHORT_SIDE_PIXELS, MAX_SIDE_PIXELS)]
+)
+def test_the_thinnest_photo_allowed_is_accepted(size: tuple[int, int]) -> None:
+    out = decoded(process_id_card(save(Image.new("L", size, 9), "PNG"), "back"))
     assert max(out.size) <= 1600
     assert min(out.size) >= 1
+
+
+def test_a_small_photo_padded_to_a_big_file_is_still_too_small() -> None:
+    small = imaging.encode((200, 150), "PNG")
+    padded = small + b"\x00" * (MAX_FILE_BYTES - len(small))
+    assert "too small" in refused(padded).message
+
+
+def test_a_png_that_lies_about_a_big_size_is_unreadable_not_accepted() -> None:
+    """The size check reads the header; a header that claims 800x600 over a 1x1 picture's data
+    must still fail to decode."""
+    assert "could not be read" in refused(imaging.png_declaring(800, 600)).message
 
 
 @pytest.mark.parametrize("size", [(MAX_SIDE_PIXELS + 1, 1), (1, MAX_SIDE_PIXELS + 1)])
@@ -255,7 +292,7 @@ def test_a_ztxt_zip_bomb_is_refused_or_ignored_without_inflating_it() -> None:
     # 64 MB of zeros compress to ~64 KB: Pillow refuses text chunks over its safe limit.
     bomb = zlib.compress(b"\x00" * (64 * 1024 * 1024), 9)
     chunk = _png_chunk(b"zTXt", b"Comment\x00\x00" + bomb)
-    hostile = _insert_before_idat(imaging.encode((32, 32), "PNG"), chunk)
+    hostile = _insert_before_idat(imaging.encode((400, 400), "PNG"), chunk)
     assert len(hostile) < MAX_FILE_BYTES
 
     try:
@@ -270,20 +307,20 @@ def test_a_ztxt_zip_bomb_is_refused_or_ignored_without_inflating_it() -> None:
 def test_an_iccp_zip_bomb_is_refused_or_ignored() -> None:
     bomb = zlib.compress(b"\x00" * (64 * 1024 * 1024), 9)
     chunk = _png_chunk(b"iCCP", b"icc\x00\x00" + bomb)
-    hostile = _insert_before_idat(imaging.encode((32, 32), "PNG"), chunk)
+    hostile = _insert_before_idat(imaging.encode((400, 400), "PNG"), chunk)
 
     try:
         result = process_id_card(hostile, "front")
     except ApiError as error:
         assert error.error_code == ErrorCode.INVALID_ID_CARD_FILE
     else:
-        assert decoded(result).size == (32, 32)
+        assert decoded(result).size == (400, 400)
 
 
 # --- Colour modes -------------------------------------------------------------------------------
 
 
-def _with_mode(mode: str, size: tuple[int, int] = (40, 30)) -> Image.Image:
+def _with_mode(mode: str, size: tuple[int, int] = (480, 400)) -> Image.Image:
     return imaging.gradient(size).convert(mode)
 
 
@@ -306,12 +343,12 @@ def test_every_colour_mode_becomes_plain_rgb(
     mode: str, fmt: str, params: dict[str, object]
 ) -> None:
     source = save(_with_mode(mode), fmt, **params)
-    assert decoded(process_id_card(source, "front")).size == (40, 30)
+    assert decoded(process_id_card(source, "front")).size == (480, 400)
 
 
 def test_a_sixteen_bit_rgb_png_is_accepted() -> None:
     # Pillow cannot write 48-bit PNGs, so build one by hand: IHDR bit depth 16, colour type 2.
-    width, height = 4, 3
+    width, height = 400, 400
     header = struct.pack(">IIBBBBB", width, height, 16, 2, 0, 0, 0)
     row = b"\x00" + b"\x12\x34\xab\xcd\x00\x00" * width
     png = (
@@ -325,23 +362,23 @@ def test_a_sixteen_bit_rgb_png_is_accepted() -> None:
 
 def test_a_cmyk_jpeg_with_a_broken_icc_profile_is_still_converted() -> None:
     source = save(_with_mode("CMYK"), "JPEG", icc_profile=b"not really an ICC profile")
-    assert decoded(process_id_card(source, "front")).size == (40, 30)
+    assert decoded(process_id_card(source, "front")).size == (480, 400)
 
 
 def test_an_srgb_profile_is_used_then_dropped() -> None:
     profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
-    source = save(imaging.gradient((40, 30)), "JPEG", icc_profile=profile)
+    source = save(imaging.gradient((480, 400)), "JPEG", icc_profile=profile)
 
     result = process_id_card(source, "front")
 
     assert profile not in result.webp
-    assert decoded(result).size == (40, 30)
+    assert decoded(result).size == (480, 400)
 
 
 def test_heic_with_alpha_is_flattened() -> None:
-    clear = Image.new("RGBA", (32, 32), (255, 0, 0, 0))
+    clear = Image.new("RGBA", (400, 400), (255, 0, 0, 0))
     source = save(clear, "HEIF", quality=90)
-    pixel = decoded(process_id_card(source, "front")).getpixel((16, 16))
+    pixel = decoded(process_id_card(source, "front")).getpixel((200, 200))
     assert isinstance(pixel, tuple)
     assert all(channel >= 240 for channel in pixel[:3])
 
@@ -350,21 +387,21 @@ def test_heic_with_alpha_is_flattened() -> None:
 
 
 def test_an_animated_png_keeps_the_first_frame() -> None:
-    first = Image.new("RGB", (30, 20), (255, 0, 0))
-    second = Image.new("RGB", (30, 20), (0, 0, 255))
+    first = Image.new("RGB", (600, 400), (255, 0, 0))
+    second = Image.new("RGB", (600, 400), (0, 0, 255))
     source = save(first, "PNG", save_all=True, append_images=[second], duration=100)
 
     out = decoded(process_id_card(source, "front"))
 
-    pixel = out.getpixel((15, 10))
+    pixel = out.getpixel((300, 200))
     assert isinstance(pixel, tuple)
     assert pixel[0] > 200 and pixel[2] < 60
     assert getattr(out, "n_frames", 1) == 1
 
 
 def test_a_multi_picture_jpeg_keeps_the_first_picture() -> None:
-    first = Image.new("RGB", (30, 20), (255, 0, 0))
-    second = Image.new("RGB", (30, 20), (0, 0, 255))
+    first = Image.new("RGB", (600, 400), (255, 0, 0))
+    second = Image.new("RGB", (600, 400), (0, 0, 255))
     try:
         source = save(first, "MPO", save_all=True, append_images=[second])
     except (KeyError, OSError, ValueError):
@@ -372,7 +409,7 @@ def test_a_multi_picture_jpeg_keeps_the_first_picture() -> None:
 
     out = decoded(process_id_card(source, "back"))
 
-    pixel = out.getpixel((15, 10))
+    pixel = out.getpixel((300, 200))
     assert isinstance(pixel, tuple)
     assert pixel[0] > 200 and pixel[2] < 60
 
@@ -380,7 +417,9 @@ def test_a_multi_picture_jpeg_keeps_the_first_picture() -> None:
 def test_an_animated_gif_is_refused_by_type() -> None:
     frames = [Image.new("P", (10, 10), 1), Image.new("P", (10, 10), 2)]
     source = save(frames[0], "GIF", save_all=True, append_images=frames[1:])
-    assert refused(source).message == "Please send a JPEG, PNG, WebP or HEIC photo."
+    assert refused(source).message == (
+        "The front photo isn't a photo we can read. Please send a JPEG, PNG, WebP or HEIC photo."
+    )
 
 
 # --- Output limits ------------------------------------------------------------------------------
@@ -390,13 +429,13 @@ def test_an_output_over_the_limit_at_every_quality_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(id_card_images, "MAX_OUTPUT_BYTES", 10)
-    error = refused(imaging.encode((200, 150), "PNG"), "back")
+    error = refused(imaging.encode((600, 400), "PNG"), "back")
     assert error.message == "The back photo is too detailed to store. Please use another photo."
 
 
 def test_a_lower_quality_retry_fits_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     rng = random.Random(7)  # noqa: S311 - seeded test data, not cryptography
-    noise = Image.frombytes("RGB", (300, 300), rng.randbytes(300 * 300 * 3))
+    noise = Image.frombytes("RGB", (400, 400), rng.randbytes(400 * 400 * 3))
     source = save(noise, "PNG")
     sizes = {}
     for quality in id_card_images.WEBP_QUALITIES:
@@ -414,8 +453,96 @@ def test_a_lower_quality_retry_fits_the_limit(monkeypatch: pytest.MonkeyPatch) -
 
 def test_an_output_that_does_not_decode_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(id_card_images, "_encode", lambda image, side: b"RIFF\x00\x00\x00\x00WEBP")
-    error = refused(imaging.encode((20, 20), "PNG"), "back")
+    error = refused(imaging.encode((400, 400), "PNG"), "back")
     assert error.message == "The back photo could not be processed. Please send another photo."
+
+
+# --- Incomplete files: the structure checks (23 Dec 2026) -------------------------------------
+
+
+def _sos_offset(jpeg: bytes) -> int:
+    """Where the first scan's entropy-coded data starts."""
+    index = jpeg.index(b"\xff\xda")
+    return index + 2 + int.from_bytes(jpeg[index + 2 : index + 4], "big")
+
+
+def test_a_scan_of_only_stuffing_with_no_end_is_refused() -> None:
+    source = imaging.encode((800, 600), "JPEG")
+    start = _sos_offset(source)
+    hostile = source[:start] + b"\xff\x00" * 200_000 + b"\xff\xd0" * 1000
+    assert "could not be read" in refused(hostile).message
+
+
+def test_a_jpeg_segment_running_past_the_end_is_refused() -> None:
+    source = imaging.encode((800, 600), "JPEG")
+    # An APP15 segment that claims 65535 bytes, at the very end of the file instead of EOI.
+    hostile = source[:-2] + b"\xff\xef\xff\xff" + b"\x00" * 100
+    assert "could not be read" in refused(hostile).message
+
+
+def test_a_jpeg_cut_inside_its_exif_thumbnail_is_refused() -> None:
+    source = imaging.jpeg_with_embedded_thumbnail()
+    thumbnail_end = source.index(b"\xff\xd9") + 2  # the thumbnail's own end comes first
+    assert "could not be read" in refused(source[:thumbnail_end]).message
+
+
+def _heic_boxes(data: bytes) -> list[tuple[int, bytes, int]]:
+    boxes, pos = [], 0
+    while pos + 8 <= len(data):
+        size = int.from_bytes(data[pos : pos + 4], "big")
+        boxes.append((pos, data[pos + 4 : pos + 8], size))
+        pos += size
+    return boxes
+
+
+def test_a_heic_with_data_after_its_boxes_is_accepted() -> None:
+    source = imaging.heic((640, 480))
+    assert {kind for _, kind, _ in _heic_boxes(source)} >= {b"ftyp", b"meta", b"mdat"}
+    assert decoded(process_id_card(source + b"\x00" * 64 + b"trailer", "back")).size == (640, 480)
+
+
+def test_a_heic_whose_last_box_claims_more_than_the_file_is_refused() -> None:
+    source = bytearray(imaging.heic((640, 480)))
+    offset, kind, size = _heic_boxes(bytes(source))[-1]
+    source[offset : offset + 4] = (size + 1).to_bytes(4, "big")
+    assert "could not be read" in refused(bytes(source)).message, kind
+
+
+@pytest.mark.parametrize("cut", [0.25, 0.5, 0.75, 0.95, 0.999])
+def test_a_heic_cut_anywhere_is_refused_even_with_truncated_loading_on(
+    cut: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", True)
+    source = imaging.heic((640, 480))
+    assert "could not be read" in refused(source[: int(len(source) * cut)]).message
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        id_card_images._jpeg_is_complete,
+        id_card_images._png_is_complete,
+        id_card_images._heif_is_complete,
+    ],
+)
+def test_the_structure_checks_never_raise_on_random_bytes(check: object) -> None:
+    rng = random.Random(f"structure-{getattr(check, '__name__', '')}")  # noqa: S311 - seeded
+    prefixes = (b"\xff\xd8", b"\x89PNG\r\n\x1a\n", b"\x00\x00\x00\x18ftypheic")
+    for _ in range(3000):
+        data = rng.choice(prefixes) + rng.randbytes(rng.randrange(0, 64))
+        if rng.random() < 0.5:  # sprinkle markers and box sizes the walkers react to
+            for _ in range(rng.randrange(1, 6)):
+                index = rng.randrange(len(data))
+                marker = rng.choice((b"\xff\xd9", b"\xff\xda\x00\x02", b"\x00\x00\x00\x01"))
+                data = data[:index] + marker + data[index:]
+        assert check(data) in (True, False)  # type: ignore[operator]
+
+
+def test_a_png_chunk_claiming_four_gigabytes_is_refused() -> None:
+    source = imaging.encode((400, 400), "PNG")
+    iend = source.rindex(b"IEND") - 4
+    hostile = source[:iend] + b"\xff\xff\xff\xfftEXt" + b"\x00" * 64
+    assert "could not be read" in refused(hostile).message
 
 
 # --- Fuzzing ------------------------------------------------------------------------------------
@@ -423,11 +550,11 @@ def test_an_output_that_does_not_decode_is_refused(monkeypatch: pytest.MonkeyPat
 
 def _seeds() -> dict[str, bytes]:
     return {
-        "jpeg": imaging.encode((48, 32), "JPEG"),
-        "png": imaging.encode((48, 32), "PNG"),
-        "webp": imaging.encode((48, 32), "WEBP"),
-        "heic": imaging.heic((48, 32)),
-        "exif-jpeg": imaging.jpeg_with_gps_and_rotation((48, 32)),
+        "jpeg": imaging.encode((480, 400), "JPEG"),
+        "png": imaging.encode((480, 400), "PNG"),
+        "webp": imaging.encode((480, 400), "WEBP"),
+        "heic": imaging.heic((480, 400)),
+        "exif-jpeg": imaging.jpeg_with_gps_and_rotation((480, 400)),
     }
 
 

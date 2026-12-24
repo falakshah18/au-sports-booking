@@ -5,15 +5,22 @@ and returns a clean WebP made from the decoded **pixels only**: the original byt
 and ICC profiles are never carried over, so a malformed or malicious file is neutralised and no
 location data is stored.
 
-The checks, in order, each failing with ``400 INVALID_ID_CARD_FILE`` and a message naming the side:
+The checks, in order, each failing with ``400 INVALID_ID_CARD_FILE``, a message naming the side and
+``details={"side": side}`` (so the page marks only that photo):
 
 1. not empty and at most 5 MiB (measured on the bytes received);
 2. the type is found from the **magic bytes** (JPEG, PNG, WebP, HEIC/HEIF), never from the file
    name or the client's ``Content-Type``;
 3. Pillow opens it as that same format (decoders for other formats are not even tried);
 4. the header size is within ``MAX_IMAGE_PIXELS`` and ``MAX_SIDE_PIXELS`` **before** any pixel is
-   decoded (decompression bombs), and Pillow's ``DecompressionBombWarning`` is an error;
-5. it decodes completely (a truncated file is refused);
+   decoded (decompression bombs), and Pillow's ``DecompressionBombWarning`` is an error; the short
+   side is at least ``MIN_SHORT_SIDE_PIXELS`` (400 px): a smaller photo of a card can't be read;
+5. the file is complete, checked from its structure rather than trusting the decoder (Pillow's
+   process-wide ``LOAD_TRUNCATED_IMAGES`` would fill a cut JPEG with grey and accept a cut PNG or
+   HEIC): a JPEG's segments and scans lead to its ``FF D9`` end (an EXIF thumbnail is skipped; data
+   phones append after the end is allowed), every PNG chunk is whole with a correct CRC up to
+   ``IEND``, and a HEIC's top-level boxes up to ``meta`` and ``mdat`` fit in the file (libwebp
+   refuses a cut WebP itself); then it decodes completely;
 6. rotation from EXIF is applied, then the image is flattened to RGB, shrunk to at most
    1600 px on the long edge (never enlarged), copied into a fresh image and saved as WebP;
 7. the output decodes again and is at most 1 MB.
@@ -24,8 +31,10 @@ at a time per process, so concurrent uploads cannot exhaust memory or block the 
 
 import io
 import logging
+import re
 import threading
 import warnings
+import zlib
 from dataclasses import dataclass
 from typing import Final, Literal
 
@@ -43,13 +52,15 @@ Side = Literal["front", "back"]
 MAX_FILE_BYTES: Final = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS: Final = 50_000_000
 MAX_SIDE_PIXELS: Final = 12_000
+# The shortest side we accept: a card photographed smaller than this can't be read by staff.
+MIN_SHORT_SIDE_PIXELS: Final = 400
 MAX_LONG_EDGE: Final = 1600
 MAX_OUTPUT_BYTES: Final = 1_000_000
 WEBP_QUALITIES: Final = (80, 65, 50)
 WEBP_METHOD: Final = 4
 MAX_CONCURRENT_ENCODES: Final = 2
 
-INVALID_TYPE_MESSAGE: Final = "Please send a JPEG, PNG, WebP or HEIC photo."
+ACCEPTED_TYPES: Final = "Please send a JPEG, PNG, WebP or HEIC photo."
 HEIF_BRANDS: Final = frozenset(
     {b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1"}
 )
@@ -61,6 +72,9 @@ _PILLOW_FORMATS: Final = {"jpeg": "JPEG", "png": "PNG", "webp": "WEBP", "heif": 
 _LIMITER: Final = anyio.CapacityLimiter(MAX_CONCURRENT_ENCODES)
 # warnings.catch_warnings() edits process-wide state, so only one thread at a time may use it.
 _WARNINGS_LOCK: Final = threading.Lock()
+# Inside a JPEG scan, the next marker: an FF not followed by 00 (stuffing), D0-D7 (RSTn) or another
+# FF (a fill byte; the last FF of a run is the marker's).
+_NEXT_JPEG_MARKER: Final = re.compile(rb"\xff(?=[^\x00\xd0-\xd7\xff])")
 
 
 def configure_pillow() -> None:
@@ -98,11 +112,15 @@ class ProcessedImage:
 
 
 def _invalid(side: Side, message: str) -> ApiError:
-    return ApiError(400, ErrorCode.INVALID_ID_CARD_FILE, message)
+    return ApiError(400, ErrorCode.INVALID_ID_CARD_FILE, message, details={"side": side})
 
 
 def _name(side: Side) -> str:
     return f"The {side} photo"
+
+
+def _unreadable(side: Side) -> ApiError:
+    return _invalid(side, f"{_name(side)} could not be read. Please send another photo.")
 
 
 def sniff_format(data: bytes) -> Literal["jpeg", "png", "webp", "heif"] | None:
@@ -139,9 +157,7 @@ def _open(data: bytes, expected: str, side: Side) -> Image.Image:
             side, f"{_name(side)} has too many pixels. Please use a smaller photo."
         ) from None
     except Exception:
-        raise _invalid(
-            side, f"{_name(side)} could not be read. Please send another photo."
-        ) from None
+        raise _unreadable(side) from None
     width, height = image.size
     if (
         width < 1
@@ -151,7 +167,116 @@ def _open(data: bytes, expected: str, side: Side) -> Image.Image:
     ):
         image.close()
         raise _invalid(side, f"{_name(side)} has too many pixels. Please use a smaller photo.")
+    if min(width, height) < MIN_SHORT_SIDE_PIXELS:
+        image.close()
+        raise _invalid(
+            side,
+            f"{_name(side)} is too small to read. "
+            "Take it again with your phone camera, close to the card.",
+        )
     return image
+
+
+def _jpeg_is_complete(data: bytes) -> bool:
+    """True when the JPEG's segments and scans lead to its end marker (EOI, ``FF D9``).
+
+    Walks the markers from SOI: a segment with a length is skipped whole, so the ``FF D9`` of an
+    EXIF thumbnail inside APP1 does not count; after each start of scan (SOS) the entropy-coded
+    data is skipped up to the next marker (``FF 00`` stuffing and ``RSTn`` belong to the data).
+    Fill bytes (``FF FF``) and stray bytes between segments are passed over, as libjpeg does.
+    Anything after EOI (a phone's trailer, a second MPF picture) is ignored.
+    """
+    end = len(data)
+    pos = 2  # after SOI, which sniff_format has seen
+    while pos < end:
+        if data[pos] != 0xFF:
+            pos = data.find(b"\xff", pos)
+            if pos < 0:
+                return False
+            continue
+        if pos + 1 >= end:
+            return False
+        marker = data[pos + 1]
+        if marker == 0xD9:
+            return True
+        if marker == 0xFF:  # a fill byte before the marker
+            pos += 1
+            continue
+        if marker in (0x00, 0x01) or 0xD0 <= marker <= 0xD8:  # no length: stuffing, TEM, RSTn, SOI
+            pos += 2
+            continue
+        if pos + 4 > end:
+            return False
+        length = int.from_bytes(data[pos + 2 : pos + 4], "big")
+        if length < 2:
+            return False
+        pos += 2 + length
+        if marker == 0xDA:  # SOS: skip the scan's data up to the next real marker
+            found = _NEXT_JPEG_MARKER.search(data, pos)
+            if found is None:
+                return False
+            pos = found.start()
+    return False
+
+
+def _png_is_complete(data: bytes) -> bool:
+    """True when every PNG chunk is whole and its CRC is correct, up to and including ``IEND``.
+
+    Bytes after ``IEND`` are ignored (they never reach the output).
+    """
+    view = memoryview(data)
+    end = len(data)
+    pos = 8  # after the signature
+    while pos + 12 <= end:
+        length = int.from_bytes(view[pos : pos + 4], "big")
+        chunk_end = pos + 12 + length
+        if length > 0x7FFF_FFFF or chunk_end > end:
+            return False
+        crc = int.from_bytes(view[chunk_end - 4 : chunk_end], "big")
+        if zlib.crc32(view[pos + 4 : chunk_end - 4]) != crc:
+            return False
+        if data[pos + 4 : pos + 8] == b"IEND":
+            return True
+        pos = chunk_end
+    return False
+
+
+def _heif_is_complete(data: bytes) -> bool:
+    """True when the top-level ISO-BMFF boxes up to ``meta`` and ``mdat`` all fit in the file.
+
+    A cut file leaves its last box (usually ``mdat``, the pixels) shorter than its declared size.
+    Anything after both boxes is ignored, like data after a JPEG's end. A box declared to run to
+    the end of the file (size 0) cannot be checked and is left to the decoder.
+    """
+    end = len(data)
+    pos = 0
+    seen: set[bytes] = set()
+    while pos + 8 <= end:
+        size = int.from_bytes(data[pos : pos + 4], "big")
+        kind = data[pos + 4 : pos + 8]
+        header = 8
+        if size == 1:  # a 64-bit size follows the type
+            if pos + 16 > end:
+                return False
+            size = int.from_bytes(data[pos + 8 : pos + 16], "big")
+            header = 16
+        elif size == 0:
+            return True
+        if size < header or pos + size > end:
+            return False
+        if kind in (b"meta", b"mdat"):
+            seen.add(kind)
+            if len(seen) == 2:
+                return True
+        pos += size
+    return pos == end and b"meta" in seen
+
+
+_COMPLETENESS_CHECKS: Final = {
+    "jpeg": _jpeg_is_complete,
+    "png": _png_is_complete,
+    "heif": _heif_is_complete,
+}
 
 
 def _to_rgb(image: Image.Image) -> Image.Image:
@@ -210,7 +335,7 @@ def process_id_card(data: bytes, side: Side) -> ProcessedImage:
         raise _invalid(side, f"{_name(side)} is too big. Please use a photo under 5 MB.")
     kind = sniff_format(data)
     if kind is None:
-        raise _invalid(side, INVALID_TYPE_MESSAGE)
+        raise _invalid(side, f"{_name(side)} isn't a photo we can read. {ACCEPTED_TYPES}")
     if kind == "heif":
         # The browser converts HEIC first; reaching the server means that conversion failed.
         brand = data[8:12].decode("ascii", errors="replace")
@@ -218,6 +343,9 @@ def process_id_card(data: bytes, side: Side) -> ProcessedImage:
 
     image = _open(data, kind, side)
     try:
+        complete = _COMPLETENESS_CHECKS.get(kind)
+        if complete is not None and not complete(data):
+            raise _unreadable(side)
         if kind == "jpeg":
             # Let libjpeg decode at 1/2, 1/4 or 1/8 size when the photo is far bigger than the
             # output: far less memory, no visible loss at 1600 px.
@@ -234,9 +362,7 @@ def process_id_card(data: bytes, side: Side) -> ProcessedImage:
     except ApiError:
         raise
     except Exception:
-        raise _invalid(
-            side, f"{_name(side)} could not be read. Please send another photo."
-        ) from None
+        raise _unreadable(side) from None
     finally:
         image.close()
     return ProcessedImage(

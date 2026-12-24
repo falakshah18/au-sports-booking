@@ -54,16 +54,20 @@ export function UserMenu({
       if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // This Escape is the menu's: other listeners leave a used Escape alone (the Block courts
+      // panel, the install card), so closing the menu closes nothing else (round 5, staff-r4-6).
+      // Listened for first (capture), so it is marked used before they see it.
+      event.preventDefault();
       // Focus inside the menu would be lost with it: put it back on the button (WCAG 2.4.3).
       if (containerRef.current?.contains(document.activeElement)) buttonRef.current?.focus();
       setOpen(false);
     }
     document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [open]);
 

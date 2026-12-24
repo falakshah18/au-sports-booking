@@ -13,6 +13,13 @@ changed settings, except when ``opening_time`` or ``closing_time`` changes: then
 ``before`` and ``after`` (even if only one changed) and ``effective_at`` is the moment of the save,
 so historical utilisation can rebuild each day's operating windows (booking-engine.md §1). Times
 are written as the API shows them (``"HH:MM"``).
+
+Two editors (raters, 22 Dec 2026): the page sends ``based_on_updated_at``, the ``updated_at`` it
+was opened on. Under the row lock, when someone has saved since and this request would change
+something, it is refused with ``409 SETTINGS_CHANGED`` (``details``: who saved and when) and
+nothing is written, so nobody's rules are silently replaced. A request that changes nothing is
+still the ``200`` no-op whatever its base (a retry after a lost response). Without a base (a copy
+of the app from before) it saves as before.
 """
 
 from collections.abc import Mapping
@@ -21,6 +28,7 @@ from typing import Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import ApiError, ErrorCode
 from app.core.time import to_ist
 from app.models.enums import AuditAction, AuditTarget
 from app.models.system_settings import SETTINGS_ID, SystemSettings
@@ -30,11 +38,18 @@ from app.repositories import users as users_repo
 from app.repositories.system_settings import get_system_settings, get_system_settings_for_update
 from app.schemas.admin_settings import AdminSettings, SettingsUpdateResult
 from app.services.audit import changed_fields, record_audit
-from app.services.settings_rules import EDITABLE_SETTINGS, parse_settings_patch, validate_patch
+from app.services.settings_rules import (
+    BASED_ON_FIELD,
+    EDITABLE_SETTINGS,
+    parse_based_on,
+    parse_settings_patch,
+    validate_patch,
+)
 
 __all__ = [
     "QUOTA_LOWERED_WARNING",
     "SCHEDULE_SETTINGS",
+    "SETTINGS_CHANGED_MESSAGE",
     "SLOT_SHAPE_SETTINGS",
     "bookings_keep_times_warning",
     "build_admin_settings",
@@ -51,6 +66,11 @@ SLOT_SHAPE_SETTINGS: Final = (*SCHEDULE_SETTINGS, "slot_duration_mins")
 """Changing any of these moves the slots; booked spots keep their original times (Rule 1)."""
 
 QUOTA_LOWERED_WARNING: Final = "Bookings already made stay; the lower limit applies to new ones."
+
+SETTINGS_CHANGED_MESSAGE: Final = (
+    "Someone else changed the booking rules since you opened this page. "
+    "Reload to see their changes; yours stay on the page."
+)
 
 
 def _hhmm(value: time) -> str:
@@ -162,14 +182,36 @@ async def update_settings(
 ) -> SettingsUpdateResult:
     """Apply a partial ``PATCH /admin/settings`` body; Super admins only (checked by the route).
 
-    Raises ``400 INVALID_SETTINGS`` (``details.field_errors``) for an unknown or read-only field,
-    a badly typed value, or a merged result that breaks a rule; nothing is saved then. Otherwise
-    saves the changed settings, writes one ``SETTINGS_UPDATED`` audit row and commits.
+    Raises ``409 SETTINGS_CHANGED`` when ``based_on_updated_at`` is not the stored ``updated_at``
+    and the body would change something (or does not parse). Raises ``400 INVALID_SETTINGS``
+    (``details.field_errors``) for an unknown or read-only field, a badly typed value, a bad
+    ``based_on_updated_at``, or a merged result that breaks a rule; nothing is saved then.
+    Otherwise saves the changed settings, writes one ``SETTINGS_UPDATED`` audit row and commits.
     """
-    parsed = parse_settings_patch(body)
+    fields = dict(body)
+    raw_base = fields.pop(BASED_ON_FIELD, None)
+    parsed = parse_settings_patch(fields)
+    try:
+        based_on = parse_based_on(raw_base)
+    except ValueError as exc:
+        based_on = None
+        parsed.errors[BASED_ON_FIELD] = str(exc)
     row = await get_system_settings_for_update(session)
     before = settings_values(row)
     after = before | parsed.values
+    would_change = bool(parsed.errors) or any(
+        before[key] != value for key, value in parsed.values.items()
+    )
+    if based_on is not None and based_on != row.updated_at and would_change:
+        raise ApiError(
+            409,
+            ErrorCode.SETTINGS_CHANGED,
+            SETTINGS_CHANGED_MESSAGE,
+            details={
+                "updated_by_name": await _updated_by_name(session, row),
+                "updated_at": to_ist(row.updated_at).isoformat(),
+            },
+        )
     validate_patch(parsed, after)
 
     old, new = changed_fields(before, after)

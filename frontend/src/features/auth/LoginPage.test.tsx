@@ -6,7 +6,10 @@ import { RedirectIfSignedIn } from '@/auth/guards';
 import { ApiError } from '@/lib/api/client';
 import { signInWithGoogle } from '@/lib/api/endpoints';
 import type * as Endpoints from '@/lib/api/endpoints';
+import { INSTALLED_KEY } from '@/features/install/installMemory';
+import { getInstallState } from '@/features/install/installPrompt';
 import { queryKeys } from '@/lib/api/queryKeys';
+import { PHONES, restoreDevice, stubDevice, UA } from '@/test/device';
 import {
   createTestQueryClient,
   makeMe,
@@ -255,6 +258,35 @@ describe('LoginPage (S01)', () => {
     expect(screen.queryByRole('button', { name: 'Install the app' })).not.toBeInTheDocument();
   });
 
+  it('on an iPhone, "Install the app" opens the Add to Home Screen steps (Safari has no install API)', async () => {
+    stubDevice(PHONES.iphone);
+    const user = userEvent.setup();
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    await user.click(screen.getByRole('button', { name: 'Install the app' }));
+    // The popup itself (mounted by RootLayout) listens for this request.
+    expect(getInstallState().requested).toBe(true);
+  });
+
+  it('offers no "Install the app" where nothing could install it, or once installed', () => {
+    stubDevice(PHONES.desktopFirefox);
+    const firefox = renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(screen.queryByRole('button', { name: 'Install the app' })).not.toBeInTheDocument();
+    firefox.unmount();
+    restoreDevice();
+
+    stubDevice({ ...PHONES.iphone, displayMode: 'standalone' });
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(screen.queryByRole('button', { name: 'Install the app' })).not.toBeInTheDocument();
+  });
+
+  it('offers no "Install the app" in the browser once the app is known to be installed', () => {
+    // Firefox on Android after the app was opened from the home screen (shared storage).
+    stubDevice({ userAgent: UA.androidFirefox, maxTouchPoints: 5 });
+    localStorage.setItem(INSTALLED_KEY, '1');
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(screen.queryByRole('button', { name: 'Install the app' })).not.toBeInTheDocument();
+  });
+
   it('keeps the mock Google button on one line, as "Continue with Google (mock)"', () => {
     envMock.authMocked = true;
     renderRoutes(loginRoute, { initialPath: '/login' });
@@ -386,6 +418,234 @@ describe('LoginPage (S01)', () => {
       expect(document.body.textContent).not.toContain('�');
     },
   );
+});
+
+/*
+ * Five raters on the live site (22 Dec 2026): the Google button sat off the text column, white
+ * text landed on the bright photo on short and landscape screens with the logo touching the
+ * headline, the focus ring was 2.9:1 on the dark page, footer links were 24px tap targets, the
+ * phone number broke mid-number, portrait phones downloaded both photos (WebKit), and focus fell
+ * to <body> after "Install the app".
+ */
+describe('LoginPage layout (rater fixes)', () => {
+  const blocks = (container: HTMLElement) => {
+    const main = container.querySelector('main')!;
+    const logo = main.querySelector('img[alt="Ahmedabad University"]')!.parentElement!;
+    const text = screen.getByRole('heading', { level: 1 }).parentElement!;
+    const footer = main.querySelector('footer')!;
+    return { main, logo, text, footer, scrim: text.parentElement! };
+  };
+
+  it("puts the logo, text, Google's button and footer in one column of at most 400px (Google's own cap)", () => {
+    const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
+    const { logo, text, footer } = blocks(container);
+    for (const block of [logo, text, footer]) {
+      expect(block).toHaveClass('max-w-[400px]', 'lg:mx-0');
+      expect(block.className).not.toMatch(/30rem|26rem/);
+    }
+  });
+
+  it('phones narrower than 440px: the screen less 20px each side; from 440px the column is centred', () => {
+    // Review of #354 (student-11): centred only from 640px (sm), so from 441 to 639px (a small
+    // phone held sideways, split screen) the 400px column hugged the left with up to 220px empty
+    // on the right. At exactly 440px both rules give 20px each side, so nothing jumps.
+    const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
+    const { logo, text, footer } = blocks(container);
+    for (const block of [logo, text, footer]) {
+      expect(block).toHaveClass('mx-5', 'min-[440px]:mx-auto', 'min-[440px]:w-full');
+      expect(block.className).not.toMatch(/(^|\s)sm:mx-auto(\s|$)/);
+    }
+  });
+
+  it('keeps at least 24px between the logo and the headline, and a dark scrim behind the text below lg', () => {
+    const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
+    const { logo, text, scrim } = blocks(container);
+    expect(scrim).toContainElement(document.querySelector('footer'));
+    expect(scrim).toHaveClass('mt-auto', 'pt-6', 'lg:before:hidden');
+    expect(scrim.className).toMatch(/before:bg-\[linear-gradient\(180deg,rgb\(11_12_12\/0\)/);
+    // The scrim reaches up behind the gap, so the logo is lifted above it.
+    expect(logo).toHaveClass('relative', 'z-[1]');
+    expect(text).toHaveClass('relative');
+  });
+
+  it('shrinks the headline for short screens on phones only, not on 1366x657 laptops', () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    const h1 = screen.getByRole('heading', { level: 1 });
+    const lead = screen.getByText(/^Reserve courts and sports facilities/);
+    for (const element of [h1, lead]) {
+      const shortRules = element.className.split(/\s+/).filter((c) => c.includes('max-height'));
+      expect(shortRules.length).toBeGreaterThan(0);
+      for (const rule of shortRules) expect(rule.startsWith('max-lg:')).toBe(true);
+    }
+  });
+
+  it('draws a white focus ring on the dark page below lg (the blue one is 2.9:1 on #0b0c0c)', () => {
+    const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(container.firstElementChild).toHaveClass('max-lg:[&_:focus-visible]:outline-white');
+  });
+
+  it('gives each footer link a 44px tap target on touch screens, with no overlap, and keeps the number whole', () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    const phone = screen.getByRole('link', { name: '079 6191 1001' });
+    expect(phone).toHaveClass('whitespace-nowrap');
+    const links = [
+      phone,
+      screen.getByRole('link', { name: 'sports@ahduni.edu.in' }),
+      screen.getByRole('link', { name: 'Sports at Ahmedabad University' }),
+      screen.getByRole('link', { name: 'Privacy' }),
+    ];
+    for (const link of links) {
+      // 20px line + 12px each side = 44px on touch; 20px + 2px each side = 24px with a mouse,
+      // exactly the 24px row pitch, so neighbours never overlap.
+      expect(link).toHaveClass('pointer-coarse:after:-inset-y-3', 'after:-inset-y-0.5');
+    }
+    const rows = [...document.querySelectorAll('footer dl > *')];
+    for (const row of rows) expect(row).toHaveClass('pointer-coarse:py-3');
+    expect(document.querySelector('footer dl')).toHaveClass('leading-5', 'pointer-coarse:gap-y-0');
+  });
+
+  // Cross-browser report (23 Dec 2026): mobile LCP 3.8 s, the photo found only after three script
+  // files. index.html preloads it, one file per kind of screen, with LoginPage's own media query.
+  it("is preloaded from index.html with the <source>'s media query, one photo per screen", async () => {
+    // @ts-expect-error -- `node:fs` has no types in the app tsconfig
+    const { readFileSync } = (await import('node:fs')) as {
+      readFileSync: (path: string, encoding: 'utf8') => string;
+    };
+    const html = readFileSync('index.html', 'utf8');
+    const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
+    const media = container.querySelector('figure source')!.getAttribute('media')!;
+    const preloads = [...html.matchAll(/<link\b[^>]*>/g)]
+      .map(([tag]) => tag.replace(/\s+/g, ' '))
+      .filter((tag) => tag.includes('as="image"'));
+    const attr = (tag: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(tag)?.[1];
+    expect(preloads.map((tag) => [attr(tag, 'href'), attr(tag, 'media')])).toEqual([
+      ['/src/assets/sports/university-centre-aerial-portrait.webp', media],
+      ['/src/assets/sports/university-centre-aerial.webp', `not all and ${media}`],
+    ]);
+    for (const tag of preloads) {
+      expect(attr(tag, 'rel')).toBe('preload');
+      expect(attr(tag, 'fetchpriority')).toBe('high');
+      expect(attr(tag, 'type')).toBe('image/webp');
+    }
+    // The headline's font, found from the CSS otherwise.
+    expect(html).toMatch(
+      /rel="preload"\s+as="font"\s+type="font\/woff2"\s+crossorigin\s+href="\/node_modules\/@fontsource\/playfair-display\/files\/playfair-display-latin-700-normal\.woff2"/,
+    );
+  });
+
+  it('sets the photo only once it is inside <picture>, so a portrait phone downloads one file', () => {
+    const parents: Array<string | undefined> = [];
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
+    const spy = vi.spyOn(HTMLImageElement.prototype, 'src', 'set').mockImplementation(function (
+      this: HTMLImageElement,
+      value: string,
+    ) {
+      if (/university-centre-aerial/.test(value)) parents.push(this.parentElement?.tagName);
+      descriptor.set!.call(this, value);
+    });
+    const attribute = vi.spyOn(Element.prototype, 'setAttribute');
+    try {
+      const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
+      const photo = container.querySelector('figure img')!;
+      expect(photo.getAttribute('src')).toMatch(/university-centre-aerial\.webp$/);
+      expect(parents).toEqual(['PICTURE']);
+      // React never set it as an attribute while the image was still outside <picture>.
+      expect(
+        attribute.mock.calls.filter(([name, value]) => name === 'src' && /aerial/.test(value)),
+      ).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      attribute.mockRestore();
+    }
+  });
+
+  it('only fetches the logo the screen shows (the other is display:none and lazy)', () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    for (const logo of screen.getAllByRole('img', { name: 'Ahmedabad University' })) {
+      expect(logo).toHaveAttribute('loading', 'lazy');
+    }
+  });
+
+  it('after "Install the app" (the browser dialog), focus moves to Privacy, not to <body>', async () => {
+    const user = userEvent.setup();
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    act(() => {
+      window.dispatchEvent(
+        Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+          prompt: vi.fn().mockResolvedValue(undefined),
+          userChoice: Promise.resolve({ outcome: 'dismissed' as const }),
+        }),
+      );
+    });
+    await user.click(await screen.findByRole('button', { name: 'Install the app' }));
+    expect(screen.queryByRole('button', { name: 'Install the app' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Privacy' })).toHaveFocus();
+  });
+
+  it('paints the browser bar the page colour on phones and tablets, and puts it back on leaving', () => {
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    meta.content = '#801214';
+    document.head.append(meta);
+    const listeners: Array<() => void> = [];
+    const media = {
+      matches: true,
+      addEventListener: (_: string, fn: () => void) => listeners.push(fn),
+      removeEventListener: vi.fn(),
+    };
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => media),
+    );
+    try {
+      const { unmount } = renderRoutes(loginRoute, { initialPath: '/login' });
+      expect(meta.content).toBe('#0b0c0c');
+      // Rotated or resized to the desktop layout (light column): the brand colour again.
+      media.matches = false;
+      act(() => listeners.forEach((fn) => fn()));
+      expect(meta.content).toBe('#801214');
+      media.matches = true;
+      act(() => listeners.forEach((fn) => fn()));
+      expect(meta.content).toBe('#0b0c0c');
+      unmount();
+      expect(meta.content).toBe('#801214');
+      expect(media.removeEventListener).toHaveBeenCalled();
+    } finally {
+      meta.remove();
+    }
+  });
+
+  it("starts fetching Google's script with the page (preload) when a client ID is set", () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(
+      document.head.querySelector(
+        'link[rel="preload"][as="script"][href="https://accounts.google.com/gsi/client?hl=en-IN"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it("clears the could-not-load notice and offers Try again, then clears it when Google's button turns up", async () => {
+    google.renderNothing = true;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderRoutes(loginRoute, { initialPath: '/login' });
+      await screen.findByText('Loading Google sign-in…');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8100);
+      });
+      expect(screen.getByText(/Google sign-in couldn't load/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      // A slow network: the button arrives after all.
+      await act(async () => {
+        document.querySelector('[data-gis-clip]')!.append(document.createElement('iframe'));
+        await Promise.resolve();
+      });
+      expect(screen.queryByText(/Google sign-in couldn't load/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('RedirectIfSignedIn', () => {

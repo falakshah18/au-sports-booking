@@ -189,9 +189,12 @@ def expand_recurrence(recurrence: BlockRecurrence, *, today: date, max_days: int
         raise _invalid("recurrence.from_date", "A repeating block can't start in the past.")
     if recurrence.to_date < recurrence.from_date:
         raise _invalid("recurrence.to_date", "The last date can't be before the first.")
+    # The span is counted as days after the first date (api-design.md: ``to_date - from_date <=
+    # max_block_series_days``); the New block form's last allowed day is the same (22 Dec 2026).
     if (recurrence.to_date - recurrence.from_date).days > max_days:
         raise _invalid(
-            "recurrence.to_date", f"A repeating block can run for at most {max_days} days."
+            "recurrence.to_date",
+            f"A repeating block can end at most {max_days} days after its first day.",
         )
     days = (recurrence.to_date - recurrence.from_date).days + 1
     wanted = set(weekdays)

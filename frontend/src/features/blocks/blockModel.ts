@@ -16,6 +16,7 @@ import type {
 import { charLength, cleanReason, visibleLength } from '@/lib/text';
 import {
   addDays,
+  formatDate,
   formatTime,
   hhmmToMinutes,
   istDateTime,
@@ -294,10 +295,14 @@ export interface DraftErrors {
   reason?: string;
 }
 
-/** The last day a series may reach; '' while the first day is empty (clearing it must not crash). */
+/**
+ * The last day a series may reach; '' while the first day is empty (clearing it must not crash).
+ * Same rule as the API (api-design.md `to_date - from_date <= max_block_series_days`): up to
+ * `maxSeriesDays` days after the first day. It used to stop one day earlier (raters, 22 Dec 2026).
+ */
 export function lastAllowedDay(draft: Pick<BlockDraft, 'firstDay'>, rules: BlockRules): string {
   if (!draft.firstDay) return '';
-  return addDays(draft.firstDay, rules.maxSeriesDays - 1);
+  return addDays(draft.firstDay, rules.maxSeriesDays);
 }
 
 /** Problems that stop a preview (everything but the reason) plus the reason for saving. */
@@ -372,6 +377,14 @@ export interface BlockGroup {
   reason: string;
   groupId: string | null;
   isSeries: boolean;
+  /**
+   * Every day `scope=series` removes or changes: the API acts on every row of the recurrence
+   * group not ended yet (`_target_rows`), the days on the group's other cards (moved on their
+   * own) included. The card's own days for a one-off block.
+   */
+  seriesDates: string[];
+  /** The rows behind `seriesDates`, in date order (a one-off block: its own rows). */
+  seriesIds: string[];
   weekdays: Weekday[];
   until: string;
   /** Undefined when the API doesn't send the count. */
@@ -393,6 +406,13 @@ export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
   const groups = new Map<string, Block[]>();
   const add = (key: string, block: Block) => groups.set(key, [...(groups.get(key) ?? []), block]);
   const oneOffs = new Map<string, Block[]>();
+  const ofSeries = new Map<string, Block[]>();
+  for (const block of blocks) {
+    if (block.recurrence_group_id) {
+      const rows = ofSeries.get(block.recurrence_group_id) ?? [];
+      ofSeries.set(block.recurrence_group_id, [...rows, block]);
+    }
+  }
   for (const block of blocks) {
     const start = toIstTimeString(block.start_time);
     const end = toIstTimeString(block.end_time);
@@ -418,7 +438,7 @@ export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
     }
   }
   return [...groups.entries()]
-    .map(([key, rows]) => {
+    .map(([key, rows]): BlockGroup => {
       const sorted = [...rows].sort(
         (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time) || a.venue_id - b.venue_id,
       );
@@ -441,12 +461,28 @@ export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
         reason: sorted[0].reason,
         groupId: sorted[0].recurrence_group_id,
         isSeries: dates.length > 1,
+        ...seriesOf(sorted, ofSeries),
         weekdays: [...new Set(dates.map(weekdayOf))].sort(),
         until: dates[dates.length - 1],
         cancelledStudents: counts.length ? counts.reduce((a, b) => a + b, 0) : undefined,
       };
     })
     .sort((a, b) => Date.parse(a.rows[0].start_time) - Date.parse(b.rows[0].start_time));
+}
+
+/** `seriesDates` and `seriesIds` of a card: every row of its recurrence group in the list. */
+function seriesOf(
+  rows: Block[],
+  ofSeries: Map<string, Block[]>,
+): Pick<BlockGroup, 'seriesDates' | 'seriesIds'> {
+  const id = rows[0].recurrence_group_id;
+  const all = [...((id && ofSeries.get(id)) || rows)].sort(
+    (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time) || a.venue_id - b.venue_id,
+  );
+  return {
+    seriesDates: [...new Set(all.map((r) => r.block_date))].sort(),
+    seriesIds: all.map((r) => r.id),
+  };
 }
 
 /** "Badminton · Court 1, Court 2" (sports separated by " · "). */
@@ -495,15 +531,95 @@ export function editChanges(
   return changes;
 }
 
-/** Which rows/scope an edit or a removal sends for a card (see blockModel.groupBlocks). */
+/**
+ * Which days an edit or a removal acts on: the card's first day ("Only Mon 28 Dec"), every day of
+ * the card ("Every day on this card"), or every day of its series, other cards included ("The
+ * whole series"). One rule for every card (review of #354, round 5): no card is taken for "the
+ * series" by guessing which one holds the original days (round 4 took the one with the most
+ * days, and once the moved days outnumbered the rest it changed the untouched days too and
+ * called them "changed on their own"; staff-r4-2, r4-4, r4-5).
+ */
+export type ScopeChoice = 'day' | 'all' | 'series';
+
+/** A series whose days are on more than one card (some moved to another time or reason). */
+function isSplit(group: BlockGroup): boolean {
+  return group.groupId !== null && group.seriesIds.length > group.rows.length;
+}
+
+/**
+ * The choices a card offers, in order, each with the number of days the server will act on.
+ * None for a one-off block. A series on one card: "Only <first day>" and "Every day in this series
+ * (N days)". A split series, on each of its cards: "Only <first day>" (and "Every day on this card
+ * (N days)" when the card has more than one), and "The whole series (M days, including K on other
+ * cards)", the only one that sends `scope=series`.
+ */
+export function scopeOptions(
+  group: BlockGroup,
+): Array<{ value: ScopeChoice; label: string; days: number }> {
+  const split = isSplit(group);
+  if (!group.isSeries && !split) return [];
+  const days = group.dates.length;
+  const options: Array<{ value: ScopeChoice; label: string; days: number }> = [
+    { value: 'day', label: `Only ${formatDate(group.dates[0])}`, days: 1 },
+  ];
+  if (group.isSeries) {
+    options.push({
+      value: 'all',
+      label: split
+        ? `Every day on this card (${days} days)`
+        : `Every day in this series (${days} days)`,
+      days,
+    });
+  }
+  if (split) {
+    const all = group.seriesDates.length;
+    const elsewhere = group.seriesDates.filter((d) => !group.dates.includes(d)).length;
+    options.push({
+      value: 'series',
+      label: `The whole series (${all} days${elsewhere ? `, including ${elsewhere} on other cards` : ''})`,
+      days: all,
+    });
+  }
+  return options;
+}
+
+/** Edit starts on the card's own days ("Every day …" when it has several), never a split series. */
+export function defaultEditChoice(group: BlockGroup): ScopeChoice {
+  return group.isSeries ? 'all' : 'day';
+}
+
+/**
+ * What "Remove" sends: the rows of `targetsFor`, except that a whole series lists every row of the
+ * card as an anchor, in order, so a series is still removed when its first row is already gone
+ * (another Admin removed only that day; the API answers 404 for a missing anchor). Then the rows
+ * of the series' other cards: the API removes them with the rest, so one of them still anchors the
+ * removal if the card's rows are all gone (round 3b).
+ */
+export function removalTargetsFor(
+  group: BlockGroup,
+  choice: ScopeChoice,
+): { ids: string[]; scope: BlockScope } {
+  const target = targetsFor(group, choice);
+  if (target.scope !== 'series') return target;
+  const own = group.rows.map((r) => r.id);
+  return { ids: [...own, ...group.seriesIds.filter((id) => !own.includes(id))], scope: 'series' };
+}
+
+/**
+ * Which rows/scope an edit or a removal sends for a card (see `scopeOptions`). `series` only for
+ * "The whole series", or "Every day in this series" on a series that is all on this card. Anything
+ * else sends the card's rows one by one, even when they belong to a series: with `series` the API
+ * acts on every day of the series still to come (review of #354, round 3, staff-r2-5; round 5).
+ */
 export function targetsFor(
   group: BlockGroup,
-  choice: 'day' | 'all',
+  choice: ScopeChoice,
 ): { ids: string[]; scope: BlockScope } {
-  if (choice === 'all' || !group.isSeries) {
-    return group.groupId
-      ? { ids: [group.rows[0].id], scope: 'series' }
-      : { ids: group.rows.map((r) => r.id), scope: 'single' };
+  const own = { ids: group.rows.map((r) => r.id), scope: 'single' as const };
+  if (choice === 'series' && group.groupId !== null) {
+    return { ids: [group.rows[0].id], scope: 'series' };
   }
+  if (!group.isSeries) return own;
+  if (choice === 'all') return isSplit(group) ? own : { ids: [group.rows[0].id], scope: 'series' };
   return { ids: group.nextRows.map((r) => r.id), scope: 'single' };
 }

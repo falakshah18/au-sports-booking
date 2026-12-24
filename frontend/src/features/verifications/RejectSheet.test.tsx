@@ -156,7 +156,8 @@ describe('RejectSheet — quick reasons', () => {
     await user.click(within(sheet).getByRole('checkbox', { name: /Let Riya send new photos/ }));
     await user.click(submit);
 
-    expect(onReject).toHaveBeenCalledWith('PHOTO_UNCLEAR', BLURRY.message, false);
+    // The untouched quick reason follows the box: no "retake it" when they can't send photos.
+    expect(onReject).toHaveBeenCalledWith('PHOTO_UNCLEAR', BLURRY.officeMessage, false);
   });
 
   it('works from the keyboard: Tab to a reason, Space or Enter to choose it', async () => {
@@ -186,5 +187,63 @@ describe('RejectSheet — quick reasons', () => {
     expect(await scan()).toEqual([]);
     await user.click(quick(BLURRY.label));
     expect(await scan()).toEqual([]);
+  });
+});
+
+/* Raters 22 Dec 2026: iphone-small IPS-02/03, a11y A14, tablet T11. */
+describe('RejectSheet — rater fixes', () => {
+  it('an empty "Reject and tell" moves focus to the message box and scrolls it into view', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const { box, submit, user } = renderSheet();
+
+    await user.click(submit);
+
+    expect(box).toHaveFocus();
+    expect(box).toBeInvalid();
+    expect(scrolled).toHaveBeenCalled();
+  });
+
+  it('with "send new photos" unticked first, a quick reason asks them to visit the sports office', async () => {
+    const { sheet, box, quick, submit, onReject, user } = renderSheet();
+
+    await user.click(within(sheet).getByRole('checkbox', { name: /Let Riya send new photos/ }));
+    await user.click(quick(NAME.label));
+
+    expect(box).toHaveValue(NAME.officeMessage);
+    expect((box as HTMLTextAreaElement).value).not.toMatch(/send photos/);
+    await user.click(submit);
+    expect(onReject).toHaveBeenCalledWith('NAME_MISMATCH', NAME.officeMessage, false);
+  });
+
+  it('ticking it again puts the photo wording back, but never rewrites a message staff edited', async () => {
+    const { sheet, box, quick, user } = renderSheet();
+    const reupload = within(sheet).getByRole('checkbox', { name: /Let Riya send new photos/ });
+
+    await user.click(quick(BLURRY.label));
+    await user.click(reupload);
+    expect(box).toHaveValue(BLURRY.officeMessage);
+    await user.click(reupload);
+    expect(box).toHaveValue(BLURRY.message);
+
+    fireEvent.change(box, { target: { value: 'Please come and see us at the office.' } });
+    await user.click(reupload);
+    expect(box).toHaveValue('Please come and see us at the office.');
+  });
+
+  it('shows how much of the 300 characters is used, and the limit when a paste is cut', async () => {
+    const { sheet, box, quick, user } = renderSheet();
+    expect(within(sheet).getByText(`0 / ${REASON_MAX_LENGTH}`)).toBeInTheDocument();
+
+    await user.click(quick(BLURRY.label));
+    expect(
+      within(sheet).getByText(`${BLURRY.message.length} / ${REASON_MAX_LENGTH}`),
+    ).toBeInTheDocument();
+
+    fireEvent.change(box, { target: { value: 'x'.repeat(REASON_MAX_LENGTH) } });
+    expect(
+      within(sheet).getByText(`${REASON_MAX_LENGTH} / ${REASON_MAX_LENGTH}`),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByText(/That.s the limit/)).toBeInTheDocument();
   });
 });

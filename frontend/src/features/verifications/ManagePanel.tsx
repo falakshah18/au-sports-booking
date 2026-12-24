@@ -376,7 +376,9 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
         },
       });
       toast.show({
-        message: `${name}'s access was revoked. Their bookings were cancelled and we've emailed them why.`,
+        // No claim about bookings: the API gives no count, so "their bookings were cancelled" was
+        // said even when they had none (raters, 22 Dec 2026). The confirm said what happens.
+        message: `${name}'s access was revoked and we've emailed them why.`,
       });
       onClose();
     } catch (e) {
@@ -483,7 +485,7 @@ function DeletePhotosSheet({ student, onClose }: { student: AdminStudent; onClos
       toast.show({
         message:
           status === 'APPROVED'
-            ? `${name}'s ID photos were deleted. Their bookings were cancelled and we've emailed them.`
+            ? `${name}'s ID photos were deleted. They need to send new photos before booking again.`
             : `${name}'s ID photos were deleted.`,
       });
       onClose();

@@ -28,7 +28,8 @@ export function Chip({
       className={cn(
         'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-au border px-3.5 text-[0.9375rem] transition-colors',
         selected
-          ? 'border-ink bg-ink font-semibold text-white'
+          ? // forced-colors: the ink fill is dropped in high contrast; a thick Highlight border stays.
+            'border-ink bg-ink font-semibold text-white forced-colors:border-[3px] forced-colors:border-[Highlight]'
           : 'border-line bg-white font-medium text-ink hover:border-ink',
         className,
       )}

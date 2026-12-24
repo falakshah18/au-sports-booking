@@ -453,16 +453,35 @@ describe('POST /bookings/{id}/cancel (#52)', () => {
     });
   });
 
-  it("another student's or a missing booking is 404 NOT_FOUND; a second cancel is 400", async () => {
-    const booking = await createBooking(fourPm());
+  it("another student's or a missing booking is 404 NOT_FOUND", async () => {
     expect(await failure(cancelBooking('b-nobody'))).toMatchObject({
       status: 404,
       code: 'NOT_FOUND',
     });
-    await cancelBooking(booking.id);
+  });
+
+  it('a second cancel of your own is the same 200: the first reason and time are kept', async () => {
+    // As the API (bookings.py, 23 Dec 2026): a retry after a lost response reads as the success.
+    const booking = await createBooking(fourPm());
+    const first = await cancelBooking(booking.id, { reason: 'First' });
+    const again = await cancelBooking(booking.id, { reason: 'Second' });
+    expect(again).toEqual(first);
+    expect(again).toMatchObject({ status: 'CANCELLED_BY_USER', cancellation_reason: 'First' });
+    expect(db.bookings.find((b) => b.id === booking.id)!.cancellation_reason).toBe('First');
+  });
+
+  it('a booking staff cancelled is still 409 BOOKING_ALREADY_CANCELLED, never a success', async () => {
+    const booking = await createBooking(fourPm());
+    const stored = db.bookings.find((b) => b.id === booking.id)!;
+    stored.status = 'CANCELLED_BY_ADMIN';
+    stored.cancellation_reason = 'Court lights not working';
     expect(await failure(cancelBooking(booking.id))).toMatchObject({
-      status: 400,
-      code: 'CANCELLATION_WINDOW_CLOSED',
+      status: 409,
+      code: 'BOOKING_ALREADY_CANCELLED',
+    });
+    expect(stored).toMatchObject({
+      status: 'CANCELLED_BY_ADMIN',
+      cancellation_reason: 'Court lights not working',
     });
   });
 
@@ -476,6 +495,16 @@ describe('POST /bookings/{id}/cancel (#52)', () => {
       action_type: 'BOOKING_STAFF_SELF_CANCELLED',
       target_id: booking.id,
     });
+  });
+
+  it('a staff member cancelling twice gets 200 twice and one Activity log row', async () => {
+    setPersonaId('admin');
+    const booking = await createBooking(fourPm());
+    const auditBefore = db.audit.length;
+    const first = await cancelBooking(booking.id);
+    expect(await cancelBooking(booking.id)).toEqual(first);
+    const rows = db.audit.slice(0, db.audit.length - auditBefore);
+    expect(rows.map((row) => row.action_type)).toEqual(['BOOKING_STAFF_SELF_CANCELLED']);
   });
 
   it("staff can't cancel a student's booking here: 404, like another student", async () => {

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,8 +11,10 @@ import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
 import { addMonths, findUser, toMe } from '@/mocks/rules';
 import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
+import { LATCH_MS } from '@/components/ui/Button';
 import { renderApp } from '@/test/app';
 import VerificationsPage from './VerificationsPage';
+import { shortcutUndo } from './verificationModel';
 
 /*
  * Mock backend: 7 students waiting, oldest first (Riya Shah 49 h, Meera Vora 30 h, Diya Joshi …).
@@ -24,6 +26,11 @@ afterAll(() => server.close());
 beforeEach(() => {
   resetDb();
   ensureMockCsrfCookie();
+  // The A shortcut's 5 s Undo window is tested in VerificationsPage.raters.test.tsx.
+  shortcutUndo.ms = 0;
+});
+afterEach(() => {
+  shortcutUndo.ms = 5000;
 });
 
 function setViewport(width: number) {
@@ -52,7 +59,17 @@ function renderIdChecks(persona: PersonaId = 'admin') {
   return user;
 }
 
-const reviewHeading = (name: string) => screen.findByRole('heading', { level: 2, name });
+/**
+ * The student's name in the review panel. It is focused, as after a decision or a step: the
+ * shortcut keys only work while focus is inside the panel (WCAG 2.1.4).
+ */
+async function reviewHeading(name: string) {
+  const heading = await screen.findByRole('heading', { level: 2, name });
+  act(() => heading.focus());
+  return heading;
+}
+const panelKey = (key: string) =>
+  fireEvent.keyDown(screen.getByRole('heading', { level: 2 }), { key });
 
 describe('ID checks — desktop review (AD03)', () => {
   it('rejects with a one-tap reason that fills the editable message, then opens the next', async () => {
@@ -269,8 +286,8 @@ describe('ID checks — a quick double approve or reject', () => {
     renderIdChecks();
     expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
 
-    fireEvent.keyDown(window, { key: 'a' });
-    fireEvent.keyDown(window, { key: 'a' });
+    panelKey('a');
+    panelKey('a');
 
     expect(await screen.findByText('Approved. Riya will get an email.')).toBeInTheDocument();
     expect(await reviewHeading('Meera Vora')).toBeInTheDocument();
@@ -344,9 +361,9 @@ describe('ID checks — a long waiting queue (more than one page)', () => {
       }),
     );
     expect(await reviewHeading('Extra Student 19')).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'a' });
+    panelKey('a');
     expect(await reviewHeading('Extra Student 20')).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'a' });
+    panelKey('a');
 
     // Page 2 is empty now: page 1 (25 students) opens instead of an empty page.
     expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
@@ -453,6 +470,8 @@ describe('ID checks — attacks that must hold', () => {
     fireEvent.change(screen.getByLabelText(/Access lasts until/), {
       target: { value: addDays(addMonths(mockToday(), 60), 1) },
     });
+    // Past Button's double-tap latch (LATCH_MS), as a person fixing the field would be.
+    await new Promise((resolve) => setTimeout(resolve, LATCH_MS + 50));
     await user.click(screen.getByRole('button', { name: 'Approve ID' }));
     expect(
       await screen.findByText('Pick an expiry date from today to 5 years ahead.'),
@@ -594,7 +613,11 @@ describe('ID checks — list, paging and the waiting-queue header', () => {
         u.verified_until >= mockToday(),
     ).length;
     expect(within(pager).getByText(`1–25 of ${total}`)).toBeInTheDocument();
-    expect(within(pager).getByRole('button', { name: 'Previous' })).toBeDisabled();
+    // Off but focusable (aria-disabled): the page button that reaches the end keeps focus.
+    expect(within(pager).getByRole('button', { name: 'Previous' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(
       screen.getByRole('button', { name: new RegExp(`^Approved\\s*${total}`) }),
     ).toBeInTheDocument();
@@ -719,7 +742,8 @@ describe('ID checks — other statuses', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Revoke access and tell Farhan' }));
     expect(
       await screen.findByText(
-        "Farhan Qureshi's access was revoked. Their bookings were cancelled and we've emailed them why.",
+        // Raters, 22 Dec 2026: no claim about bookings (the API gives no count; the confirm said).
+        "Farhan Qureshi's access was revoked and we've emailed them why.",
       ),
     ).toBeInTheDocument();
     expect(findUser('u-expiring-1')).toMatchObject({ verification_status: 'REVOKED' });
@@ -742,7 +766,7 @@ describe('ID checks — other statuses', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Delete photos and end access' }));
     expect(
       await screen.findByText(
-        "Farhan Qureshi's ID photos were deleted. Their bookings were cancelled and we've emailed them.",
+        "Farhan Qureshi's ID photos were deleted. They need to send new photos before booking again.",
       ),
     ).toBeInTheDocument();
     expect(findUser('u-expiring-1')).toMatchObject({
@@ -1011,6 +1035,8 @@ describe('ID checks — one-off end dates stay within 60 months (#88, decided 13
     expect(findUser('u-student-expired')).toMatchObject({ verification_status: 'EXPIRED' });
 
     fireEvent.change(field, { target: { value: last } });
+    // Past Button's double-tap latch (LATCH_MS), as a person fixing the field would be.
+    await new Promise((resolve) => setTimeout(resolve, LATCH_MS + 50));
     await user.click(screen.getByRole('button', { name: 'Save date' }));
     expect(await screen.findByText(/Vikram Nair can book until/)).toBeInTheDocument();
     expect(findUser('u-student-expired')).toMatchObject({

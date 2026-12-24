@@ -4,6 +4,7 @@
 //   source  scripts/brand/ahmedabad-university-mark.png   the mark, cut from the official logo
 //   -> src/assets/brand/icon.svg        the favicon (a 64 px PNG inside an SVG wrapper)
 //   -> src/assets/brand/icons/*.png     PNG favicon, Apple touch icon and PWA icons
+//   -> public/favicon.ico               the 32 px PNG wrapped as an ICO (browsers and bots ask for it)
 //
 // Run `pnpm brand:build` only after replacing the source mark (for example with a larger
 // original from the University), and commit the output. Not a CI check: PNG bytes can differ
@@ -58,6 +59,20 @@ const svg =
 const outputs = [[join(outDir, 'icon.svg'), Buffer.from(svg)]];
 for (const [name, size, ratio] of rasters)
   outputs.push([join(iconDir, name), await png(size, ratio)]);
+// /favicon.ico: an ICO holding the 32 px PNG as it is (one ICONDIR, one 16-byte entry, the PNG).
+const favicon32 = outputs.find(([path]) => path.endsWith('favicon-32.png'))[1];
+const icoHeader = Buffer.alloc(22);
+icoHeader.writeUInt16LE(1, 2); // type: icon
+icoHeader.writeUInt16LE(1, 4); // one image
+icoHeader.writeUInt8(32, 6); // width
+icoHeader.writeUInt8(32, 7); // height
+icoHeader.writeUInt16LE(1, 10); // colour planes
+icoHeader.writeUInt16LE(32, 12); // bits per pixel
+icoHeader.writeUInt32LE(favicon32.length, 14);
+icoHeader.writeUInt32LE(22, 18); // the PNG starts after the header
+outputs.push([join(here, '../public/favicon.ico'), Buffer.concat([icoHeader, favicon32])]);
 for (const [path, bytes] of outputs) writeFileSync(path, bytes);
 const total = outputs.reduce((sum, [, bytes]) => sum + bytes.length, 0);
-console.log(`Wrote ${outputs.length} files (${(total / 1024).toFixed(1)} KB) to src/assets/brand.`);
+console.log(
+  `Wrote ${outputs.length} files (${(total / 1024).toFixed(1)} KB) to src/assets/brand and public.`,
+);

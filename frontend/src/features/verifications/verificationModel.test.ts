@@ -8,7 +8,10 @@ import {
   QUICK_REASONS,
   REASON_MAX_LENGTH,
   REASON_MIN_LENGTH,
+  reasonMessage,
   renewalLabel,
+  SEARCH_MAX_LENGTH,
+  searchLength,
   searchTerm,
   studentName,
   visibleLength,
@@ -100,7 +103,8 @@ describe('searchTerm', () => {
   it('sends 2+ characters after trimming, and never the LIKE wildcards on their own', () => {
     expect(searchTerm(' a ')).toBe('');
     expect(searchTerm(' %_ ')).toBe('%_'); // the server escapes LIKE wildcards; sent as typed
-    expect(searchTerm('x'.repeat(150))).toHaveLength(150);
+    // Never over the API's 100 (it would answer 422 and the list would read "No students match").
+    expect(searchTerm('x'.repeat(150))).toHaveLength(100);
   });
 });
 
@@ -202,4 +206,38 @@ describe('addMonths (mock server, same rule as the API)', () => {
     expect(addMonths('2026-12-13', 6)).toBe('2027-06-13');
     expect(addMonths('2026-01-31', 1)).toBe('2026-02-28');
   });
+});
+
+/* Raters 22 Dec 2026 (admin android A5): the API counts code points (Python len), so the page does. */
+describe('searchTerm / searchLength — counted like the API (code points, not UTF-16 units)', () => {
+  it('one emoji is one character: too short to send on its own', () => {
+    expect(searchLength('🏸')).toBe(1);
+    expect(searchTerm('🏸')).toBe('');
+    expect(searchTerm(' 🏸🏸 ')).toBe('🏸🏸');
+  });
+
+  it('a 100-character search with emoji is 100 for the API, not 200', () => {
+    expect(SEARCH_MAX_LENGTH).toBe(100);
+    expect(searchLength('🏸'.repeat(100))).toBe(100);
+    expect(searchTerm('🏸'.repeat(100))).toBe('🏸'.repeat(100));
+  });
+
+  it('never sends more than the API takes: longer text is cut to 100 characters', () => {
+    expect(searchLength(searchTerm('x'.repeat(150)))).toBe(100);
+    expect(searchLength(searchTerm('🏸'.repeat(150)))).toBe(100);
+  });
+});
+
+/* Raters 22 Dec 2026 (iphone-small IPS-03): unticked re-upload must not ask for new photos. */
+describe('reasonMessage — follows "Let them send new photos"', () => {
+  it.each(QUICK_REASONS.map((r) => [r.id, r] as const))(
+    '%s: with re-upload it is the server default; without, it sends them to the sports office',
+    (_id, reason) => {
+      expect(reasonMessage(reason, true)).toBe(reason.message);
+      const office = reasonMessage(reason, false);
+      expect(office).not.toMatch(/send photos|retake|send them again/i);
+      expect(office).toMatch(/sports office/);
+      expect(office.length).toBeLessThanOrEqual(REASON_MAX_LENGTH);
+    },
+  );
 });

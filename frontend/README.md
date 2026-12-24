@@ -53,10 +53,13 @@ write, so its `CORS_ORIGINS` setting must include `http://localhost:5173`.
 | `pnpm e2e:up`       | Builds and starts the Docker stack for the browser tests (own Compose project, own database).                                                                              |
 | `pnpm e2e`          | Playwright tests against that stack (`E2E_BASE_URL`, default `http://localhost:8080`).                                                                                     |
 | `pnpm e2e:down`     | Stops the stack and deletes its volumes.                                                                                                                                   |
+| `pnpm e2e:mocks`    | The install popup, install card focus, History table wrap and Book-and-Back specs on Android Chromium and iPhone WebKit against `pnpm dev:mocks` (no Docker).              |
 | `pnpm brand:build`  | Regenerates the app icons in `src/assets/brand/` from the official mark in `scripts/brand/ahmedabad-university-mark.png` (ADR-020). Run it only after replacing that file. |
 
 CI (`.github/workflows/frontend.yml`) runs lint, typecheck, test, build, `check:dist` and
 `check:budget` on every change under `frontend/`. `.github/workflows/e2e.yml` runs the browser tests.
+`pnpm e2e:mocks` and the read-only live suite (`pnpm exec playwright test -c playwright.live.config.ts`,
+against `LIVE_URL`) are run by hand ([testing strategy](../docs/04-engineering/testing-strategy.md)).
 
 ## Environment variables
 
@@ -79,6 +82,7 @@ src/            application code (see the reference for each folder)
 public/         mockServiceWorker.js (dev only, removed from dist/ by the build)
 scripts/        check-dist.mjs, check-budget.mjs, build-brand-assets.mjs
 e2e/            Playwright specs, helpers and fixtures
+e2e-live/       read-only Playwright checks of the live site (see docs/04-engineering/testing-strategy.md)
 ```
 
 ## Known mismatch

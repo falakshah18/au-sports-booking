@@ -1,7 +1,9 @@
 import { lazy, Suspense } from 'react';
 import { Outlet, ScrollRestoration } from 'react-router';
 import { SessionProvider } from '@/auth/SessionProvider';
+import { InstallSheet } from '@/features/install/InstallSheet';
 import { env } from '@/lib/env';
+import { useDocumentTitle } from '@/lib/useDocumentTitle';
 import { RouteAnnouncer } from './components/RouteAnnouncer';
 import { SkipLink } from './components/SkipLink';
 import { useRouteHandle } from './routeHandle';
@@ -12,20 +14,20 @@ const PersonaSwitcher =
     ? lazy(() => import('@/dev/PersonaSwitcher'))
     : null;
 
-/** Root route: session, document title, skip link, scroll restoration, dev persona switcher. */
+/**
+ * Root route: session, document title, skip link, scroll restoration, the install popup (it decides
+ * itself where it may show) and the dev persona switcher.
+ */
 export function RootLayout() {
   const { title } = useRouteHandle();
+  useDocumentTitle(title);
   return (
     <SessionProvider>
-      <title>
-        {title
-          ? `${title} · Ahmedabad University Sports Booking`
-          : 'Ahmedabad University Sports Booking'}
-      </title>
       <SkipLink />
       <RouteAnnouncer />
       <Outlet />
       <ScrollRestoration />
+      <InstallSheet />
       {PersonaSwitcher && env.mockAreas.includes('auth') && (
         <Suspense fallback={null}>
           <PersonaSwitcher />

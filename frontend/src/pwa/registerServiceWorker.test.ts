@@ -148,6 +148,126 @@ describe('noticing a new version', () => {
     expect(updater.getSnapshot()).toBe(false);
   });
 
+  /*
+   * WebKit (Safari, and so every iOS browser) delivers the first worker's "installed" state change
+   * late: after the worker has activated, claimed the page and `controller` is already set. Seen
+   * on the live site in about half of fresh iPhone, iPad and Safari profiles (rater reports,
+   * 22 Dec 2026). Chromium reports "installed" while `controller` is still null.
+   */
+  describe('a first visit in WebKit (installed is reported after the claim)', () => {
+    it('is not an update when controller is set before "installed" arrives', async () => {
+      const { registration, container, updater } = setup({ controller: false });
+      const first = new FakeWorker();
+      registration.installing = first; // already installing when register() resolves
+      await updater.start();
+      // The claim lands first: controller is this very worker…
+      Object.assign(container, { controller: first });
+      container.dispatchEvent(new Event('controllerchange'));
+      // …and only then does the page hear "installed".
+      first.finish('installed');
+      expect(updater.getSnapshot()).toBe(false);
+    });
+
+    it('is not an update even when WebKit hands out a different object for the controller', async () => {
+      const { registration, container, updater } = setup({ controller: false });
+      await updater.start();
+      const first = registration.startInstalling();
+      Object.assign(container, { controller: { postMessage: vi.fn() } });
+      container.dispatchEvent(new Event('controllerchange'));
+      first.finish('installed');
+      expect(updater.getSnapshot()).toBe(false);
+    });
+
+    it('is not an update when register() resolves late, with the first worker in "waiting"', async () => {
+      const { registration, container, updater } = setup({ controller: false });
+      const first = new FakeWorker();
+      first.state = 'installed';
+      registration.waiting = first;
+      container.register.mockImplementationOnce(async () => {
+        // By the time the promise settles the worker has claimed the page.
+        Object.assign(container, { controller: first });
+        return registration;
+      });
+      await updater.start();
+      expect(updater.getSnapshot()).toBe(false);
+    });
+
+    it('is not an update when the first worker is only seen through updatefound', async () => {
+      const { registration, container, updater } = setup({ controller: false });
+      await updater.start(); // register() resolved before `installing` was set
+      const first = registration.startInstalling();
+      Object.assign(container, { controller: first });
+      first.finish('installed');
+      first.finish('installed'); // a repeated event changes nothing
+      expect(updater.getSnapshot()).toBe(false);
+    });
+
+    it('still offers a real update that arrives later in the same visit', async () => {
+      const { registration, container, updater } = setup({ controller: false });
+      await updater.start();
+      const first = registration.startInstalling();
+      Object.assign(container, { controller: first });
+      container.dispatchEvent(new Event('controllerchange'));
+      first.finish('installed');
+      first.finish('activated');
+      expect(updater.getSnapshot()).toBe(false);
+      // Half an hour later a new release is found.
+      const next = registration.startInstalling();
+      next.finish('installed');
+      expect(updater.getSnapshot()).toBe(true);
+    });
+  });
+
+  describe('a first visit in Chromium (installed is reported before the claim)', () => {
+    it('is not an update, and a later release still is', async () => {
+      const { registration, container, updater } = setup({ controller: false });
+      await updater.start();
+      const first = registration.startInstalling();
+      first.finish('installed');
+      first.finish('activating');
+      Object.assign(container, { controller: first });
+      container.dispatchEvent(new Event('controllerchange'));
+      first.finish('activated');
+      expect(updater.getSnapshot()).toBe(false);
+      registration.startInstalling().finish('installed');
+      expect(updater.getSnapshot()).toBe(true);
+    });
+  });
+
+  describe('events in odd orders (break it)', () => {
+    it('never offers the worker that already runs the page', async () => {
+      const { registration, container, updater } = setup();
+      await updater.start();
+      const worker = registration.startInstalling();
+      Object.assign(container, { controller: worker });
+      worker.finish('installed');
+      expect(updater.getSnapshot()).toBe(false);
+    });
+
+    it('updatefound twice for the same worker is still one first install', async () => {
+      const { registration, container, updater } = setup({ controller: false });
+      await updater.start();
+      const first = registration.startInstalling();
+      registration.dispatchEvent(new Event('updatefound'));
+      Object.assign(container, { controller: first });
+      first.finish('installed');
+      expect(updater.getSnapshot()).toBe(false);
+    });
+
+    it('an update during a page that was controlled from the start is offered once', async () => {
+      const { registration, updater } = setup();
+      const listener = vi.fn();
+      updater.subscribe(listener);
+      await updater.start();
+      const next = registration.startInstalling();
+      next.finish('installed');
+      next.finish('installed');
+      registration.startInstalling().finish('installed');
+      expect(updater.getSnapshot()).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('stops telling a listener after it unsubscribes', async () => {
     const { registration, updater } = setup();
     const listener = vi.fn();
@@ -200,6 +320,19 @@ describe('switching to the new version', () => {
     await updater.start();
     container.dispatchEvent(new Event('controllerchange'));
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('just reloads when the waiting version has already taken over (another tab applied it)', async () => {
+    const { registration, reload, updater } = setup();
+    const waiting = new FakeWorker();
+    registration.waiting = waiting;
+    await updater.start();
+    waiting.finish('activated');
+    updater.applyUpdate();
+    // No controllerchange will come for a worker that is already active: reload now.
+    expect(reload).toHaveBeenCalledTimes(1);
+    updater.applyUpdate();
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('does nothing when there is no waiting version', async () => {

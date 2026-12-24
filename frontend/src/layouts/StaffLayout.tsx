@@ -1,6 +1,7 @@
 import '@fontsource/playfair-display/latin-400.css';
 import { LogOut } from 'lucide-react';
-import { Link, NavLink, Outlet } from 'react-router';
+import { useEffect, useRef, type CSSProperties } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { can } from '@/auth/permissions';
 import { useSession } from '@/auth/useSession';
 import { Wordmark } from '@/components/brand/Wordmark';
@@ -33,6 +34,15 @@ import {
 export function StaffLayout() {
   const { me, signOut } = useSession();
   const { title } = useRouteHandle();
+  const { pathname } = useLocation();
+  const sidebarRef = useRef<HTMLElement>(null);
+  // The sidebar scrolls when it is taller than the screen (1280x800, landscape tablets): keep the
+  // current page in view there (super admin raters, 22 Dec 2026: "Activity log" sat hidden).
+  useEffect(() => {
+    sidebarRef.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, [pathname]);
   const role: StaffRole = me && isStaffRole(me.role) ? me.role : 'admin';
   const canReviewIds = can(me, 'review_ids');
 
@@ -48,11 +58,15 @@ export function StaffLayout() {
     icon: item.icon,
     end: item.end,
     badge: item.id === 'ids' ? idsWaiting : undefined,
+    // "More" stays the current tab on the pages it lists (History, Activity log…).
+    match: item.id === 'more' ? [...more, ...booking].map((page) => page.to) : undefined,
   }));
 
   return (
     <SurfaceContext.Provider value="native">
-      <div className="staff-shell min-h-dvh">
+      {/* data-staff-shell: on a short screen this shell's tabs and decision bars join the page,
+          so index.css drops the toasts' lift (student tabs stay fixed and keep it). */}
+      <div data-staff-shell="" className="staff-shell min-h-dvh">
         {/* Desktop top bar: AU Red, as the staff panel has always had it. */}
         <header className="on-dark fixed inset-x-0 top-0 z-30 hidden h-16 bg-au-red text-white lg:block">
           <div className="flex h-full min-w-0 items-center gap-4 px-6">
@@ -74,8 +88,11 @@ export function StaffLayout() {
         </header>
 
         {/* Phone app bar: AU Red, the page title beside the University's mark. */}
-        <header className="on-dark sticky top-0 z-30 bg-au-red pt-[env(safe-area-inset-top)] text-white lg:hidden">
-          <div className="flex h-appbar items-center gap-3 px-4">
+        {/* On a short screen (a phone on its side, 400% zoom) the app bar and the tabs scroll with
+            the page instead of taking most of it (raters, 22 Dec 2026: 198 of 256 px). */}
+        <header className="on-dark sticky top-0 z-30 bg-au-red pt-[env(safe-area-inset-top)] text-white lg:hidden [@media(max-height:500px)]:static">
+          {/* Side padding grows to the safe area of a phone held sideways (the notch side). */}
+          <div className="flex h-appbar items-center gap-3 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">
             {/* At least a 44 px square (#92); only the mark is drawn next to the page title. */}
             <Link
               to="/admin"
@@ -87,7 +104,9 @@ export function StaffLayout() {
             <p className="min-w-0 flex-1 truncate text-lg font-semibold">
               {title ?? 'Sports Office'}
             </p>
-            <RoleTag role={role} variant="onDark" className="shrink-0" />
+            {/* Below 360 px the page title needs the room ("To…" at 130% text); the role shows
+                on More. */}
+            <RoleTag role={role} variant="onDark" className="shrink-0 max-[359px]:hidden" />
           </div>
         </header>
 
@@ -96,7 +115,13 @@ export function StaffLayout() {
           aria-label="Sports office menu"
           className="fixed top-16 bottom-0 left-0 z-20 hidden w-sidebar flex-col border-r border-line bg-paper lg:flex"
         >
-          <nav aria-label="Staff" className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+          <nav
+            ref={sidebarRef}
+            aria-label="Staff"
+            // A shadow at an edge with more links past it (the scroll cue).
+            className="min-h-0 flex-1 overflow-y-auto px-3 py-3"
+            style={SCROLL_SHADOWS}
+          >
             <ul className="flex flex-col gap-0.5">
               {primary.map((item) => (
                 <SidebarLink
@@ -146,7 +171,11 @@ export function StaffLayout() {
         <main
           id="main"
           className={cn(
-            'px-5 pt-6 pb-[calc(var(--spacing-tabbar)+2rem)] lg:pt-[calc(4rem+2.5rem)] lg:pr-10 lg:pb-16 lg:pl-[calc(var(--spacing-sidebar)+2.5rem)]',
+            // Side padding grows to the safe area of a phone held sideways (notch, rounded corners).
+            // Bottom: the tabs and 2rem, or the install card's space while it shows (features/
+            // install), whichever is more. On a short phone screen the tabs scroll with the page,
+            // so only 2rem; a short desktop window keeps the desktop's padding (max-lg).
+            'pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px))] pl-[max(1.25rem,env(safe-area-inset-left))] max-lg:[@media(max-height:500px)]:pb-[max(2rem,var(--install-card-space,0px))] lg:pt-[calc(4rem+2.5rem)] lg:pr-10 lg:pb-16 lg:pl-[calc(var(--spacing-sidebar)+2.5rem)]',
           )}
         >
           <div className="mx-auto max-w-6xl">
@@ -154,7 +183,11 @@ export function StaffLayout() {
           </div>
         </main>
 
-        <BottomTabs tabs={tabs} label="Staff tabs" className="lg:hidden" />
+        <BottomTabs
+          tabs={tabs}
+          label="Staff tabs"
+          className="lg:hidden [@media(max-height:500px)]:static"
+        />
       </div>
     </SurfaceContext.Provider>
   );
@@ -162,6 +195,20 @@ export function StaffLayout() {
 
 /** Sidebar group heading: plain sentence case, quiet (no tracked capitals). */
 const GROUP_LABEL = 'px-3 pt-4 pb-1.5 text-[0.8125rem] font-semibold text-slate';
+
+/**
+ * Scroll shadows, CSS only: paper-coloured covers scroll with the links ("local") and hide a soft
+ * shadow pinned to each edge ("scroll"), so a shadow shows only where more links lie past the
+ * edge: the cue the sidebar lacked at 1280x800 (super admin raters, 22 Dec 2026).
+ */
+const SCROLL_SHADOWS: CSSProperties = {
+  background: [
+    'linear-gradient(var(--color-paper) 30%, transparent) center top / 100% 2.5rem no-repeat local',
+    'linear-gradient(transparent, var(--color-paper) 70%) center bottom / 100% 2.5rem no-repeat local',
+    'radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.16), transparent) center top / 100% 0.75rem no-repeat scroll',
+    'radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.16), transparent) center bottom / 100% 0.75rem no-repeat scroll',
+  ].join(', '),
+};
 
 function SidebarLink({ item, badge }: { item: StaffNavItem; badge?: number }) {
   const Icon = item.icon;
@@ -174,7 +221,7 @@ function SidebarLink({ item, badge }: { item: StaffNavItem; badge?: number }) {
           cn(
             'relative flex min-h-10 items-center gap-3 rounded-au px-3 text-[0.9375rem] transition-colors',
             isActive
-              ? 'bg-white font-semibold text-au-red shadow-[inset_0_0_0_1px_var(--color-line)] before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-au-red before:content-[""]'
+              ? 'bg-white font-semibold text-au-red shadow-[inset_0_0_0_1px_var(--color-line)] before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-au-red before:content-[""] forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]'
               : 'text-charcoal hover:bg-white hover:text-ink',
           )
         }

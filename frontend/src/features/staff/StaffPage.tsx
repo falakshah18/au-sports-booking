@@ -14,6 +14,8 @@ import {
 import { lastActiveLabel } from '@/features/history/dates';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { StaffMember } from '@/lib/api/types';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import { AddStaffSheet } from './AddStaffSheet';
 import { ChangeRoleSheet } from './ChangeRoleSheet';
 import { useStaff } from './queries';
@@ -28,6 +30,8 @@ import { StaffRoleTag } from './StaffRoleTag';
 export default function StaffPage() {
   const { me } = useSession();
   const staff = useStaff();
+  // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
+  const staffError = useLoadError(staff);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<StaffMember | null>(null);
   const isSuperAdmin = me?.role === 'super_admin';
@@ -45,19 +49,15 @@ export default function StaffPage() {
         }
       />
 
-      {staff.isPending ? (
+      {staff.isPending && !staffError ? (
         <Skeleton className="mb-6 h-64 rounded-au" />
-      ) : staff.error ? (
+      ) : staffError ? (
         <Banner
           tone="danger"
           className="mb-6"
           title="We couldn't load the staff list"
-          text={getErrorMessage(staff.error)}
-          action={
-            <Button size="sm" variant="secondary" onClick={() => void staff.refetch()}>
-              Try again
-            </Button>
-          }
+          text={getErrorMessage(staffError)}
+          action={<RetryButton onRetry={() => staff.refetch()} />}
         />
       ) : list.length === 0 ? (
         <EmptyState
@@ -79,6 +79,8 @@ export default function StaffPage() {
           <ul>
             {list.map((member) => {
               const name = member.full_name ?? member.email;
+              // An invite not signed in yet has no name: its email is the name, said once.
+              const named = Boolean(member.full_name);
               const isMe = me?.id === member.id;
               return (
                 <li
@@ -89,7 +91,16 @@ export default function StaffPage() {
                     <Avatar name={member.full_name ?? member.email} tone="gold" />
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
-                        <span className="min-w-0 wrap-anywhere">{name}</span>
+                        {/* An email is cut short (with the whole address on hover), never broken
+                            mid-word ("…ahduni.edu.i / n"; raters, 22 Dec 2026). */}
+                        <span
+                          className={
+                            named ? 'min-w-0 wrap-anywhere' : 'max-w-full min-w-0 truncate'
+                          }
+                          title={named ? undefined : name}
+                        >
+                          {name}
+                        </span>
                         {member.pending_first_sign_in && (
                           <Tag size="sm" tone="amber">
                             Not signed in yet
@@ -101,7 +112,11 @@ export default function StaffPage() {
                           </Tag>
                         )}
                       </p>
-                      <p className="text-[0.9375rem] wrap-anywhere text-slate">{member.email}</p>
+                      {named && (
+                        <p className="truncate text-[0.9375rem] text-slate" title={member.email}>
+                          {member.email}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div>
@@ -116,7 +131,7 @@ export default function StaffPage() {
                       type="button"
                       onClick={() => setEditing(member)}
                       aria-label={`${isSuperAdmin ? 'Change role for' : 'Manage'} ${name}`}
-                      className="col-start-2 row-start-2 min-h-11 w-28 rounded-au px-2 text-right font-semibold text-au-red hover:bg-au-red-tint md:col-start-auto md:row-start-auto"
+                      className="col-start-2 row-start-2 -mr-2 min-h-11 w-28 justify-self-end rounded-au px-2 text-right font-semibold text-au-red hover:bg-au-red-tint md:col-start-auto md:row-start-auto"
                     >
                       {isSuperAdmin ? 'Change role' : 'Manage'}
                     </button>

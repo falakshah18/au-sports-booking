@@ -403,6 +403,19 @@ export interface Settings {
 export type SettingsPatch = Partial<Omit<Settings, 'updated_at' | 'updated_by_name'>>;
 
 /**
+ * `PATCH /admin/settings` body: the changed rules and `based_on_updated_at`, the `updated_at` the
+ * page was opened on (raters, 22 Dec 2026). When someone saved since, the API answers
+ * `409 SETTINGS_CHANGED` (`details`: `SettingsChangedDetails`) and saves nothing.
+ */
+export type SettingsPatchBody = SettingsPatch & { based_on_updated_at?: string };
+
+/** `details` of `409 SETTINGS_CHANGED`: who saved first, and when. */
+export interface SettingsChangedDetails {
+  updated_by_name: string | null;
+  updated_at: string;
+}
+
+/**
  * `PATCH /admin/settings` response (api-design.md, #69): the saved rules and plain warnings that
  * never block the save (`[]` when there is nothing to say, always for a change that changes
  * nothing).
@@ -994,6 +1007,8 @@ export interface StaffMember {
   is_self: boolean;
   /** Demoting or removing this person is refused (409 LAST_SUPER_ADMIN). */
   is_last_super_admin: boolean;
+  /** Their CONFIRMED bookings that have not ended: removing them from staff cancels these. */
+  upcoming_bookings_count: number;
 }
 
 /** `GET /admin/staff` */
@@ -1236,6 +1251,7 @@ export type KnownApiErrorCode =
   | 'NOT_FOUND'
   | 'INVALID_WINDOW'
   | 'CANCELLATION_WINDOW_CLOSED'
+  | 'BOOKING_ALREADY_CANCELLED'
   | 'INVALID_OVERRIDE'
   | 'INVALID_SETTINGS'
   | 'INVALID_ONBOARDING'
@@ -1254,6 +1270,7 @@ export type KnownApiErrorCode =
   | 'TERMS_NOT_ACCEPTED'
   | 'TERMS_VERSION_CHANGED'
   | 'PRIVACY_VERSION_CHANGED'
+  | 'SETTINGS_CHANGED'
   | 'DUPLICATE_RESOURCE'
   | 'RATE_LIMITED'
   /* framework-level codes (error-handling.md) */

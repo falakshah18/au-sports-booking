@@ -13,7 +13,12 @@ export interface CancelSpotSheetProps {
 }
 
 /** Errors that mean "this can't be cancelled any more": close and explain in a toast. */
-const FINAL_ERRORS = ['CANCELLATION_WINDOW_CLOSED', 'FEATURE_DISABLED', 'NOT_FOUND'] as const;
+const FINAL_ERRORS = [
+  'CANCELLATION_WINDOW_CLOSED',
+  'BOOKING_ALREADY_CANCELLED',
+  'FEATURE_DISABLED',
+  'NOT_FOUND',
+] as const;
 
 /**
  * S10 "Cancel your 2:00 PM booking?" — says what happens next (the court goes back to other
@@ -76,6 +81,7 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
     <Sheet
       open
       onClose={dismiss}
+      closeOnBack
       role="alertdialog"
       size="sm"
       initialFocusRef={keepRef}

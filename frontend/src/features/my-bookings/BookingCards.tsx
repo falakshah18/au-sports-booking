@@ -46,15 +46,21 @@ function Row({
   booking,
   mark = 'line',
   children,
+  after,
 }: {
   booking: Booking;
   mark?: SportMarkMode;
   children: ReactNode;
+  /** Under the picture and the words, across the whole card (the cancel panel). */
+  after?: ReactNode;
 }) {
   return (
-    <li className="grid grid-cols-[56px_1fr] gap-3.5 rounded-au border border-line bg-white p-3">
+    // 3.5rem, like the picture: in px the column stayed 56px while the picture grew with larger
+    // text and spilled over the words (raters, 22 Dec 2026).
+    <li className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-3.5 rounded-au border border-line bg-white p-3">
       <SportThumb sportName={booking.sport_name} mode={mark} />
       <div className="min-w-0">{children}</div>
+      {after}
     </li>
   );
 }
@@ -189,7 +195,23 @@ export function UpcomingBookingRow({
   }
 
   return (
-    <Row booking={booking}>
+    <Row
+      booking={booking}
+      after={
+        // The whole card width: in the text column it was too narrow on a 320px phone at 130%
+        // text (raters, 22 Dec 2026).
+        cancelOpen &&
+        canCancel && (
+          <CancelPanel
+            booking={booking}
+            id={panelId}
+            onKeep={keep}
+            onDone={onCancelled}
+            className="col-span-2"
+          />
+        )
+      }
+    >
       <h3 id={timeId} className={cn(TIME, 'text-ink')}>
         {formatSlotRange(booking.start_time, booking.end_time)}
       </h3>
@@ -222,9 +244,6 @@ export function UpcomingBookingRow({
             </button>
           )}
         </div>
-      )}
-      {cancelOpen && canCancel && (
-        <CancelPanel booking={booking} id={panelId} onKeep={keep} onDone={onCancelled} />
       )}
     </Row>
   );

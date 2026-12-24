@@ -14,7 +14,7 @@ Run it locally: `pnpm build && pnpm check:budget` (or `node scripts/check-budget
 | JS on a first visit to `/book` | 200 KB gzipped | check-budget |
 | JS on a first visit to `/admin` | 250 KB gzipped | check-budget |
 | CSS | 35 KB gzipped | check-budget |
-| Fonts | at most 6 woff2 files (5 until 21 Dec 2026), latin subset only: Source Sans 3 400/600/700 (UI), Playfair Display 400/700 (titles) and Roboto 400 for the terms and privacy reading pages (ADR-018 amendment); Source Sans 3 400 and 600 preloaded from `index.html`, each preload pointing at an emitted file | check-budget |
+| Fonts | at most 5 woff2 files (6 from 21 to 23 Dec 2026, while the reading pages used Roboto 400), latin subset only: Source Sans 3 400/600/700 (UI) and Playfair Display 400/700 (titles); the terms and privacy pages and the privacy editor use the body font (`--font-au-body`) since 23 Dec 2026; Source Sans 3 400 and 600 preloaded from `index.html`, each preload pointing at an emitted file | check-budget |
 | `heic2any`, `browser-image-compression`, Recharts, MSW not in any first-visit graph; `@react-oauth/google` only in the `/login` one | none | check-budget (by chunk name and by a string from the library's code, so an inlined copy is caught too); MSW also by `check:dist` |
 | Today board response (`GET /api/v1/admin/bookings/today`), V1 whole courts, 10 courts x 12 slots, full player objects | ~150 KB **raw JSON** (no gzip under `/api`; decision E5, #63); measured 77,295 bytes on main | backend test `test_a_v1_whole_court_board_meets_the_150_kb_target` (revisit if shared courts are used, #153) |
 | Lighthouse mobile, slow 4G, `/login` and `/book`: Performance 90+, LCP 2.5 s or less, CLS 0.1 or less, TBT 200 ms or less | see left | manual, PENDING |
@@ -79,11 +79,11 @@ Done on `feat/au-native-final` to keep the redesigned pages fast on phones and t
 - The client keeps the summary for 60 s and never polls it; the selected sport's tile reads that sport's own board instead, which is polled every 15 s, so the tile and the board below it always agree.
 - Result: opening the Book page makes about **5 API requests instead of about 13**, and changing the day about **2 instead of about 10**.
 
-**Fonts.** Six latin woff2 files, 114 KB in all (was eight, 159 KB): Source Sans 3 400, 600 and 700; Playfair Display 400 and 700 (a Playfair 600 in the styles is drawn with the 700 file, so 600 is not shipped); Roboto 400 only, imported by the terms page, the privacy notice and its editor. The `woff2Files` budget in `check-budget.mjs` went from 5 to 6 for the owner's Roboto decision (ADR-018 amendment of 21–22 Dec 2026). Each file is fetched only by pages whose text uses it.
+**Fonts.** Six latin woff2 files, 114 KB in all (was eight, 159 KB): Source Sans 3 400, 600 and 700; Playfair Display 400 and 700 (a Playfair 600 in the styles is drawn with the 700 file, so 600 is not shipped); Roboto 400 only, imported by the terms page, the privacy notice and its editor. The `woff2Files` budget in `check-budget.mjs` went from 5 to 6 for the owner's Roboto decision (ADR-018 amendment of 21–22 Dec 2026). Each file is fetched only by pages whose text uses it. *23 Dec 2026:* the reading pages and the privacy editor no longer import Roboto (`--font-au-body` is the body font), so the build has five woff2 files again and the budget is back to 5; the `@fontsource/roboto` dependency is unused and can be dropped from `package.json` with the next lockfile update.
 
 **Link-preview card.** `GET /invite/card.jpg` draws on JPEG copies of the same action photos the app shows (`backend/app/assets/invite/photos/*.jpg`, 664 KB on disk), each pre-cropped to the card's 470 × 630 photo column around its focus point; the generic card uses the University Centre aerial. Rendered cards stay under the 300 KB limit (Badminton about 176 KB).
 
-**Polling.** No query polls in a hidden tab, and the staff views poll less often (Today 10 s → 15 s, Home and the ID checks count 15 s → 30 s). The full list of intervals is in [ADR-007](../05-decisions/ADR-007-polling-tanstack-query.md).
+**Polling.** No query polls in a hidden tab or, since 23 Dec 2026, while the device is offline, and the staff views poll less often (Today 10 s → 15 s, Home and the ID checks count 15 s → 30 s). The full list of intervals is in [ADR-007](../05-decisions/ADR-007-polling-tanstack-query.md).
 
 **Caching, checked on the live Firebase Hosting site (22 Dec 2026):**
 
@@ -98,6 +98,8 @@ Done on `feat/au-native-final` to keep the redesigned pages fast on phones and t
 The service worker keeps only the app shell on install ([ADR-016](../05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)); images are cached the first time they are used.
 
 **Cost floor unchanged.** Cloud SQL (db-f1-micro, about ₹850 a month plus storage, about $10 in ADR-016) is still the only fixed cost; Cloud Run scales to zero and stays in its free tier at the University's scale. The changes above lower request counts and data sent, not the floor.
+
+**Sign-in page LCP and requests (23 Dec 2026, cross-browser report).** Mobile LCP was 3.8 s: the campus photo was found only after three script files (`index` → `LoginPage` → `sportMeta`). `index.html` now preloads the photo for the screen it is on (`media` is LoginPage's `<source>` query: the 790 × 930 crop on portrait phones, the 1800 × 930 photo elsewhere, so each screen fetches one) and Playfair Display 700 (page titles); `pnpm check:budget` checks every font preload exists. The service worker does not keep the photos on install (`precacheList` skips image preloads; `check:dist` refuses them); the page keeps the one it used. Signed-in pages load the same `index.html`, so the photo is asked once per device and then comes from the cache (hashed file). `/robots.txt`, `/favicon.ico` (the 32 px tab icon as an ICO) and a 0.4 KB `/404.html` stop Firebase from sending its 21 KB default 404 page for files browsers and bots ask for, and a signed-out visit no longer calls `GET /me` ([auth.md](../03-architecture/auth.md)). Not done: splitting the main chunk (57 KB unused on `/login`: the eager student and staff layouts), left while other work changes those layouts.
 
 ## Deviation from the issue
 

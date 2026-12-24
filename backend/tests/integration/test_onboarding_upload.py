@@ -166,7 +166,7 @@ async def test_the_filename_and_content_type_are_ignored(
 ) -> None:
     student = await make_user()
     traversal = photos(
-        imaging.encode((100, 100), "PNG"),
+        imaging.encode((640, 480), "PNG"),
         front_name="../../../evil.pdf",
         front_type="application/pdf",
     )
@@ -181,6 +181,20 @@ async def test_the_filename_and_content_type_are_ignored(
     # Nothing was written next to, or above, the storage directory.
     assert top_level_names(tmp_path) == ["id-cards"]
     assert not any_named(tmp_path, "evil")
+
+
+async def test_phone_photos_with_a_thumbnail_or_a_trailer_are_accepted(
+    make_user: MakeUser, client_as: ClientAs, storage: Path
+) -> None:
+    """Phones embed an EXIF thumbnail and append data after the picture's end (Samsung, MPF);
+    the completeness check must not refuse them. The smallest allowed photo (400 px) passes."""
+    front = imaging.jpeg_with_embedded_thumbnail() + b"SEFH" + b"\x00" * 2048 + b"SEFT"
+    back = imaging.encode((400, 400), "PNG")
+
+    resp = await upload(client_as(await make_user()), photos(front, back))
+
+    assert resp.status_code == 200, resp.text
+    assert len(stored_files(storage)) == 2
 
 
 async def test_exif_gps_is_stripped_and_the_photo_is_upright(
@@ -443,6 +457,11 @@ async def test_missing_fields_are_refused(
 
 # --- Refused files -----------------------------------------------------------------------------
 
+
+def _cut(data: bytes, fraction: float) -> bytes:
+    return data[: int(len(data) * fraction)]
+
+
 BAD_FILES: dict[str, Callable[[], bytes]] = {
     "too-big": lambda: imaging.encode((10, 10), "PNG").ljust(MAX_FILE_BYTES + 1, b"\x00"),
     "empty": lambda: b"",
@@ -452,10 +471,26 @@ BAD_FILES: dict[str, Callable[[], bytes]] = {
     "declared-30000-png": lambda: imaging.png_declaring(30000, 30000),
     "just-over-pixel-limit": lambda: imaging.png_declaring(7100, 7100),
     "garbage-with-jpeg-magic": lambda: b"\xff\xd8\xff" + b"\x00" * 300,
+    # Raters, 23 Dec 2026: these were accepted end to end.
+    "one-pixel-png": lambda: imaging.encode((1, 1), "PNG"),
+    "small-jpeg": lambda: imaging.encode((640, 399), "JPEG"),
+    "jpeg-cut-at-90%": lambda: _cut(imaging.encode((800, 600), "JPEG"), 0.9),
+    "jpeg-without-its-end": lambda: imaging.encode((800, 600), "JPEG")[:-2],
+    "png-without-iend": lambda: imaging.encode((800, 600), "PNG")[:-12],
+    "webp-cut-at-99%": lambda: _cut(imaging.encode((800, 600), "WEBP"), 0.99),
 }
 
 
-NOT_AN_IMAGE = {"gif", "pdf-named-jpg"}  # refused by type, with the fixed message
+NOT_AN_IMAGE = {"gif", "pdf-named-jpg"}  # refused by type
+TOO_SMALL = {"one-pixel-png", "small-jpeg"}
+UNREADABLE = {
+    "truncated-jpeg",
+    "garbage-with-jpeg-magic",
+    "jpeg-cut-at-90%",
+    "jpeg-without-its-end",
+    "png-without-iend",
+    "webp-cut-at-99%",
+}
 
 
 @pytest.mark.parametrize("name", list(BAD_FILES))
@@ -475,10 +510,21 @@ async def test_bad_files_are_refused_naming_the_side_and_nothing_is_written(
     resp = await upload(client_as(student), files)
 
     body = assert_error(resp, 400, "INVALID_ID_CARD_FILE")
+    assert body["message"].startswith(f"The {side} photo ")
+    # Only that photo is marked wrong on the page: the side is also given as data.
+    assert body["details"] == {"side": side}
     if name in NOT_AN_IMAGE:
-        assert body["message"] == "Please send a JPEG, PNG, WebP or HEIC photo."
-    else:
-        assert f"The {side} photo" in body["message"]
+        assert body["message"] == (
+            f"The {side} photo isn't a photo we can read. "
+            "Please send a JPEG, PNG, WebP or HEIC photo."
+        )
+    elif name in TOO_SMALL:
+        assert body["message"] == (
+            f"The {side} photo is too small to read. "
+            "Take it again with your phone camera, close to the card."
+        )
+    elif name in UNREADABLE:
+        assert body["message"] == f"The {side} photo could not be read. Please send another photo."
     assert stored_files(storage) == []  # not even the good photo of the pair
     row = await reload(db_session, student)
     assert row.id_card_front_path is None
@@ -500,6 +546,7 @@ async def test_a_missing_photo_is_refused(
     resp = await upload(client_as(await make_user()), only_front)
     body = assert_error(resp, 400, "INVALID_ID_CARD_FILE")
     assert "back photo" in body["message"]
+    assert body["details"] == {"side": "back"}
     assert stored_files(storage) == []
 
 
@@ -578,8 +625,8 @@ async def test_a_database_failure_deletes_the_new_files_and_keeps_the_old_ones(
             student,
             storage_root=storage,
             consent=True,
-            front=imaging.encode((100, 100), "JPEG"),
-            back=imaging.encode((100, 100), "PNG"),
+            front=imaging.encode((640, 480), "JPEG"),
+            back=imaging.encode((640, 480), "PNG"),
         )
 
     assert sorted(p.name for p in stored_files(storage)) == sorted(

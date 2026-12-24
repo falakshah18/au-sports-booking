@@ -338,8 +338,8 @@ async def test_a_rejection_without_new_photos_racing_an_upload_never_leaves_it_p
                 me,
                 storage_root=storage,
                 consent=True,
-                front=imaging.encode((64, 64), "JPEG"),
-                back=imaging.encode((64, 64), "PNG"),
+                front=imaging.encode((640, 480), "JPEG"),
+                back=imaging.encode((640, 480), "PNG"),
             )
 
     results = await run_concurrently(_as(committed_db, barrier, admin_id, reject), upload())

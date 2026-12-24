@@ -2,11 +2,11 @@ import { Ban } from 'lucide-react';
 import { useState } from 'react';
 import { Banner, Button, Input } from '@/components/ui';
 import type { Sport } from '@/lib/api/types';
-import { QuestionHeading } from './BlockPanel';
+import { PANEL_ACTIONS, QuestionHeading } from './BlockPanel';
 import { blockErrorText, reasonCounter, type BlockRules } from './blockModel';
 import { ClashSummary } from './ClashSummary';
 import { CourtPicker } from './CourtPicker';
-import { useNewBlock } from './useNewBlock';
+import { useNewBlock, type NewBlockDraftStore } from './useNewBlock';
 import { WhenFields } from './WhenFields';
 
 export interface NewBlockFormProps {
@@ -14,11 +14,13 @@ export interface NewBlockFormProps {
   rules: BlockRules;
   venueName: (venueId: number) => string;
   onClose: () => void;
+  /** The page's copy of the draft (kept when the screen turns and the wizard takes over). */
+  store?: NewBlockDraftStore;
 }
 
 /** Desktop "New block" (AD04): the three numbered questions, the clash check and one button. */
-export function NewBlockForm({ sports, rules, venueName, onClose }: NewBlockFormProps) {
-  const block = useNewBlock(rules, onClose);
+export function NewBlockForm({ sports, rules, venueName, onClose, store }: NewBlockFormProps) {
+  const block = useNewBlock(rules, onClose, store);
   const [tried, setTried] = useState(false);
   const shown = tried ? block.errors : { ...block.errors, courts: undefined, reason: undefined };
 
@@ -91,7 +93,8 @@ export function NewBlockForm({ sports, rules, venueName, onClose }: NewBlockForm
         />
       ) : null}
 
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      {/* Sticks to the bottom of the panel's scroll, so the button is always in view (SAD-07). */}
+      <div className={PANEL_ACTIONS}>
         <Button variant="secondary" onClick={onClose}>
           Cancel
         </Button>
@@ -100,8 +103,11 @@ export function NewBlockForm({ sports, rules, venueName, onClose }: NewBlockForm
           variant={block.affectedCount > 0 && !block.refused ? 'danger' : 'primary'}
           leadingIcon={Ban}
           loading={block.saving}
-          disabled={Boolean(block.previewError)}
-          aria-disabled={block.checking || undefined}
+          // aria-disabled, not disabled: a check that fails after a failed save (offline) turned
+          // it off while it had focus, which drops focus to <body> (round 3).
+          aria-disabled={
+            block.checking || block.refused || Boolean(block.previewError) || undefined
+          }
         >
           {block.buttonLabel}
         </Button>

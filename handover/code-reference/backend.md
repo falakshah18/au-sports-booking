@@ -2,7 +2,7 @@
 
 This is the reference for the backend in `backend/`. It is for the developers who take the code over. It says what each part is for, which HTTP routes exist, which tables and settings there are, and what runs in the background.
 
-It was written on 20 Dec 2026 by reading the code on `main`, not by copying the other documents. It was updated on 22 Dec 2026 for the branch `feat/au-native-final` (the privacy notice Super admins edit, the rewritten built-in terms, and the University always named "Ahmedabad University" in what users read), and again for the product owner's decision of 22 Dec 2026 that everyone agrees again whenever the terms or the privacy notice change (migration `0028`). Where a longer explanation already exists, the text links to it. The other documents explain why a rule exists. This one says where the code for it is.
+It was written on 20 Dec 2026 by reading the code on `main`, not by copying the other documents. It was updated on 22 Dec 2026 for the branch `feat/au-native-final` (the privacy notice Super admins edit, the rewritten built-in terms, and the University always named "Ahmedabad University" in what users read), and again for the product owner's decision of 22 Dec 2026 that everyone agrees again whenever the terms or the privacy notice change (migration `0028`), and on 23 Dec 2026 for the fixes from the live rater tests (`409 SETTINGS_CHANGED`, `409 BOOKING_ALREADY_CANCELLED`, ID photo checks, staff and sport name rules, the Excel exports; no new migration). Where a longer explanation already exists, the text links to it. The other documents explain why a rule exists. This one says where the code for it is.
 
 The latest Alembic migration is `0028`. The API serves 52 routes under `/api/v1`, one of them (`POST /api/v1/internal/tick`) only when it is configured. Two more routes outside `/api/v1` serve the link previews of Invite friends links (`GET /invite` and `GET /invite/card.jpg`).
 
@@ -77,7 +77,7 @@ All paths start with `/api/v1`, except the two link-preview routes at the end. "
 | GET | `/sports` | Signed in | `slots.read_sports` | Active sports with their active courts. |
 | GET | `/slots` | Signed in | `slots.read_slots` | Availability grid for one sport and date. Never says who booked. |
 | POST | `/bookings` | Student, Admin, Super admin | `bookings.create_booking` | Book one whole court for one slot. Rate limited (10 per minute). |
-| POST | `/bookings/{booking_id}/cancel` | Student, Admin, Super admin (own bookings only) | `bookings.cancel_booking` | Cancel the caller's own booking, inside the self-cancel window. Rate limited (10 per minute). |
+| POST | `/bookings/{booking_id}/cancel` | Student, Admin, Super admin (own bookings only) | `bookings.cancel_booking` | Cancel the caller's own booking, inside the self-cancel window. A repeat of the caller's own cancel answers the same `200` and writes nothing; one cancelled by staff or a block answers `409 BOOKING_ALREADY_CANCELLED`. Rate limited (10 per minute). |
 
 `GET /slots/summary?date=` (`slots.read_slot_summary`, added 22 Dec 2026 to cut requests): any
 signed-in user (`401` otherwise). The free count of every active sport for one day, for the Book
@@ -117,8 +117,8 @@ column; a rendered card stays under 300 KB and is cached by the Hosting CDN for 
 | POST | `/admin/users/bulk-approve` | `REVIEW_IDS` | `admin_users.bulk_approve` | Approve several waiting students; each one that fails a check is skipped and reported. |
 | GET | `/admin/users/{user_id}/id-card/{side}` | `REVIEW_IDS` | `admin_id_photos.get_id_card_photo` | Stream one stored photo (`front` or `back`). The view is logged. Every miss is `404`. |
 | DELETE | `/admin/users/{user_id}/id-card` | `DELETE_ID_PHOTOS` | `admin_id_photos.delete_id_card_photos` | Permanently delete a student's photos, cancel their future bookings and email them. |
-| GET | `/admin/staff` | `MANAGE_STAFF` | `admin_staff.list_staff` | Every staff member, Super admins first. |
-| POST | `/admin/staff` | `MANAGE_STAFF` | `admin_staff.add_staff` | Pre-create a staff row by Ahmedabad University email (`@ahduni.edu.in`), or promote an existing student. |
+| GET | `/admin/staff` | `MANAGE_STAFF` | `admin_staff.list_staff` | Every staff member, Super admins first, each with `upcoming_bookings_count` (what a removal would cancel; `bookings.count_confirmed_ending_after_by_user`). |
+| POST | `/admin/staff` | `MANAGE_STAFF` | `admin_staff.add_staff` | Pre-create a staff row by Ahmedabad University email (`@ahduni.edu.in`, no `+` part), or promote an existing student. |
 | PATCH | `/admin/staff/{user_id}` | `MANAGE_STAFF` | `admin_staff.change_staff_role` | Change a staff role. Refuses to demote the last signed-in Super admin. |
 | DELETE | `/admin/staff/{user_id}` | `MANAGE_STAFF` | `admin_staff.remove_staff` | Delete an unused pre-created row, or turn a used account back into a pending student. |
 
@@ -141,7 +141,7 @@ column; a rendered card stays under 300 KB and is cached by the Hosting CDN for 
 | Method | Path | Handler | Purpose |
 |---|---|---|---|
 | GET | `/admin/settings` | `admin_settings.read_settings` | Read every booking rule. |
-| PATCH | `/admin/settings` | `admin_settings.update_settings` | Change booking rules. Applies from the next request. Returns warnings, for example that existing bookings keep their times. |
+| PATCH | `/admin/settings` | `admin_settings.update_settings` | Change booking rules. Applies from the next request. Returns warnings, for example that existing bookings keep their times. With a `based_on_updated_at` that is not the stored `updated_at`, a change is `409 SETTINGS_CHANGED` (two Super admins, 22 Dec 2026; `settings_rules.parse_based_on`). |
 | GET | `/admin/sports` | `admin_sports.list_sports` | Every sport, open or closed, with open court count and upcoming bookings. |
 | POST | `/admin/sports` | `admin_sports.create_sport` | Add a sport with 1 to 20 whole courts. Name is unique ignoring case. |
 | PATCH | `/admin/sports/{sport_id}` | `admin_sports.update_sport` | Rename, set the number of courts, close or reopen. `preview=true` shows what would be cancelled and saves nothing. |
@@ -224,6 +224,7 @@ Every error body is `{"error_code", "message"}`, plus `details` or `request_id` 
 | `NOT_FOUND` | 404 | `api.v1.admin_id_photos`, `services.admin_users`, `services.blocks`, `services.booking_overrides`, `services.bookings`, `services.email_outbox_admin` (+7 more) |
 | `INVALID_WINDOW` | 400 | `services.bookings`, `services.my_bookings`, `services.slot_grid` |
 | `CANCELLATION_WINDOW_CLOSED` | 400 | `services.bookings` |
+| `BOOKING_ALREADY_CANCELLED` | 409 | `services.bookings` (a self-cancel of a booking staff or a block cancelled, `CANCELLED_BY_ADMIN`; the caller's own repeat cancel is `200`, 23 Dec 2026) |
 | `INVALID_OVERRIDE` | 400 | `services.booking_overrides` |
 | `INVALID_SETTINGS` | 400 | `services.settings_rules` |
 | `INVALID_ONBOARDING` | 400 | `api.v1.me`, `services.admin_users`, `services.onboarding` |
@@ -242,6 +243,7 @@ Every error body is `{"error_code", "message"}`, plus `details` or `request_id` 
 | `ID_PHOTOS_CHANGED` | 409 | `services.admin_users` |
 | `TERMS_VERSION_CHANGED` | 409 | `services.admin_terms` |
 | `PRIVACY_VERSION_CHANGED` | 409 | `services.admin_privacy` |
+| `SETTINGS_CHANGED` | 409 | `services.admin_settings` (a Booking rules save whose `based_on_updated_at` is not the stored `updated_at`, 22 Dec 2026) |
 | `RATE_LIMITED` | 429 | `api.v1.auth`, `core.rate_limit` |
 | `METHOD_NOT_ALLOWED` | 405 | the exception handlers in `core.errors` (framework errors) |
 | `VALIDATION_ERROR` | 422 | `api.v1.admin_blocks`, `api.v1.admin_sports`, `middleware.body_size`, `services.activity_log`, `services.admin_users`, `services.analytics` (+3 more) |
@@ -283,7 +285,7 @@ The single `system_settings` row. Defaults are in `core.settings_defaults`; the 
 | `closing_time` | 21:00 | after `opening_time` | Last slot end, IST. |
 | `slot_duration_mins` | 60 | 15 to 240, steps of 5 | Slot length. A sport's `slot_duration_override` wins. |
 | `block_granularity_mins` | 15 | 5, 10, 15, 20, 30 or 60 | Step for block start and end times. |
-| `max_block_series_days` | 183 | 1 to 366 | Longest recurring block series. |
+| `max_block_series_days` | 183 | 1 to 366 | Longest recurring block series: the last day is at most this many days after the first (183 gives 184 dates). |
 | `quota_scope` | `per_sport` | `per_sport`, `per_court` | Whether the daily quota counts per sport or per court. |
 | `default_daily_quota` | 1 | 1 to 20 | Bookings per student per day. A sport's `daily_quota_override` wins. |
 | `max_courts_per_day` | none (unlimited) | 1 to 20 or none | Most distinct courts one student may book in a day. |
@@ -882,9 +884,9 @@ Write and read `audit_logs` rows (logging.md).
 | `AuditLogRow` (class) | One Activity log row with its actor's current name, email and role (`None` for a system action). | - | services.activity_log |
 | `AuditLogPage` (class) | One page of audit rows plus the total that match the filters. | - | - |
 | `count_audit_logs` | How many audit rows match `filters` (the list's `total`, the download's row count). | - | services.activity_export |
-| `list_audit_logs` | One page of audit rows matching `filters`, newest first (`created_at DESC, id DESC`). | - | services.activity_log |
+| `list_audit_logs` | One page of audit rows matching `filters`, newest first (`created_at DESC, id DESC`). `q` matches a sport row by the name its line shows: the stored name and a rename's old name, today's name only for a row that stored none (`_sport_condition`, 24 Dec 2026). Every stored name and label is read as the line reads it: a JSON string, trimmed as Python strips, not blank (`_stored_text`, round 5). | - | services.activity_log |
 | `stream_audit_logs` | Every matching row, newest first, in batches of up to `STREAM_BATCH` (500) through one server-side cursor (the download). | - | services.activity_export |
-| `latest_stored_labels` | The newest non-blank text `details.target_label` written for each target. | - | services.activity_log |
+| `latest_stored_labels` | The newest `details.target_label` written for each target that is a JSON string not blank once trimmed as Python strips, returned trimmed (`_stored_text`, 24 Dec 2026). | - | services.activity_log |
 
 #### `repositories/audit_targets.py`
 
@@ -930,6 +932,7 @@ Booking queries for the booking engine (M4): queries only, no business rules, no
 | `taken_spot_numbers` | `spot_no` of each `CONFIRMED` booking on the court overlapping `[start, end)`. | - | seed.dev, services.bookings |
 | `user_has_confirmed_overlapping` | Whether the user has a `CONFIRMED` spot on the court overlapping `[start, end)`. | - | services.bookings |
 | `count_confirmed_not_ended_by_date` | `CONFIRMED` bookings on every court whose `end_time` is after `now`, per IST date. | ValueError | services.admin_settings |
+| `count_confirmed_ending_after_by_user` | `CONFIRMED` bookings with `end_time > after`, counted per user (users with none left out). | - | services.staff |
 | `add_booking` | Insert a `CONFIRMED` booking and flush; never commits. | - | services.bookings |
 | `lowest_free_spot` | Lowest spot number in `1..capacity` not in `taken`; `None` when every spot is taken. | - | seed.dev, services.bookings |
 | `DayBooking` (class, NamedTuple) | The few columns the slot grid reads from a booking; never a user's profile. | - | services.my_bookings, services.quota, services.slot_grid, services.staff_home |
@@ -1314,7 +1317,7 @@ Sports & courts schemas: `/admin/sports` (Super admin, ADR-014, decision of 18 D
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `clean_sport_name` | A sport name as typed: composed (NFC), trimmed, runs of spaces made one, 1-50 characters. | ValueError | - |
+| `clean_sport_name` | A sport name as typed: composed (NFC), trimmed, runs of spaces made one, 1-50 characters, at least one letter in any script (`NAME_NO_LETTER_MESSAGE`, 22 Dec 2026). | ValueError | - |
 | `sport_name_key` | What two sport names are compared by: equal keys are the same name (`409`). | - | services.sports_admin |
 | `CreateSportRequest` (class, _StrictModel) | Body of `POST /admin/sports`: a name and how many whole courts it has. | - | api.v1.admin_sports |
 | `UpdateSportRequest` (class, _StrictModel) | Body of `PATCH /admin/sports/{id}`: any of the three; a key left out stays as it is. | - | api.v1.admin_sports |
@@ -1330,9 +1333,9 @@ Staff & roles request and response schemas (`/api/v1/admin/staff`, api-design.md
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `AddStaffRequest` (class, _StrictModel) | Body of `POST /api/v1/admin/staff`; role defaults to least privilege (`admin`). | - | api.v1.admin_staff |
+| `AddStaffRequest` (class, _StrictModel) | Body of `POST /api/v1/admin/staff`; role defaults to least privilege (`admin`). Refuses an address with a `+` part before the `@` (`PLUS_ADDRESS_MESSAGE`, 22 Dec 2026). | - | api.v1.admin_staff |
 | `UpdateStaffRequest` (class, _StrictModel) | Body of `PATCH /api/v1/admin/staff/{id}` (staff roles only; removing uses DELETE). | - | api.v1.admin_staff |
-| `StaffMember` (class, _StrictModel) | One row of the Staff & roles table and the response from add / role-change. | - | api.v1.admin_staff, services.staff |
+| `StaffMember` (class, _StrictModel) | One row of the Staff & roles table and the response from add / role-change; includes `upcoming_bookings_count` (22 Dec 2026). | - | api.v1.admin_staff, services.staff |
 | `StaffList` (class, _StrictModel) | Response wrapper of `GET /api/v1/admin/staff`. | - | api.v1.admin_staff, services.staff |
 
 #### `schemas/staff_home.py`
@@ -1390,11 +1393,11 @@ The Activity log as a spreadsheet: `GET /admin/audit-logs?format=csv|xlsx` (api-
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `export_filename` | `au-sports-activity_<from>_<to>.<ext>`; an open end is written `start` / `end`. | - | api.v1.admin_audit_logs |
+| `export_filename` | `ahmedabad-university-sports-activity_<from>_<to>.<ext>` (see `spreadsheets.export_filename`). | - | api.v1.admin_audit_logs |
 | `who` | The page's "Who": a name, else the email, "Deleted user", or "System (automatic)". | - | - |
 | `details_text` | The redacted `details` as compact JSON (names kept readable); empty for `{}`. | - | - |
 | `csv_cells` | One CSV row: "When" as IST `YYYY-MM-DD HH:MM`, then the guarded text. | - | - |
-| `xlsx_values` | One Excel row: "When" as an IST wall-clock datetime, then the same text (cut to Excel's 32,767-character cell limit). | - | - |
+| `xlsx_values` | One Excel row: "When" as an IST wall-clock datetime, then the text as written, no guard apostrophe (cut to Excel's 32,767-character cell limit); `xlsx_file` stores each as a quote-prefixed text cell. | - | - |
 | `count_for_export` | The number of rows a download would hold; `422` above `MAX_EXPORT_ROWS`. | VALIDATION_ERROR | api.v1.admin_audit_logs |
 | `csv_chunks` | The CSV file (UTF-8 with a BOM): the header first, then one chunk per batch of rows. | - | api.v1.admin_audit_logs |
 | `xlsx_file` | The workbook (one "Activity" sheet, frozen header, auto-filter), rewound for reading. | - | api.v1.admin_audit_logs |
@@ -1432,7 +1435,7 @@ Booking rules: read and live-update `system_settings` (`/admin/settings`, #69).
 | `build_admin_settings` | The `GET /admin/settings` body for `row`; times as `"HH:MM"`, `updated_at` IST. | - | - |
 | `get_admin_settings` | Every booking rule, read from the database for this request. | - | api.v1.admin_settings |
 | `bookings_keep_times_warning` | The warning that booked spots keep their times, or `None` when there are none. | - | - |
-| `update_settings` | Apply a partial `PATCH /admin/settings` body; Super admins only (checked by the route). | - | api.v1.admin_settings |
+| `update_settings` | Apply a partial `PATCH /admin/settings` body; Super admins only (checked by the route). A `based_on_updated_at` that is not the stored `updated_at` is refused when the body would change something, before validation; a body without it saves as before (22 Dec 2026). | SETTINGS_CHANGED, INVALID_SETTINGS | api.v1.admin_settings |
 
 #### `services/admin_terms.py`
 
@@ -1505,7 +1508,7 @@ Audit helper used by every staff mutation (logging.md "Database Audit Trail").
 
 #### `services/audit_summaries.py`
 
-One plain-English sentence per Activity log row (logging.md "Reading the Activity log"; #71).
+One plain-English sentence per Activity log row (logging.md "Reading the Activity log"; #71). Since 22 Dec 2026 a sport line uses the name stored in the row (`after.name`: the name it was added with, or a rename's new name), then `details.sport_name` (stored by `update_sport` on every `SPORT_UPDATED` row since 23 Dec 2026, so a close, reopen or courts line keeps the name it had), and only then the sport's current name (rows written before that), so renaming a sport does not rewrite older lines.
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
@@ -1579,10 +1582,11 @@ Booking History for staff: list, filters and CSV / Excel export (#70, api-design
 | `build_filters` | Validate and normalise the query. No dates at all means the last 30 days (IST). | VALIDATION_ERROR | api.v1.admin_bookings |
 | `list_history` | One page of History, newest start first; `user_summary` when `user_id` is filtered. | - | api.v1.admin_bookings |
 | `count_for_export` | The number of rows an export would hold; `422` above `MAX_EXPORT_ROWS`. | VALIDATION_ERROR | api.v1.admin_bookings |
-| `export_filename` | `au-sports-history_<from>_<to>.<ext>`; an open end is written `start` / `end`. | - | api.v1.admin_bookings |
+| `export_filename` | `ahmedabad-university-sports-history_<from>_<to>.<ext>` (see `spreadsheets.export_filename`). | - | api.v1.admin_bookings |
+| `status_words` | The "Status" cell in words: `Confirmed`, `Cancelled by student`, `Cancelled by office`, and `Cancelled by staff member` for a staff member's own booking they cancelled (ADR-017). | - | - |
 | `booked_by` | The "Booked by" cell: `Staff` or `Student`. | - | - |
 | `csv_chunks` | The CSV file (UTF-8 with a BOM) in chunks of up to ~500 rows, header first. | - | api.v1.admin_bookings |
-| `xlsx_file` | The workbook (frozen header, auto-filter, IST date and time cells), rewound for reading. | - | api.v1.admin_bookings |
+| `xlsx_file` | The workbook (bold frozen header, column widths, auto-filter, IST date and time cells, quote-prefixed text cells), rewound for reading. | - | api.v1.admin_bookings |
 | `read_chunks` | Re-exported from `services.spreadsheets`. | - | api.v1.admin_bookings |
 | `log_export` | `history.exported`: who, which filters, how many rows. | - | api.v1.admin_bookings |
 
@@ -1603,7 +1607,7 @@ Staff override of one booking (booking-engine.md §4): cancel with a reason (#57
 |---|---|---|---|
 | `book_spot` | Book one spot for `student` in `[start, end)` on `venue_id` and commit. | ALREADY_BOOKED_THIS_SLOT, INVALID_WINDOW, NOT_FOUND, QUOTA_EXCEEDED, SLOT_FULL, SLOT_UNAVAILABLE, TERMS_NOT_ACCEPTED, UNAUTHENTICATED, mapped | api.v1.bookings, e2e_fixtures, services.manual_booking |
 | `cancel_student_bookings` | Cancel `user`'s `CONFIRMED` bookings that end after `after` and return them. | - | services.admin_users, services.id_photos, services.staff, services.verification_expiry |
-| `cancel_own_booking` | `POST /bookings/{id}/cancel`: a student cancels their own spot (commits). | CANCELLATION_WINDOW_CLOSED, FEATURE_DISABLED, NOT_FOUND | api.v1.bookings |
+| `cancel_own_booking` | `POST /bookings/{id}/cancel`: a student cancels their own spot (commits). A repeat of their own cancel answers the same `200` and writes nothing (`booking.cancel_repeated` in the log). | BOOKING_ALREADY_CANCELLED, CANCELLATION_WINDOW_CLOSED, FEATURE_DISABLED, NOT_FOUND | api.v1.bookings |
 
 #### `services/bootstrap.py`
 
@@ -1762,7 +1766,7 @@ Queue the "your access is ending" email once per `verified_until` (#80; business
 
 #### `services/id_card_images.py`
 
-Validate and re-encode one uploaded ID card photo (ADR-006; security.md "ID card photos").
+Validate and re-encode one uploaded ID card photo (ADR-006; security.md "ID card photos"). Since 23 Dec 2026 it also refuses a photo under 400 px on its short side (`MIN_SHORT_SIDE_PIXELS`, read from the header before decoding) and an incomplete file (`_jpeg_is_complete` walks a JPEG's segments to its `FF D9` end, skipping an EXIF thumbnail and allowing data after the end; `_png_is_complete` checks every PNG chunk's CRC up to `IEND`), and every `INVALID_ID_CARD_FILE` it raises carries `details={"side": "front" | "back"}`.
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
@@ -1874,6 +1878,7 @@ Validation of `system_settings` values shared by every writer of the row (#45, #
 | `invalid_settings` | `400 INVALID_SETTINGS` with `details.field_errors`; the message joins the sentences. | INVALID_SETTINGS | - |
 | `ParsedPatch` (class) | A `PATCH /admin/settings` body split into what parsed and what did not. | - | - |
 | `parse_settings_patch` | Split a `PATCH /admin/settings` body into stored Python values and type errors. | - | schemas.admin_settings, services.admin_settings |
+| `parse_based_on` | `based_on_updated_at` as an aware `datetime` (`None` when absent or `null`); anything but an ISO 8601 date-time with an offset raises (becomes `field_errors.based_on_updated_at`). | ValueError | services.admin_settings |
 | `minutes_open` | Minutes from `opening` to `closing` on one day (negative when closing is earlier). | - | - |
 | `settings_errors` | Check a complete set of settings (every key of `EDITABLE_SETTINGS`); `{}` when valid. | KeyError | - |
 | `validate_patch` | Raise one `400 INVALID_SETTINGS` with every problem of a `PATCH`, or return. | invalid_settings | services.admin_settings |
@@ -1918,7 +1923,7 @@ Sports & courts: the Super admin adds sports and sets how many whole courts each
 |---|---|---|---|
 | `list_admin_sports` | Every sport, open or closed, by name: its open courts and its upcoming bookings. | - | api.v1.admin_sports |
 | `create_sport` | Add an open sport with `court_count` whole courts, all in one transaction. | - | api.v1.admin_sports, seed.courts |
-| `update_sport` | Rename a sport, set its number of courts, close or reopen it. | NOT_FOUND | api.v1.admin_sports |
+| `update_sport` | Rename a sport, set its number of courts, close or reopen it. Every `SPORT_UPDATED` row stores the sport's name in `details.sport_name`. | NOT_FOUND | api.v1.admin_sports |
 
 #### `services/spreadsheets.py`
 
@@ -1928,7 +1933,11 @@ What the staff spreadsheet downloads share: History (#70) and the Activity log.
 |---|---|---|---|
 | `escape_cell` | `value` with a leading `'` when a spreadsheet could read it as a formula. | - | services.activity_export, services.booking_history |
 | `without_illegal_characters` | `value` without the control characters XML cannot hold (tab, LF and CR stay). | - | services.activity_export |
-| `xlsx_text` | An Excel text cell: control characters dropped, then guarded; `None` when empty. | - | services.booking_history |
+| `xlsx_text` | Text an Excel cell can hold: control characters dropped; `None` when nothing is left (no guard apostrophe). | - | services.spreadsheets |
+| `text_cell` | An Excel text cell holding the text as written: forced to text (never a formula), "quote prefix" on a formula-like start; `None` when empty. | - | services.activity_export, services.booking_history |
+| `set_column_widths` | Size each column for its values (Excel prints `####` in a date cell narrower than the value); from main #344. | - | services.activity_export, services.booking_history |
+| `bold_header` | The header row as bold cells, appended first. | - | services.activity_export, services.booking_history |
+| `export_filename` | `ahmedabad-university-sports-<kind>_<from>_<to>.<ext>`, or `from-<date>`, `until-<date>`, `all-dates` for an open range. | - | services.activity_export, services.booking_history |
 | `naive_ist` | IST wall-clock time without a zone: what an Excel date-time cell holds. | - | services.activity_export, services.booking_history |
 | `attachment` | The `Content-Disposition` value of a download. | - | api.v1.admin_audit_logs, api.v1.admin_bookings |
 | `saved_workbook` | A workbook saved to a spooled temporary file in a worker thread, rewound for reading. | - | services.activity_export, services.booking_history |
@@ -1942,7 +1951,7 @@ Staff & roles management: list, add by AU email, change role, remove (#68).
 |---|---|---|---|
 | `signed_in_super_admin_count` | Count Super admins in `users` who have signed in at least once. | - | - |
 | `build_staff_member` | Map a staff `User` row to the Staff & roles response item. | - | - |
-| `list_staff` | Return every staff member, Super admins then Admins, then name/email. | - | api.v1.admin_staff |
+| `list_staff` | Return every staff member, Super admins then Admins, then name/email, each with the number of their `CONFIRMED` bookings that have not ended (`upcoming_bookings_count`). | - | api.v1.admin_staff |
 | `add_staff` | Add a pre-created staff account or promote an existing student in one transaction. | ALREADY_STAFF, DOMAIN_RESTRICTED | api.v1.admin_staff |
 | `change_staff_role` | Change a staff member's role; no-op without audit if already at `role`. | DOMAIN_RESTRICTED, NOT_FOUND | api.v1.admin_staff |
 | `remove_staff` | Remove staff access: delete an unused unreferenced invite, else demote to pending student. | NOT_FOUND | api.v1.admin_staff |

@@ -155,7 +155,8 @@ def test_singular_and_plural_never_mix(cause: CancellationCause) -> None:
     one = _cancel(cause, [_booking()]).text
     many = _cancel(cause, [_booking(11), _booking(12)]).text
 
-    assert "these bookings" not in one.replace("These bookings don't count", "")
+    # The daily-limit line too (raters, 22 Dec 2026: "These bookings don't count" for one booking).
+    assert "these bookings" not in one.lower()
     assert "your booking was cancelled" not in many
     assert ("these bookings" in many) or cause is CancellationCause.STAFF_CANCEL
 
@@ -251,3 +252,13 @@ def test_one_line_drops_control_characters_and_folds_whitespace() -> None:
 
     assert one_line("a\x00b\x1b[31m c\r\n\td\x85e\u2028f\x7f") == "ab[31m c d e f"
     assert one_line("\x00\x00") == ""
+
+
+@pytest.mark.parametrize("cause", list(CancellationCause))
+def test_the_daily_limit_line_matches_the_count(cause: CancellationCause) -> None:
+    one = _cancel(cause, [_booking()]).text
+    many = _cancel(cause, [_booking(11), _booking(12)]).text
+    if "daily limit" not in one:
+        return  # this cause does not offer rebooking
+    assert "This booking doesn't count towards your daily limit" in one
+    assert "These bookings don't count towards your daily limit" in many

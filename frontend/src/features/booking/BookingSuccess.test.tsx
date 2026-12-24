@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Booking } from '@/lib/api/types';
@@ -85,7 +85,8 @@ describe('BookingSuccess (AU Native, SPEC §4.7)', () => {
     [null, 2, 'The whole court is yours.'],
     [0, 2, 'The whole court is yours. That was your second booking today.'],
     [0, undefined, 'The whole court is yours. That was your last booking today.'],
-    [1, 2, 'The whole court is yours. You can book 1 more today.'],
+    // The limit is per sport (raters, 22 Dec 2026): name it.
+    [1, 2, 'The whole court is yours. You can book 1 more Badminton court today.'],
   ])('remaining %s of %s → "%s"', (remainingToday, dailyLimit, line) => {
     renderSuccess({ remainingToday, dailyLimit });
     expect(screen.getByText(line)).toBeInTheDocument();
@@ -140,5 +141,65 @@ describe('BookingSuccess (AU Native, SPEC §4.7)', () => {
   it('has no axe violations', async () => {
     const { container } = renderSuccess({ remainingToday: 0, dailyLimit: 2 });
     expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+/*
+ * Raters, 22 Dec 2026: on a 568px phone and in landscape the actions were below the fold; the
+ * Undo toast covered them for 3 minutes; Android Back left the page; "Tennis, Tennis Court".
+ */
+describe('BookingSuccess: short screens, Undo, Back', () => {
+  it('leaves the photo out on screens under 640px tall, so the actions are on screen', () => {
+    const { container } = renderSuccess();
+    expect(container.querySelector('figure')).toHaveClass('[@media(max-height:640px)]:hidden');
+  });
+
+  it('offers "Undo booking" until the undo window ends, then not', () => {
+    vi.useFakeTimers({
+      now: Date.parse('2026-12-19T14:20:30+05:30'),
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+    });
+    try {
+      const onUndo = vi.fn();
+      renderSuccess({ undoUntil: Date.parse('2026-12-19T14:23:00+05:30'), onUndo });
+      const undo = screen.getByRole('button', { name: 'Undo booking' });
+      expect(undo.closest('p')).toHaveTextContent('until 2:23 PM');
+      undo.click();
+      expect(onUndo).toHaveBeenCalledTimes(1);
+      act(() => {
+        vi.advanceTimersByTime(150_000);
+      });
+      expect(screen.queryByRole('button', { name: 'Undo booking' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows no Undo when the window is over or there is nothing to call', async () => {
+    renderSuccess({ undoUntil: Date.now() - 1, onUndo: vi.fn() });
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Undo booking' })).not.toBeInTheDocument(),
+    );
+  });
+
+  it('while the undo is sent the button is busy, not gone', () => {
+    renderSuccess({ undoUntil: Date.now() + 60_000, onUndo: vi.fn(), undoing: true });
+    expect(screen.getByRole('button', { name: 'Undo booking' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  it('Back returns to the board like Done', async () => {
+    const { onDone } = renderSuccess();
+    window.history.back();
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not repeat the sport when the court name already has it', () => {
+    const { container } = renderSuccess({
+      booking: { ...booking, sport_name: 'Tennis', venue_name: 'Tennis Court' },
+    });
+    expect(detailRows(container)).toContainEqual(['Court', 'Tennis Court']);
   });
 });

@@ -432,10 +432,24 @@ def _courts_words(count: int) -> str:
     return f"{count} court{'' if count == 1 else 's'}"
 
 
+def _sport_name(ctx: SummaryContext) -> str:
+    """The sport's name when the row was written (a rename's new name), else today's.
+
+    SAD-09 (raters, 22 Dec 2026): with only today's name, renaming a sport rewrote every older
+    line about it ("added the sport <new name>"), which an activity log must not do. A row that
+    changes no name (closing, reopening, the number of courts) stores the name it was written
+    with in ``details.sport_name`` (review of #354, 23 Dec 2026). Only rows written before that
+    fall back to today's name.
+    """
+    return (
+        _text(ctx.after.get("name")) or _text(ctx.details.get("sport_name")) or ctx.target.subject
+    )
+
+
 def _sport_created(ctx: SummaryContext) -> str:
     courts = _int(ctx.after.get("court_count"))
     suffix = f" with {_courts_words(courts)}" if courts is not None else ""
-    return f"{ctx.actor} added the sport {ctx.target.subject}{suffix}"
+    return f"{ctx.actor} added the sport {_sport_name(ctx)}{suffix}"
 
 
 def _court_count_clause(ctx: SummaryContext, name: str) -> str | None:
@@ -449,7 +463,7 @@ def _court_count_clause(ctx: SummaryContext, name: str) -> str | None:
 
 
 def _sport_updated(ctx: SummaryContext) -> str:
-    name = ctx.target.subject
+    name = _sport_name(ctx)
     count = _court_count_clause(ctx, name)
     clauses = [
         clause for clause in (_rename_clause(ctx), count, _active_clause(ctx, name)) if clause

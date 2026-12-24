@@ -6,9 +6,10 @@ import logging
 import tempfile
 import uuid
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, Literal
 
 import pytest
+from openpyxl import Workbook, load_workbook
 
 from app.core.errors import ApiError
 from app.models.enums import Role
@@ -77,15 +78,30 @@ def test_columns_are_plain_english_in_order() -> None:
             date(2026, 12, 1),
             date(2026, 12, 11),
             "csv",
-            "au-sports-activity_2026-12-01_2026-12-11.csv",
+            "ahmedabad-university-sports-activity_2026-12-01_2026-12-11.csv",
         ),
-        (None, date(2026, 12, 11), "xlsx", "au-sports-activity_start_2026-12-11.xlsx"),
-        (date(2026, 12, 1), None, "csv", "au-sports-activity_2026-12-01_end.csv"),
-        (None, None, "xlsx", "au-sports-activity_start_end.xlsx"),
-        (date.min, date.max, "csv", "au-sports-activity_0001-01-01_9999-12-31.csv"),
+        (
+            None,
+            date(2026, 12, 11),
+            "xlsx",
+            "ahmedabad-university-sports-activity_until-2026-12-11.xlsx",
+        ),
+        (
+            date(2026, 12, 1),
+            None,
+            "csv",
+            "ahmedabad-university-sports-activity_from-2026-12-01.csv",
+        ),
+        (None, None, "xlsx", "ahmedabad-university-sports-activity_all-dates.xlsx"),
+        (
+            date.min,
+            date.max,
+            "csv",
+            "ahmedabad-university-sports-activity_0001-01-01_9999-12-31.csv",
+        ),
     ],
 )
-def test_filename_names_the_dates_or_start_and_end(
+def test_filename_names_the_dates_never_au_alone_or_start_end(
     from_date: date | None, to_date: date | None, extension: str, name: str
 ) -> None:
     assert export_filename(from_date, to_date, extension) == name
@@ -120,7 +136,7 @@ def test_excel_gets_an_ist_wall_clock_datetime_and_the_same_text() -> None:
 
     # Naive IST wall-clock time (seconds kept): what an Excel date-time cell holds.
     assert values[0] == datetime(2026, 12, 11, 16, 12, 30, tzinfo=UTC).replace(tzinfo=None)
-    assert values[1:] == csv_cells(item)[1:]
+    assert values[1:] == csv_cells(item)[1:]  # nothing here needs the CSV's formula guard
 
 
 @pytest.mark.parametrize(
@@ -188,14 +204,20 @@ def test_every_text_cell_is_guarded(start: str) -> None:
         target_type=start,
         target_id=start,
     )
-    for cells in (csv_cells(item), xlsx_values(item)):
-        for column in (3, 4, 5, 6):
-            cell = cells[column]
-            assert isinstance(cell, str)
-            assert cell.startswith("'" + start[0]), (column, cell)
-        # "Who" is trimmed like the page ("\tx" reads "x"); what is left is guarded too.
-        name = start.strip()
-        assert cells[1] == ("'" + name if name[0] in "=+-@" else name)
+    cells = csv_cells(item)
+    for column in (3, 4, 5, 6):
+        cell = cells[column]
+        assert isinstance(cell, str)
+        assert cell.startswith("'" + start[0]), (column, cell)
+    # "Who" is trimmed like the page ("\tx" reads "x"); what is left is guarded too.
+    name = start.strip()
+    assert cells[1] == ("'" + name if name[0] in "=+-@" else name)
+    # Excel gets the text as written; xlsx_file stores it as quote-prefixed text (no apostrophe
+    # on screen, never a formula; raters, 22 Dec 2026).
+    values = xlsx_values(item)
+    for column in (3, 4, 5, 6):
+        assert values[column] == csv_cells(item)[column][1:], column
+    assert values[1] == name
 
 
 def test_details_never_start_a_formula() -> None:
@@ -206,9 +228,12 @@ def test_details_never_start_a_formula() -> None:
 @pytest.mark.parametrize("control", ["\x00", "\x01", "\x07", "\x0b", "\x0c", "\x1f"])
 def test_a_control_character_before_a_formula_is_dropped_then_guarded(control: str) -> None:
     item = _item(actor_name=f"{control}=1+1", summary=f"{control}=1+1 did it")
-    for cells in (csv_cells(item), xlsx_values(item)):
-        assert cells[1] == "'=1+1"
-        assert cells[3] == "'=1+1 did it"
+    cells = csv_cells(item)
+    assert cells[1] == "'=1+1"
+    assert cells[3] == "'=1+1 did it"
+    values = xlsx_values(item)
+    assert values[1] == "=1+1"
+    assert values[3] == "=1+1 did it"
 
 
 def test_control_characters_are_dropped_from_details() -> None:
@@ -310,12 +335,82 @@ def test_shared_other_text_is_left_alone(safe: str) -> None:
     assert spreadsheets.escape_cell(safe) == safe
 
 
-def test_shared_xlsx_text_strips_then_guards() -> None:
+def test_shared_xlsx_text_strips_but_never_shows_a_guard_apostrophe() -> None:
     assert spreadsheets.xlsx_text(None) is None
     assert spreadsheets.xlsx_text("") is None
     assert spreadsheets.xlsx_text("\x01\x02") is None
-    assert spreadsheets.xlsx_text("\x0b=1+1 then \x07bell") == "'=1+1 then bell"
+    assert spreadsheets.xlsx_text("\x0b=1+1 then \x07bell") == "=1+1 then bell"
     assert spreadsheets.xlsx_text("Riya\tShah\n") == "Riya\tShah\n"
+
+
+@pytest.mark.parametrize("text", ["=1+1", "+91 98", "-1", "@SUM(1,1)", "\tx", "Riya", "a=b"])
+def test_shared_text_cell_is_text_that_excel_never_runs(text: str) -> None:
+    workbook = Workbook(write_only=True)
+    sheet = workbook.create_sheet("S")
+
+    cell = spreadsheets.text_cell(sheet, text)
+
+    assert cell is not None
+    assert cell.value == text
+    assert cell.data_type == "s"
+    # A formula-like start is kept as typed, marked "quote prefix" so an edit keeps it text.
+    assert bool(cell.quotePrefix) == text.startswith(("=", "+", "-", "@", "\t", "\r"))
+
+
+def test_shared_text_cell_of_nothing_is_an_empty_cell() -> None:
+    sheet = Workbook(write_only=True).create_sheet("S")
+    assert spreadsheets.text_cell(sheet, None) is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "from_date", "to_date", "name"),
+    [
+        (
+            "history",
+            date(2026, 12, 1),
+            date(2026, 12, 7),
+            "ahmedabad-university-sports-history_2026-12-01_2026-12-07",
+        ),
+        ("history", None, None, "ahmedabad-university-sports-history_all-dates"),
+        (
+            "activity",
+            date(2026, 12, 1),
+            None,
+            "ahmedabad-university-sports-activity_from-2026-12-01",
+        ),
+        (
+            "activity",
+            None,
+            date(2026, 12, 7),
+            "ahmedabad-university-sports-activity_until-2026-12-07",
+        ),
+    ],
+)
+def test_shared_export_filename(
+    kind: Literal["history", "activity"], from_date: date | None, to_date: date | None, name: str
+) -> None:
+    assert spreadsheets.export_filename(kind, from_date, to_date, "csv") == f"{name}.csv"
+
+
+def test_shared_header_row_is_bold_and_columns_get_widths() -> None:
+    workbook = Workbook(write_only=True)
+    sheet = workbook.create_sheet("S")
+
+    sheet.freeze_panes = "A2"
+    spreadsheets.set_column_widths(sheet, (20, 30))  # main's helper (#344)
+    sheet.append(spreadsheets.bold_header(sheet, ("Name", "Email")))
+    sheet.append(["Riya", "riya@ahduni.edu.in"])
+    out = io.BytesIO()
+    workbook.save(out)
+    out.seek(0)
+    saved = load_workbook(out).active
+
+    assert saved is not None
+    assert saved.freeze_panes == "A2"
+    assert [c.value for c in saved[1]] == ["Name", "Email"]
+    assert all(c.font.b for c in saved[1])
+    assert not saved["A2"].font.b
+    assert (saved.column_dimensions["A"].width, saved.column_dimensions["B"].width) == (20, 30)
 
 
 def test_shared_read_chunks_streams_then_closes() -> None:

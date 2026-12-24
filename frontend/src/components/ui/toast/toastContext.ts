@@ -6,6 +6,13 @@ export type ToastTone = 'neutral' | 'success' | 'danger';
 export interface ToastAction {
   label: string;
   onClick: () => void;
+  /**
+   * After `onClick`, move keyboard focus off the toast (which then closes) as Dismiss does: back
+   * to where it came from, else the sheet the toast is in, else the page heading. Only when focus
+   * is still on the toast (or on <body>). For an action that does not move focus itself, such as
+   * Reload; leave it off when the owner moves focus (Undo on Book a court and ID checks).
+   */
+  returnFocus?: boolean;
 }
 
 export interface ToastOptions {
@@ -30,3 +37,6 @@ export interface ToastApi {
 }
 
 export const ToastContext = createContext<ToastApi | null>(null);
+
+/** Is any toast on screen? Its own context, so `useToast` callers do not re-render with it. */
+export const ToastsShowingContext = createContext(false);

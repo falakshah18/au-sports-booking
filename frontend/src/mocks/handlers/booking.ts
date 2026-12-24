@@ -288,8 +288,10 @@ export const bookingHandlers = [
    * Self-cancel (rules.cancelWindow): while now < start and start − now >= cutoff (cutoff 0 = any
    * time strictly before the start), or within 3 minutes of created_at while now < end_time.
    * Checks in the order of the real `cancel_own_booking` (#52): body (422) → self-cancel off (403
-   * FEATURE_DISABLED, before the booking is looked up) → own booking (404) → window, or a booking
-   * staff already cancelled (400 CANCELLATION_WINDOW_CLOSED).
+   * FEATURE_DISABLED, before the booking is looked up) → own booking (404) → one the student
+   * already cancelled themselves is the same 200 again, with nothing changed or audited (a retry
+   * after a lost response, a double tap, another tab; idempotent, 23 Dec 2026) → one cancelled by
+   * staff or a block (409 BOOKING_ALREADY_CANCELLED) → the window (400 CANCELLATION_WINDOW_CLOSED).
    */
   http.post(api('/bookings/:id/cancel'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
@@ -305,6 +307,10 @@ export const bookingHandlers = [
     }
     const booking = db.bookings.find((b) => b.id === params.id && b.user_id === user.id);
     if (!booking) return apiError(404, 'NOT_FOUND', "We couldn't find that booking.");
+    if (booking.status === 'CANCELLED_BY_USER') return HttpResponse.json(toBooking(booking));
+    if (booking.status !== 'CONFIRMED') {
+      return apiError(409, 'BOOKING_ALREADY_CANCELLED', 'This booking is already cancelled.');
+    }
     if (!cancelWindow(booking).canCancel) {
       return apiError(400, 'CANCELLATION_WINDOW_CLOSED', "This spot can't be cancelled any more.");
     }

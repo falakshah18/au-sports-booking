@@ -2,7 +2,7 @@
 
 This is the front door for the team taking over the app. It points to the real documents and does not repeat them. Read it first, then follow the reading order below.
 
-Facts here were checked against the repository and the GitHub issues and pull requests on 20 Dec 2026, and updated on 22 Dec 2026 for the AU Native release (`feat/au-native-final`). Where something could not be checked it says "unverified".
+Facts here were checked against the repository and the GitHub issues and pull requests on 20 Dec 2026, and updated on 22 Dec 2026 for the AU Native release (`feat/au-native-final`) and on 23 Dec 2026 for the live tests, the install popup and the cost model (`feat/live-test-install-cost`). Where something could not be checked it says "unverified".
 
 **Name.** The app is **Ahmedabad University Sports Booking** ("Sports Booking" under the home-screen icon). In anything students or staff read, the University is always "Ahmedabad University", never "AU", and the app shows the University's official logo (product owner, 22 Dec 2026, [ADR-020](../docs/05-decisions/ADR-020-official-logo-and-university-name.md)). "AU Native" and "AU Red" are only the names of the design system and its colour in the docs and code.
 
@@ -24,7 +24,7 @@ The exact permission list is in [permissions.md](../docs/03-architecture/permiss
 
 ## What runs where
 
-All of production is in one Google Cloud and Firebase project, `sportsbooking-ahduni`, region `asia-south1` (Mumbai). Costs below are from [ADR-016](../docs/05-decisions/ADR-016-scale-to-zero-scheduler-tick.md) (list prices of 19 Dec 2026): about 10 US dollars a month in total, nearly all of it the database.
+All of production is in one Google Cloud and Firebase project, `sportsbooking-ahduni`, region `asia-south1` (Mumbai). Costs below are from the [cost model](../docs/07-operations/cost-model.md) (measured and priced on 22 Dec 2026 at Mumbai list prices): about ₹1,050 a month before GST (USD 11.36) in total, nearly all of it the database; use adds ₹10–80 a month.
 
 | Piece | Technology | Where | Who pays |
 |---|---|---|---|
@@ -32,7 +32,7 @@ All of production is in one Google Cloud and Firebase project, `sportsbooking-ah
 | API | Python 3.13, FastAPI | Cloud Run service `api`, scales to zero | Free tier at the University's size |
 | Timer | Cloud Scheduler job `worker-tick`, every minute, sends due emails and runs daily jobs | Google Cloud | Free (3 jobs free) |
 | Database changes | Cloud Run job `migrate` (Alembic migrations and seed) | Google Cloud | Free tier |
-| Database | PostgreSQL 16, Cloud SQL instance `sports-db`, db-f1-micro | Google Cloud | About 10 US dollars a month (the floor) |
+| Database | PostgreSQL 16, Cloud SQL instance `sports-db`, db-f1-micro | Google Cloud | About ₹1,000 a month (the floor) |
 | ID card photos | Private Cloud Storage bucket `sportsbooking-ahduni-id-cards` | Google Cloud | Usage-based, small |
 | Secrets | Secret Manager: `database-url`, `migration-database-url`, `jwt-secret`, `smtp-password` | Google Cloud | Usage-based, small |
 | Sign-in | Google OAuth web client (no Firebase Auth), [ADR-004](../docs/05-decisions/ADR-004-google-oauth-gcp.md) | Same project | Free |
@@ -41,7 +41,7 @@ All of production is in one Google Cloud and Firebase project, `sportsbooking-ah
 | Code and CI | GitHub repository `falakshah18/au-sports-booking`, GitHub Actions | GitHub | Free (public repository) |
 | Local development and tests | Docker Compose with nginx, api, worker, db and Mailpit | Developer machines and CI | Free |
 
-The Google Cloud bill is currently paid by the billing account linked to the project, which belongs to the project team. Moving the project and its billing to the University is a handover step (open item 1). On 19 Dec 2026 a Cloud Run spend cap of 100 rupees a month, created by Firebase, paused the live API. It was lifted for that month on 20 Dec ([#310](https://github.com/falakshah18/au-sports-booking/issues/310)) and could return at the start of a month. Check Billing, Budgets and caps.
+The Google Cloud bill is currently paid by the billing account linked to the project, which belongs to the project team. Moving the project and its billing to the University is a handover step (open item 1). On 19 Dec 2026 a Cloud Run spend cap of 100 rupees a month, created by Firebase, paused the live API. It was lifted for that month on 20 Dec ([#310](https://github.com/falakshah18/au-sports-booking/issues/310)) and could return at the start of a month. Raise or remove it in Billing, Budgets and caps before 1 Jan 2027 (open item 52).
 
 ## Start here: reading order
 
@@ -70,7 +70,9 @@ Taken from the open issues and [open items](../docs/06-open-items.md):
 - `pnpm brand:build` rebuilds the app icons from the official mark in `frontend/scripts/brand/ahmedabad-university-mark.png`; run it only after replacing that file ([brand README](../docs/02-design/assets/brand/README.md)).
 - Search terms in request logs are now excluded from new Cloud Run request-log entries by `setup.sh` (`exclude-search-terms`, F-17, [#313](https://github.com/falakshah18/au-sports-booking/issues/313)); the exclusion has not yet been verified with a real search and does not cover organization or folder sinks. Whether the University reuses `@ahduni.edu.in` addresses is an accepted risk until its IT team confirms (F-18).
 - Go-live work in [#296](https://github.com/falakshah18/au-sports-booking/issues/296): OAuth consent screen, custom domain, ownership move.
-- Real-device tests of install, offline and updates were not recorded ([#314](https://github.com/falakshah18/au-sports-booking/issues/314), closed as a duplicate of #296; scenario S16 in [real-device-testing.md](../docs/07-operations/real-device-testing.md)).
+- Real-device tests of install, offline and updates were not recorded ([#314](https://github.com/falakshah18/au-sports-booking/issues/314), closed as a duplicate of #296; scenario S16 in [real-device-testing.md](../docs/07-operations/real-device-testing.md)). The read-only live suite (`frontend/e2e-live`) checks the signed-out pages in emulated browsers only ([testing-strategy.md](../docs/04-engineering/testing-strategy.md#live-cross-browser-suite-frontende2e-live-22-dec-2026)).
+- Billing clean-up from the cost model is not applied yet: the Cloud Run spend cap, a budget alert of about ₹1,500, two disabled secret versions and the leftover Cloud Run job `worker` (open item 52).
+- Owner decisions on behaviour changed after the live rater tests of 22–23 Dec 2026 (Undo toast 10 s, the A key's 5-second approve, `+` staff addresses, sport names need a letter, the reading font, the install popup for staff, and more): open items 42 to 51. Added in the review of #354: how long ID photos stay on the server and on the device, repeat cancels, the untouched first privacy notice, the install card wording and agreeing to the rules again at renewal (open items 53 to 58).
 
 ## Who to ask and what you now own
 
@@ -180,6 +182,7 @@ Paths are from the repository root. Files under `handover/` and `docs/08-history
 | [security-review.md](../docs/07-operations/security-review.md) | OWASP ASVS Level 2 review with findings |
 | [security-scanning.md](../docs/07-operations/security-scanning.md) | Dependency, secret and image scanning |
 | [performance-budget.md](../docs/07-operations/performance-budget.md) | Size and speed limits enforced in CI, and the request, image and caching work of 22 Dec 2026 ("Performance and cost") |
+| [cost-model.md](../docs/07-operations/cost-model.md) ([PDF](../docs/07-operations/cost-model.pdf)) | What the live app costs, fixed and variable, month by month for 2027, and the optimisations ranked |
 | [load-test-report.md](../docs/07-operations/load-test-report.md) | Status of the 8 AM rush load test |
 | [real-device-testing.md](../docs/07-operations/real-device-testing.md) | Phone and desktop test plan and recording sheet |
 | [uat/README.md](../docs/07-operations/uat/README.md) | User acceptance test plan |

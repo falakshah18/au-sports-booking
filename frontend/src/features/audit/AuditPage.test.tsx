@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuditEntry, EmailOutboxItem } from '@/lib/api/types';
@@ -108,6 +108,8 @@ describe('Activity log', () => {
     expect(last.searchParams.has('action_type')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await changes()).toBeVisible();
+    // The button went with the filters: focus is in the search box, not <body> (round 3).
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveFocus();
     expect(screen.getByRole('combobox', { name: 'Who' })).toHaveValue('');
     expect(screen.getByLabelText('From')).toHaveValue('');
   });
@@ -483,6 +485,7 @@ describe('Activity log: filters that cannot go wrong (R4 attacks)', () => {
               pending_first_sign_in: false,
               is_self: false,
               is_last_super_admin: false,
+              upcoming_bookings_count: 0,
             },
           ],
         }),
@@ -562,7 +565,7 @@ describe('Activity log: download (export, 22 Dec 2026)', () => {
       format: 'csv',
     });
     expect(click).toHaveBeenCalledTimes(1);
-    expect(saved).toEqual(['au-sports-activity_2026-12-01_end.csv']);
+    expect(saved).toEqual(['ahmedabad-university-sports-activity_from-2026-12-01.csv']);
   });
 
   it('downloads Excel with the xlsx format, and never sends a 1-character search', async () => {
@@ -573,10 +576,11 @@ describe('Activity log: download (export, 22 Dec 2026)', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'R');
     expect(await screen.findByText('Type at least 2 characters to search.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Download Excel' }));
-    expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
+    expect(await screen.findByText('Excel file downloaded.')).toBeVisible();
     const xlsx = urls.find((u) => u.searchParams.get('format') === 'xlsx')!;
     expect(Object.fromEntries(xlsx.searchParams)).toEqual({ format: 'xlsx' });
-    expect(saved).toEqual(['au-sports-activity_start_end.xlsx']);
+    // Never "AU" alone, and no literal "start_end" (raters, 22 Dec 2026).
+    expect(saved).toEqual(['ahmedabad-university-sports-activity_all-dates.xlsx']);
   });
 
   it('shows the clicked button busy and turns both off until the file arrives', async () => {
@@ -591,7 +595,8 @@ describe('Activity log: download (export, 22 Dec 2026)', () => {
         await gate;
         return new HttpResponse('x', {
           headers: {
-            'Content-Disposition': 'attachment; filename="au-sports-activity_start_end.xlsx"',
+            'Content-Disposition':
+              'attachment; filename="ahmedabad-university-sports-activity_all-dates.xlsx"',
           },
         });
       }),
@@ -602,11 +607,13 @@ describe('Activity log: download (export, 22 Dec 2026)', () => {
     const spreadsheet = screen.getByRole('button', { name: 'Download spreadsheet' });
     await user.click(excel);
     await waitFor(() => expect(excel).toHaveAttribute('aria-busy', 'true'));
-    expect(excel).toBeDisabled();
+    // The one pressed is off but keeps focus (aria-disabled); the other is disabled (round 3).
+    expect(excel).toHaveAttribute('aria-disabled', 'true');
+    expect(excel).toHaveFocus();
     expect(spreadsheet).toBeDisabled();
     expect(spreadsheet).not.toHaveAttribute('aria-busy');
     release();
-    expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
+    expect(await screen.findByText('Excel file downloaded.')).toBeVisible();
     expect(excel).toBeEnabled();
     expect(spreadsheet).toBeEnabled();
     expect(excel).not.toHaveAttribute('aria-busy');
@@ -842,5 +849,58 @@ describe('Activity log: a privacy notice publication (21 Dec 2026)', () => {
     await user.click(within(first).getByRole('button', { name: /Show details/ }));
     expect(within(first).getByText(line('Body: Not set → Short notice.'))).toBeVisible();
     expect(first.textContent).not.toMatch(/PRIVACY_PUBLISHED|null|\{/);
+  });
+});
+
+/* Raters 22 Dec 2026 (a11y A9/A10/A15, desktop D7/D16, tablet T09, android A13). */
+describe('Activity log — rater fixes', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a sentence that starts with an Arabic name stays a left-to-right English sentence', async () => {
+    db.audit = [
+      row({
+        actor_name: 'مريم العربية',
+        summary: 'مريم العربية Rtl accepted the terms and conditions.',
+      }),
+    ];
+    open();
+    const sentence = await screen.findByText(/accepted the terms and conditions/);
+    expect(sentence).toHaveAttribute('dir', 'ltr');
+  });
+
+  it('"Show details" is a 44 px touch target', async () => {
+    db.audit = [row()];
+    open();
+    const list = await changes();
+    expect(within(list).getByRole('button', { name: /Show details/ })).toHaveClass('min-h-11');
+  });
+
+  it('three quick clicks on a download send one request', async () => {
+    const urls = auditRequests();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    URL.createObjectURL = vi.fn(() => 'blob:activity');
+    URL.revokeObjectURL = vi.fn();
+    open();
+    await changes();
+    const button = screen.getByRole('button', { name: 'Download spreadsheet' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(urls.filter((u) => u.searchParams.get('format') === 'csv')).toHaveLength(1);
+  });
+
+  it('a reversed range is said once under both dates and marks both invalid', async () => {
+    open();
+    await changes();
+    const from = screen.getByLabelText('From');
+    const to = screen.getByLabelText('To');
+    fireEvent.change(from, { target: { value: '2026-12-11' } });
+    fireEvent.change(to, { target: { value: '2026-12-01' } });
+    const error = await screen.findByText('The first date is after the last date.');
+    expect(from).toBeInvalid();
+    expect(to).toBeInvalid();
+    expect(to.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

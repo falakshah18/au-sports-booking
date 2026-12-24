@@ -65,6 +65,7 @@ import { cancelByOffice, findSport, findUser, findVenue } from '../rules';
 import { api, apiError, checkCsrf, csvFile, guardCell, paginate, readJson } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
 import { adminMockTerms, currentMockTerms, editableMockRules, publishMockTerms } from '../terms';
+import { exportFilename } from './exportFilename';
 
 /* ───────────────────────────── Helpers ───────────────────────────── */
 
@@ -366,7 +367,7 @@ function planBlocks(input: Record<string, unknown>): BlockPlan | Response {
     if (span > max) {
       return invalidBlock(
         'recurrence.to_date',
-        `A repeating block can run for at most ${max} days.`,
+        `A repeating block can end at most ${max} days after its first day.`,
       );
     }
     dates = [];
@@ -618,6 +619,12 @@ function toStaffMember(user: DbUser, viewer?: DbUser): StaffMember {
     pending_first_sign_in: user.last_sign_in_at === null,
     is_self: viewer?.id === user.id,
     is_last_super_admin: isLastSuperAdmin(user),
+    upcoming_bookings_count: db.bookings.filter(
+      (b) =>
+        b.user_id === user.id &&
+        b.status === 'CONFIRMED' &&
+        Date.parse(b.end_time) > mockNow().getTime(),
+    ).length,
   };
 }
 
@@ -925,12 +932,43 @@ export const staffAdminHandlers = [
     if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) {
       return validation('Send a JSON object.');
     }
-    const body = patch as Record<string, unknown>;
+    // `based_on_updated_at` is not a setting: the `updated_at` the page was opened on (backend
+    // `settings_rules.parse_based_on`). Optional; `null` counts as not sent.
+    const { based_on_updated_at: rawBase, ...body } = patch as Record<string, unknown>;
+    const base =
+      rawBase === undefined || rawBase === null
+        ? null
+        : typeof rawBase === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(rawBase)
+          ? Date.parse(rawBase)
+          : Number.NaN;
     const changes = Object.fromEntries(
       Object.entries(body).filter(([key]) => key in SETTING_LABELS),
     ) as SettingsPatch;
     const next: Settings = { ...db.settings, ...changes };
     const fieldErrors = settingsFieldErrors(body, next);
+    if (base !== null && Number.isNaN(base)) {
+      fieldErrors.based_on_updated_at = 'Reload the page and try again.';
+    }
+    // Someone saved since the page was opened, and this would change something: 409, nothing
+    // written (backend `update_settings`). The same values are still the 200 no-op.
+    const wouldChange =
+      Object.keys(fieldErrors).length > 0 ||
+      (Object.keys(changes) as (keyof SettingsPatch)[]).some(
+        (key) => JSON.stringify(db.settings[key]) !== JSON.stringify(next[key]),
+      );
+    if (
+      base !== null &&
+      !Number.isNaN(base) &&
+      base !== Date.parse(db.settings.updated_at) &&
+      wouldChange
+    ) {
+      return apiError(
+        409,
+        'SETTINGS_CHANGED',
+        'Someone else changed the booking rules since you opened this page. Reload to see their changes; yours stay on the page.',
+        { updated_by_name: db.settings.updated_by_name, updated_at: db.settings.updated_at },
+      );
+    }
     if (Object.keys(fieldErrors).length > 0) {
       return apiError(400, 'INVALID_SETTINGS', [...new Set(Object.values(fieldErrors))].join(' '), {
         field_errors: fieldErrors,
@@ -1551,7 +1589,7 @@ export const staffAdminHandlers = [
             format === 'csv'
               ? 'text/csv; charset=utf-8'
               : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'Content-Disposition': `attachment; filename="au-sports-activity_${from ?? 'start'}_${to ?? 'end'}.${format}"`,
+          'Content-Disposition': `attachment; filename="${exportFilename('activity', from, to, format)}"`,
           'Cache-Control': 'no-store',
         },
       });

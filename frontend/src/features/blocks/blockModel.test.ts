@@ -101,6 +101,7 @@ describe('lastAllowedDay with an empty first day (regression)', () => {
       closing: '21:00',
     };
     expect(lastAllowedDay({ firstDay: '' }, rules)).toBe('');
-    expect(lastAllowedDay({ firstDay: '2026-12-16' }, rules)).toBe('2027-03-15');
+    // Up to maxSeriesDays (90) days after the first day, as the API counts (raters, 22 Dec 2026).
+    expect(lastAllowedDay({ firstDay: '2026-12-16' }, rules)).toBe('2027-03-16');
   });
 });

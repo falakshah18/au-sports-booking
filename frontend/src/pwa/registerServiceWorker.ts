@@ -1,7 +1,10 @@
 /**
  * The page side of the service worker (ADR-015). It registers `/sw.js`, notices when a newer
  * version has been installed and is waiting, and swaps to it only when the student asks, then
- * reloads once. A first visit (no worker running yet) is not an update.
+ * reloads once. A first visit (no worker running yet) is not an update, in every engine: WebKit
+ * (Safari, every iOS browser) can report the first worker as "installed" only after it has already
+ * claimed the page, so whether the page was controlled is read before `register()`, and the first
+ * worker of an uncontrolled page is never offered as an update (ADR-015 addendum, 23 Dec 2026).
  */
 export interface ServiceWorkerUpdater {
   /** Register the worker and start looking for new versions. Safe to call more than once. */
@@ -33,6 +36,23 @@ export function createServiceWorkerUpdater(deps: Deps): ServiceWorkerUpdater {
   let started = false;
   let applying = false;
   let reloaded = false;
+  // The first worker of a page that loaded with none running (a first visit): it is the install,
+  // never an update. `firstKnown` is true once that worker is known, or from the start when a
+  // worker already ran the page (then there is no first install to tell apart).
+  let firstWorker: ServiceWorker | null = null;
+  let firstKnown = false;
+
+  const noteFirstWorker = (worker: ServiceWorker | null | undefined) => {
+    if (firstKnown || !worker) return;
+    firstWorker = worker;
+    firstKnown = true;
+  };
+
+  /** A newer version: not the first install, and not the worker already running this page. */
+  const isUpdate = (worker: ServiceWorker) => {
+    const controller = container?.controller;
+    return !!controller && controller !== worker && worker !== firstWorker;
+  };
 
   const markReady = (worker: ServiceWorker) => {
     waiting = worker;
@@ -42,9 +62,9 @@ export function createServiceWorkerUpdater(deps: Deps): ServiceWorkerUpdater {
   };
 
   const watch = (worker: ServiceWorker) => {
+    noteFirstWorker(worker);
     worker.addEventListener('statechange', () => {
-      // `controller` is the worker running this page now: none means this is the first install.
-      if (worker.state === 'installed' && container?.controller) markReady(worker);
+      if (worker.state === 'installed' && isUpdate(worker)) markReady(worker);
     });
   };
 
@@ -52,6 +72,9 @@ export function createServiceWorkerUpdater(deps: Deps): ServiceWorkerUpdater {
     async start() {
       if (!container || started) return;
       started = true;
+      // Read before register(): by the time WebKit reports the first worker "installed", it may
+      // already control the page.
+      firstKnown = !!container.controller;
       let registration: ServiceWorkerRegistration;
       try {
         registration = await container.register('/sw.js', { scope: '/', updateViaCache: 'none' });
@@ -62,7 +85,9 @@ export function createServiceWorkerUpdater(deps: Deps): ServiceWorkerUpdater {
         );
         return;
       }
-      if (registration.waiting && container.controller) markReady(registration.waiting);
+      // register() can resolve late, with the first worker already in `waiting` or `active`.
+      noteFirstWorker(registration.installing ?? registration.waiting ?? registration.active);
+      if (registration.waiting && isUpdate(registration.waiting)) markReady(registration.waiting);
       // On a first visit this page loaded its files before the worker existed: name them, so
       // the worker keeps them (from the browser cache) and the app also opens offline.
       void container.ready
@@ -98,6 +123,13 @@ export function createServiceWorkerUpdater(deps: Deps): ServiceWorkerUpdater {
     applyUpdate() {
       if (!waiting) return;
       applying = true;
+      // Already active (another tab applied it): no controllerchange will come, so reload now.
+      if (waiting.state === 'activating' || waiting.state === 'activated') {
+        if (reloaded) return;
+        reloaded = true;
+        deps.reload();
+        return;
+      }
       waiting.postMessage({ type: 'SKIP_WAITING' });
     },
     getSnapshot: () => ready,

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addMonths, formatShortDate } from '@/lib/time';
@@ -8,6 +8,7 @@ import { server } from '@/mocks/node';
 import { findUser, toAdminStudent } from '@/mocks/rules';
 import { api } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
+import { shortcutUndo } from './verificationModel';
 
 /*
  * ADR-012 on ID checks (AD03 / AM06) through the whole app and the mock backend: the date approval
@@ -19,8 +20,13 @@ afterEach(() => {
   server.resetHandlers();
   server.events.removeAllListeners();
 });
-afterAll(() => server.close());
+afterAll(() => {
+  server.close();
+  shortcutUndo.ms = 5000;
+});
 beforeEach(() => {
+  // No 5 s Undo wait for A here (VerificationsPage.raters.test.tsx covers it).
+  shortcutUndo.ms = 0;
   resetDb();
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: 1440 >= Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? 0),
@@ -60,7 +66,10 @@ function track() {
 
 async function openQueue() {
   const app = renderApp('/admin/verifications', { persona: 'admin' });
-  expect(await screen.findByRole('heading', { level: 2, name: 'Riya Shah' })).toBeInTheDocument();
+  const heading = await screen.findByRole('heading', { level: 2, name: 'Riya Shah' });
+  expect(heading).toBeInTheDocument();
+  // The shortcut keys work only while focus is inside the review panel (WCAG 2.1.4).
+  act(() => heading.focus());
   return app;
 }
 

@@ -100,8 +100,15 @@ for (const viewport of [PHONE, DESKTOP]) {
         // The lazy page has rendered (the skip link's target and the page heading exist).
         await waitFor(() => expect(document.querySelector('#main h1')).not.toBeNull());
         if (outcome === 'no_access') await findByText("You don't have access to this page");
+        // Data has loaded (no busy region, no loading skeleton). An image's own shimmer is left
+        // out: jsdom never loads images, so it would wait for ever (ID checks shows the photos once
+        // the queue arrives; before 23 Dec 2026 this scan ran on the loading flash instead).
         await waitFor(() =>
-          expect(container.querySelector('[aria-busy="true"], .animate-pulse')).toBeNull(),
+          expect(
+            container.querySelector(
+              '[aria-busy="true"], .animate-pulse:not([data-image-placeholder])',
+            ),
+          ).toBeNull(),
         );
         // The scan is of this page, not of wherever a guard sent us.
         expect(router.state.location.pathname).toBe(path);

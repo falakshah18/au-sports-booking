@@ -16,7 +16,7 @@ issue #69 suggested; the docs give none, so they still need the sports office's 
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from datetime import time
+from datetime import datetime, time
 from types import MappingProxyType
 from typing import Final
 
@@ -26,6 +26,8 @@ from app.models.enums import QuotaScope
 from app.schemas.me import HHMM_PATTERN
 
 __all__ = [
+    "BASED_ON_FIELD",
+    "BASED_ON_MESSAGE",
     "EDITABLE_SETTINGS",
     "HOURS_ORDER_MESSAGE",
     "INT_RULES",
@@ -38,6 +40,7 @@ __all__ = [
     "invalid_settings",
     "minutes_open",
     "minutes_words",
+    "parse_based_on",
     "parse_settings_patch",
     "settings_errors",
     "slot_longer_than_hours_message",
@@ -50,6 +53,13 @@ EDITABLE_SETTINGS: Final[tuple[str, ...]] = tuple(SETTINGS_DEFAULTS)
 
 READ_ONLY_SETTINGS_FIELDS: Final = frozenset({"id", "updated_at", "updated_by", "updated_by_name"})
 """Row bookkeeping the server sets; a ``PATCH`` naming one is refused."""
+
+BASED_ON_FIELD: Final = "based_on_updated_at"
+"""Not a setting: the ``updated_at`` the page was opened on (optimistic concurrency, raters
+22 Dec 2026). Optional, so a copy of the app from before it saves as it did."""
+
+BASED_ON_MESSAGE: Final = "Reload the page and try again."
+"""The field error for a ``based_on_updated_at`` that is not an ISO 8601 time with an offset."""
 
 _HHMM: Final = re.compile(HHMM_PATTERN)
 _TIME_SETTINGS: Final = ("opening_time", "closing_time")
@@ -256,6 +266,25 @@ def parse_settings_patch(body: Mapping[str, object]) -> ParsedPatch:
             except _BadValue:
                 errors[key] = SETTING_MESSAGES[key]
     return ParsedPatch(values=values, errors=errors)
+
+
+def parse_based_on(raw: object) -> datetime | None:
+    """``based_on_updated_at`` as an aware ``datetime`` (``None`` when not sent or ``null``).
+
+    Raises ``ValueError`` for anything else than an ISO 8601 date-time with an offset (a bare
+    local time is ambiguous, so it is refused rather than guessed).
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ValueError(BASED_ON_MESSAGE)
+    try:
+        value = datetime.fromisoformat(raw)
+    except ValueError:
+        raise ValueError(BASED_ON_MESSAGE) from None
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(BASED_ON_MESSAGE)
+    return value
 
 
 def minutes_open(opening: time, closing: time) -> int:

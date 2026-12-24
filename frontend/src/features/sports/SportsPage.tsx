@@ -13,6 +13,8 @@ import {
 } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminSport } from '@/lib/api/types';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import { ConfirmSheet, type ConfirmTarget } from './ConfirmSheet';
 import { NameSheet } from './NameSheet';
 import { useAdminSports, useUpdateSport } from './queries';
@@ -27,6 +29,8 @@ import { bookingsWord, countChange, courtsWord, MAX_COURTS } from './sportsModel
  */
 export default function SportsPage() {
   const sports = useAdminSports();
+  // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
+  const sportsError = useLoadError(sports);
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<AdminSport | null>(null);
   const [confirm, setConfirm] = useState<ConfirmTarget | null>(null);
@@ -46,7 +50,7 @@ export default function SportsPage() {
         }
       />
 
-      {sports.isPending ? (
+      {sports.isPending && !sportsError ? (
         <div
           className="flex flex-col gap-3"
           role="status"
@@ -56,16 +60,12 @@ export default function SportsPage() {
           <Skeleton className="h-36 rounded-au" />
           <Skeleton className="h-36 rounded-au" />
         </div>
-      ) : sports.error ? (
+      ) : sportsError ? (
         <Banner
           tone="danger"
           title="We couldn't load the sports"
-          text={getErrorMessage(sports.error)}
-          action={
-            <Button size="sm" variant="secondary" onClick={() => void sports.refetch()}>
-              Try again
-            </Button>
-          }
+          text={getErrorMessage(sportsError)}
+          action={<RetryButton onRetry={() => sports.refetch()} />}
         />
       ) : list.length === 0 ? (
         <EmptyState
@@ -115,10 +115,25 @@ function SportCard({
   const headingId = `sport-${sport.id}`;
   // A second tap lands before `isPending` re-renders the buttons: one request, one toast.
   const sending = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const countActions = useRef<HTMLDivElement>(null);
+
+  /**
+   * "Save" and "Undo" go away once the count is back in step (review of #354, round 3): focus
+   * moves to the sport's name first, if it was on them (or already on <body>), so it never drops
+   * to <body>. Before "Save" opens the confirm sheet too, so closing the sheet comes back here.
+   */
+  function keepFocusInCard() {
+    const active = document.activeElement;
+    if (!active || active === document.body || countActions.current?.contains(active)) {
+      heading.current?.focus();
+    }
+  }
 
   function saveCount() {
     if (sending.current || update.isPending || change === 'none') return;
     if (change === 'retire') {
+      keepFocusInCard();
       onConfirm({ kind: 'courts', sport, to: wanted });
       setDraft(null);
       return;
@@ -136,6 +151,7 @@ function SportCard({
             icon: Check,
             message: `${sport.name} now has ${courtsWord(wanted)}.`,
           });
+          keepFocusInCard();
           setDraft(null);
         },
       },
@@ -162,6 +178,8 @@ function SportCard({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2
           id={headingId}
+          ref={heading}
+          tabIndex={-1}
           className="min-w-0 font-display text-[1.5rem] leading-tight font-normal text-ink [overflow-wrap:anywhere]"
         >
           {sport.name}
@@ -194,7 +212,7 @@ function SportCard({
           formatValue={(n) => String(n)}
         />
         {change !== 'none' && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div ref={countActions} className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               leadingIcon={Check}
@@ -209,7 +227,10 @@ function SportCard({
               variant="ghost"
               leadingIcon={RotateCcw}
               disabled={update.isPending}
-              onClick={() => setDraft(null)}
+              onClick={() => {
+                keepFocusInCard();
+                setDraft(null);
+              }}
               aria-label={`Undo the change to ${sport.name}`}
             >
               Undo

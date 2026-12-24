@@ -4,6 +4,7 @@ import { Banner, Button, ErrorSummary, Input, Sheet, Stepper, useToast } from '@
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminSport } from '@/lib/api/types';
+import { useSingleFlight } from '@/lib/useSingleFlight';
 import { useCreateSport, useUpdateSport } from './queries';
 import {
   cleanSportName,
@@ -31,6 +32,9 @@ export function NameSheet({ sport, onClose }: { sport?: AdminSport; onClose: () 
   const problem = sportNameProblem(name);
   const nameError = tried > 0 && problem ? problem : duplicate && error ? error.message : undefined;
   const pending = create.isPending || update.isPending;
+  // One request however fast the taps: `pending` arrives a render after the tap (raters,
+  // 22 Dec 2026: a double tap added the sport, then said the name was taken).
+  const flight = useSingleFlight(pending);
 
   function save() {
     if (pending) return;
@@ -44,29 +48,35 @@ export function NameSheet({ sport, onClose }: { sport?: AdminSport; onClose: () 
         onClose();
         return;
       }
-      update.mutate(
-        { id: sport.id, patch: { name: clean } },
-        {
-          onSuccess: () => {
-            toast.show({ tone: 'success', icon: Check, message: `Renamed to ${clean}.` });
-            onClose();
+      flight.run((done) =>
+        update.mutate(
+          { id: sport.id, patch: { name: clean } },
+          {
+            onSettled: done,
+            onSuccess: () => {
+              toast.show({ tone: 'success', icon: Check, message: `Renamed to ${clean}.` });
+              onClose();
+            },
           },
-        },
+        ),
       );
       return;
     }
-    create.mutate(
-      { name: clean, court_count: courts },
-      {
-        onSuccess: () => {
-          toast.show({
-            tone: 'success',
-            icon: Check,
-            message: `${clean} added with ${courtsWord(courts)}.`,
-          });
-          onClose();
+    flight.run((done) =>
+      create.mutate(
+        { name: clean, court_count: courts },
+        {
+          onSettled: done,
+          onSuccess: () => {
+            toast.show({
+              tone: 'success',
+              icon: Check,
+              message: `${clean} added with ${courtsWord(courts)}.`,
+            });
+            onClose();
+          },
         },
-      },
+      ),
     );
   }
 

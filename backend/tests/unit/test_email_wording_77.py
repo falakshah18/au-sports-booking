@@ -171,7 +171,8 @@ def test_the_docs_table_agrees_with_the_rendered_email(cause: CancellationCause)
     assert _intro_line(_cancel(cause, 1)) == one
     assert _intro_line(_cancel(cause, 2)) == several
     mail = _cancel(cause, 1)
-    quota = "don't count towards your daily limit" in mail.text
+    # "This booking doesn't count" for one, "These bookings don't count" for several.
+    quota = "count towards your daily limit" in mail.text
     assert (cells[2] == "yes") is quota
     assert (cells[2] == "yes") is (cause in CAN_REBOOK)
     button = "Book another time" if cause in CAN_REBOOK else "See my bookings"

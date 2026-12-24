@@ -64,7 +64,7 @@ describe('SlotLegend (what the times mean)', () => {
       'You booked it',
       'Someone else has it',
       'Closed by the Sports Office, with the reason',
-      "You've used today's bookings",
+      "You've used that day's bookings for the sport",
       'The time has passed',
     ]);
   });
@@ -85,7 +85,7 @@ describe('SlotLegend (what the times mean)', () => {
       'Yours: You booked it',
       'Booked: Someone else has it',
       'Closed: Closed by the Sports Office, with the reason',
-      "Limit reached: You've used today's bookings",
+      "Limit reached: You've used that day's bookings for the sport",
       'Over: The time has passed',
     ]);
   });
@@ -154,7 +154,12 @@ describe('BookingRail (desktop)', () => {
 
   it('lists a booking as the whole court with Invite friends and Cancel', () => {
     renderRail([booking]);
-    expect(screen.getByText('5:00 – 6:00 PM · Court 2')).toBeInTheDocument();
+    // The court name is kept on one line ("Court" / "2" split at 130% text: raters, 22 Dec 2026).
+    const line = screen.getByText(
+      (_, element) =>
+        element?.tagName === 'P' && element.textContent === '5:00 – 6:00 PM · Court 2',
+    );
+    expect(within(line).getByText('Court 2')).toHaveClass('whitespace-nowrap');
     expect(screen.getByText('Badminton · Whole court')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();

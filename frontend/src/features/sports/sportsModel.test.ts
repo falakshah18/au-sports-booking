@@ -27,6 +27,13 @@ describe('sport names (as the API checks them)', () => {
     ['\u0424\u0443\u0442\u0431\u043e\u043b', false], // all Cyrillic is fine
     ['Squash', false],
     ['Table tennis', false],
+    // Raters, 22 Dec 2026: at least one letter, in any script.
+    ['\u{1f3be}\u{1f3be}', true],
+    ['123', true],
+    ['\u0967\u0968', true],
+    ['3x3 Basketball', false],
+    ['Archery \u{1f3f9}', false],
+    ['\u0ab8\u0acd\u0a95\u0acd\u0ab5\u0acb\u0ab6', false],
   ])('%j is refused: %s', (name, refused) => {
     expect(sportNameProblem(name) !== null).toBe(refused);
   });

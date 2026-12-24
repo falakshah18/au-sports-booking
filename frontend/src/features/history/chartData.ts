@@ -112,6 +112,19 @@ export function hourRangeLabel(hour: number): string {
     : `${start.h} ${start.meridiem}–${end.h} ${end.meridiem}`;
 }
 
+/**
+ * The busiest hours: the three highest counts, plus every hour tied with the third (a tie used to
+ * be drawn grey beside a highlighted hour with the same count; raters, 22 Dec 2026). Busiest
+ * first, then by time.
+ */
+export function peakHours(hours: ReadonlyArray<{ hour: number; bookings: number }>): number[] {
+  const busy = hours.filter((h) => h.bookings > 0);
+  if (busy.length === 0) return [];
+  const sorted = [...busy].sort((a, b) => b.bookings - a.bookings || a.hour - b.hour);
+  const threshold = sorted[Math.min(2, sorted.length - 1)].bookings;
+  return sorted.filter((h) => h.bookings >= threshold).map((h) => h.hour);
+}
+
 /** A bar's length in % of the largest value: never NaN, never below 0 or above 100. */
 export function barPercent(value: number, max: number): number {
   if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0 || value <= 0) return 0;

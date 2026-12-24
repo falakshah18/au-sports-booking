@@ -17,17 +17,32 @@ function line(props: Parameters<typeof QuotaLine>[0]) {
 }
 
 describe('QuotaLine', () => {
-  it('per sport: "**2** left today", the number in bold ink', () => {
+  it('per sport: "**2** bookings left today", the number in bold ink', () => {
     const p = line({ summary: summary(), when: 'today' });
-    expect(p).toHaveTextContent(/^2 left today$/);
+    expect(p).toHaveTextContent(/^2 bookings left today$/);
     expect(p?.querySelector('b')).toHaveTextContent(/^2$/);
     expect(p?.querySelector('b')).toHaveClass('text-ink');
   });
 
   it('says another day with its date', () => {
     expect(line({ summary: summary({ remaining: 1 }), when: 'on Sat 12 Dec' })).toHaveTextContent(
-      /^1 left on Sat 12 Dec$/,
+      /^1 booking left on Sat 12 Dec$/,
     );
+  });
+
+  // Raters, 22 Dec 2026: "1 left today" with 4 bookings that day read as wrong; the limit is per
+  // sport, so the line names the sport.
+  it('names the sport when it knows it', () => {
+    expect(
+      line({ summary: summary({ remaining: 1 }), when: 'today', sportName: 'Badminton' }),
+    ).toHaveTextContent(/^1 Badminton booking left today$/);
+    expect(
+      line({
+        summary: summary({ remaining: 0, usedUp: true }),
+        when: 'today',
+        sportName: 'Table tennis',
+      })?.textContent,
+    ).toBe('Table tennis: limit reached for today');
   });
 
   it.each([

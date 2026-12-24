@@ -1,9 +1,10 @@
 import { IdCard, ImageOff, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, Segmented, Sheet } from '@/components/ui';
 import { idCardImageUrl } from '@/lib/api/endpoints';
 import type { IdCardSide } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
+import { focusWasLost } from './focus';
 import { PHOTO_ERROR_TEXT, photoSrc } from './photos';
 
 const SIDE_LABEL: Record<IdCardSide, string> = { front: 'Front', back: 'Back' };
@@ -19,14 +20,20 @@ interface IdImageProps {
   imgClassName: string;
   /** Classes for the skeleton / error box (it must hold the image's place). */
   boxClassName?: string;
+  /** Once loaded: is the photo wider than tall? */
+  onShape?: (landscape: boolean) => void;
 }
 
 /** One ID photo: skeleton while loading, "Photo couldn't load. Try again." with a retry button. */
-function IdImage({ userId, name, side, imgClassName, boxClassName }: IdImageProps) {
+function IdImage({ userId, name, side, imgClassName, boxClassName, onShape }: IdImageProps) {
   const [state, setState] = useState<{ attempt: number; status: 'loading' | 'loaded' | 'failed' }>({
     attempt: 0,
     status: 'loading',
   });
+  // "Try again" goes away as soon as it is pressed (review of #354, round 3): focus moves to the
+  // photo it reloads, and back to "Try again" if that fails too; never once the user has moved on.
+  const focusPhoto = useRef(false);
+  const focusRetry = useRef(false);
   return (
     <>
       {state.status === 'failed' ? (
@@ -35,13 +42,21 @@ function IdImage({ userId, name, side, imgClassName, boxClassName }: IdImageProp
           className={cn('flex flex-col items-center gap-2 px-4 text-slate', boxClassName)}
         >
           <ImageOff aria-hidden="true" size={28} strokeWidth={2} />
-          <span className="text-sm">{PHOTO_ERROR_TEXT}</span>
+          <span className="text-sm">
+            {state.attempt > 0 ? "The photo still couldn't load. Try again." : PHOTO_ERROR_TEXT}
+          </span>
           <Button
+            ref={(button) => {
+              if (!button || !focusRetry.current) return;
+              focusRetry.current = false;
+              if (focusWasLost()) button.focus();
+            }}
             variant="secondary"
             size="sm"
             leadingIcon={RotateCw}
             onClick={(event) => {
               event.stopPropagation();
+              focusPhoto.current = true;
               setState((s) => ({ attempt: s.attempt + 1, status: 'loading' }));
             }}
           >
@@ -51,15 +66,35 @@ function IdImage({ userId, name, side, imgClassName, boxClassName }: IdImageProp
       ) : (
         <>
           {state.status === 'loading' && (
-            <div aria-hidden="true" className="absolute inset-0 animate-pulse bg-line" />
+            <div
+              aria-hidden="true"
+              data-image-placeholder=""
+              className="absolute inset-0 animate-pulse bg-line"
+            />
           )}
           <img
             key={state.attempt}
+            ref={(img) => {
+              if (!img || !focusPhoto.current) return;
+              focusPhoto.current = false;
+              if (focusWasLost()) img.focus();
+            }}
+            // Focusable from code only, for the move above.
+            tabIndex={state.attempt > 0 ? -1 : undefined}
             src={photoSrc(userId, side, state.attempt)}
             alt={altText(side, name)}
-            onLoad={() => setState((s) => ({ ...s, status: 'loaded' }))}
-            onError={() => setState((s) => ({ ...s, status: 'failed' }))}
-            className={imgClassName}
+            onLoad={(event) => {
+              const { naturalWidth, naturalHeight } = event.currentTarget;
+              if (naturalWidth > 0 && naturalHeight > 0) onShape?.(naturalWidth > naturalHeight);
+              setState((s) => ({ ...s, status: 'loaded' }));
+            }}
+            onError={(event) => {
+              focusRetry.current = event.currentTarget === document.activeElement;
+              setState((s) => ({ ...s, status: 'failed' }));
+            }}
+            // Inset ring: the frames clip anything outside the photo (overflow hidden or auto), so
+            // the global 2 px-outside ring was invisible after a retry focused it (round 4).
+            className={cn(imgClassName, 'focus-visible:outline-offset-[-3px]')}
           />
         </>
       )}
@@ -79,8 +114,9 @@ export interface IdPhotoProps {
 }
 
 /**
- * One ID card photo streamed from the staff-only endpoint, in a portrait frame the shape of the
- * card, with a small "Zoom" button that opens the big view.
+ * One ID card photo streamed from the staff-only endpoint, in a frame the shape of the photo: the
+ * portrait card (54 x 85.6 mm) until it loads, landscape when the photo is landscape (raters 22 Dec
+ * 2026: a landscape shot left 60% of a portrait frame empty). A "Zoom" button opens the big view.
  */
 export function IdPhoto({
   userId,
@@ -91,23 +127,34 @@ export function IdPhoto({
   caption = true,
   className,
 }: IdPhotoProps) {
+  const photoKey = `${userId}:${side}`;
+  // Keyed by the photo, so a panel reused for the next student (Today) starts portrait again.
+  const [shape, setShape] = useState<{ key: string; landscape: boolean } | null>(null);
+  const landscape = shape?.key === photoKey && shape.landscape;
   return (
     <figure className={className}>
-      {/* The AU card is portrait (54 x 85.6 mm), as on the student's upload step. */}
-      <div className="group relative flex aspect-[54/85.6] w-full items-center justify-center overflow-hidden rounded-[10px] border border-line bg-booked">
+      {/* The University card is portrait, as on the student's upload step; a landscape photo of it
+          gets a landscape frame. */}
+      <div
+        className={cn(
+          'group relative flex w-full items-center justify-center overflow-hidden rounded-[10px] border border-line bg-booked',
+          landscape ? 'aspect-[85.6/54]' : 'aspect-[54/85.6]',
+        )}
+      >
         {/* Keyed by student and side: a panel that stays open while staff move to the next
             booker (Today) must never show, or report as failed, the previous student's photo. */}
         <IdImage
-          key={`${userId}:${side}`}
+          key={photoKey}
           userId={userId}
           name={name}
           side={side}
           imgClassName="h-full w-full object-contain"
+          onShape={(isLandscape) => setShape({ key: photoKey, landscape: isLandscape })}
         />
         <button
           type="button"
           onClick={onZoom}
-          className="absolute right-2 bottom-2 inline-flex min-h-9 items-center gap-1 rounded-au border border-line bg-white/95 px-2.5 text-[0.8125rem] font-semibold whitespace-nowrap text-ink hover:bg-white"
+          className="absolute right-2 bottom-2 inline-flex min-h-11 items-center gap-1 rounded-au border border-line bg-white/95 px-2.5 text-[0.8125rem] font-semibold whitespace-nowrap text-ink hover:bg-white"
         >
           <ZoomIn aria-hidden="true" size={15} strokeWidth={2} />
           {zoomHint}
@@ -158,14 +205,22 @@ export function IdZoomSheet({ userId, name, detail, initialSide, onClose }: IdZo
             {zoomed ? 'Fit to screen' : 'Zoom in'}
           </Button>
         </div>
-        <div className="relative max-h-[65dvh] min-h-48 overflow-auto rounded-au border border-line bg-booked">
+        {/* The photo is centred in its box (it sat at the top, with the gap below). Auto margins,
+            not align-items: center, which pushed a portrait photo taller than the box above its
+            top edge, where it can't be scrolled to; auto margins centre only what fits. */}
+        <div
+          className={cn(
+            'relative max-h-[65dvh] min-h-48 overflow-auto rounded-au border border-line bg-booked',
+            !zoomed && 'flex',
+          )}
+        >
           <IdImage
             key={`${userId}:${side}`}
             userId={userId}
             name={name}
             side={side}
-            boxClassName="py-16"
-            imgClassName={cn('block h-auto max-w-none', zoomed ? 'w-[200%]' : 'w-full')}
+            boxClassName={cn('py-16', !zoomed && 'm-auto')}
+            imgClassName={cn('block h-auto max-w-none', zoomed ? 'w-[200%]' : 'm-auto w-full')}
           />
         </div>
       </div>
@@ -185,7 +240,8 @@ export function IdThumb({ userId }: { userId: string }) {
           src={idCardImageUrl(userId, 'front')}
           alt=""
           onError={() => setFailed(true)}
-          className="h-full w-full object-cover"
+          // contain: a landscape photo shows whole, not as an unreadable cropped strip.
+          className="h-full w-full object-contain"
         />
       )}
     </span>

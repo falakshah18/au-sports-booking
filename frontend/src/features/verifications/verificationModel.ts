@@ -24,13 +24,25 @@ export const PAGE_SIZE = 25;
 
 /** The API refuses a shorter search with `422`, so shorter text searches nothing yet. */
 export const MIN_SEARCH_LENGTH = 2;
+/** The API refuses a longer search with `422` (backend `services/admin_users.py`). */
+export const SEARCH_MAX_LENGTH = 100;
 /** The search is sent once typing pauses this long (issue #88). */
 export const SEARCH_DEBOUNCE_MS = 300;
 
-/** The trimmed search text the API gets, or '' while it is too short to send. */
+/**
+ * Characters as the API counts them (Python `len`: code points), so "🏸" is 1, not the 2 UTF-16
+ * units of `String.length` (raters, 22 Dec 2026: an emoji search was sent, refused with `422` and
+ * read as "No students match").
+ */
+export function searchLength(q: string): number {
+  return [...q].length;
+}
+
+/** The trimmed search text the API gets (at most 100 characters), or '' while it is too short. */
 export function searchTerm(q: string): string {
-  const query = q.trim();
-  return query.length >= MIN_SEARCH_LENGTH ? query : '';
+  const chars = [...q.trim()];
+  if (chars.length < MIN_SEARCH_LENGTH) return '';
+  return chars.slice(0, SEARCH_MAX_LENGTH).join('');
 }
 
 export function paramsFor(filter: FilterId, q: string, page = 1): UserListParams {
@@ -58,17 +70,27 @@ export { cleanReason, visibleLength } from '@/lib/text';
  * too. Whatever is in the box is sent as `reason`, so the stored and emailed text is what the
  * approver saw.
  */
-export const QUICK_REASONS: ReadonlyArray<{
+export interface QuickReason {
   id: string;
   code: RejectionCode;
   label: string;
+  /** The text when the student may send new photos (the server default for `code`). */
   message: string;
-}> = [
+  /**
+   * The text when "Let them send new photos" is unticked: the email then says they can't send new
+   * photos in the app, so the reason sends them to the sports office instead (raters, 22 Dec 2026).
+   */
+  officeMessage: string;
+}
+
+export const QUICK_REASONS: ReadonlyArray<QuickReason> = [
   {
     id: 'blurry',
     code: 'PHOTO_UNCLEAR',
     label: 'Photo is blurry or too dark',
     message: 'Your photo is blurry or too dark. Please retake it in good light.',
+    officeMessage:
+      'Your photo is blurry or too dark. Please bring your University ID card to the sports office.',
   },
   {
     id: 'not-au-id',
@@ -76,6 +98,8 @@ export const QUICK_REASONS: ReadonlyArray<{
     label: 'Not an Ahmedabad University ID card',
     message:
       "This doesn't look like an Ahmedabad University ID card. Please send photos of the front and back of your University ID card.",
+    officeMessage:
+      "This doesn't look like an Ahmedabad University ID card. Please bring your University ID card to the sports office.",
   },
   {
     id: 'name',
@@ -83,6 +107,8 @@ export const QUICK_REASONS: ReadonlyArray<{
     label: "Name doesn't match",
     message:
       "The name on the ID card doesn't match your Ahmedabad University account. Please send photos of your own University ID card.",
+    officeMessage:
+      "The name on the ID card doesn't match your Ahmedabad University account. Please bring your own University ID card to the sports office.",
   },
   {
     id: 'expired',
@@ -90,8 +116,15 @@ export const QUICK_REASONS: ReadonlyArray<{
     label: 'ID card has expired',
     message:
       'Your ID card has expired. Please send photos of your current Ahmedabad University ID card.',
+    officeMessage:
+      'Your ID card has expired. Please bring your current Ahmedabad University ID card to the sports office.',
   },
 ];
+
+/** The quick reason's sentence for the current "Let them send new photos" choice. */
+export function reasonMessage(reason: QuickReason, allowReupload: boolean): string {
+  return allowReupload ? reason.message : reason.officeMessage;
+}
 
 /**
  * A one-off end date (approve, change or extend) must be from today to this many months ahead
@@ -115,6 +148,20 @@ export function verifiedUntilOutOfRange(date: string, today: string | undefined)
 
 /** Shown when an approve/reject loses to another approver (`409`) or the student left the queue. */
 export const SOMEONE_ELSE_MESSAGE = 'Someone else already checked this student.';
+
+/**
+ * `409 ID_PHOTOS_CHANGED` because a staff member deleted the photos (not because the student sent
+ * new ones): there is nothing left to approve (raters, 22 Dec 2026).
+ */
+export const PHOTOS_DELETED_MESSAGE =
+  "This student's photos were deleted, so there's nothing to approve. They'll need to send new ones.";
+
+/**
+ * The A shortcut waits this long before it approves, with "Undo" on the toast: a stray key or a
+ * speech-input word must not approve an ID at once (WCAG 2.1.4; raters, 22 Dec 2026). The Approve
+ * button itself approves straight away. Tests set `ms` to 0 (no wait) or shorten it.
+ */
+export const shortcutUndo = { ms: 5000 };
 
 /** The name to show: `full_name` can be null (or blank), so fall back to the AU email. */
 export function studentName(student: Pick<AdminStudent, 'full_name' | 'email'>): string {

@@ -19,11 +19,13 @@ export function OnboardingLayout() {
   const hasSteps = step !== undefined && totalSteps !== undefined;
 
   // Status pages (/pending, /rejected, /reverify — S04, S11, S13): wordmark + avatar menu
-  // (name, email, Sign out). The steps keep the titled bar below.
+  // (name, email, Sign out). The steps keep the titled bar below. Both bars pad for the status
+  // bar in the installed app (env(safe-area-inset-top)) and stop being sticky on screens under
+  // 480px tall, where with the action bar they covered most of the page (raters, 22 Dec 2026).
   if (!hasSteps && !backTo) {
     return (
       <div className="flex min-h-dvh flex-col">
-        <header className="on-dark sticky top-0 z-30 bg-au-red text-white">
+        <header className="on-dark sticky top-0 z-30 bg-au-red pt-[env(safe-area-inset-top)] text-white [@media(max-height:480px)]:static">
           <div className="mx-auto flex h-appbar max-w-xl items-center gap-3 px-4">
             <Wordmark />
             <div className="ml-auto">
@@ -40,7 +42,7 @@ export function OnboardingLayout() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="on-dark sticky top-0 z-30 bg-au-red text-white">
+      <header className="on-dark sticky top-0 z-30 bg-au-red pt-[env(safe-area-inset-top)] text-white [@media(max-height:480px)]:static">
         <div className="mx-auto flex h-appbar max-w-xl items-center gap-3 px-4">
           {backTo ? (
             <Link

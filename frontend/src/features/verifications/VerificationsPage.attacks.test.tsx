@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetDb } from '@/mocks/db';
@@ -6,6 +6,7 @@ import { server } from '@/mocks/node';
 import { findUser, toMe } from '@/mocks/rules';
 import { api } from '@/mocks/utils';
 import { clearCsrfCookie, renderApp } from '@/test/app';
+import { shortcutUndo } from './verificationModel';
 
 /* ID checks (AD03) attacks through the whole app: races with other staff and repeated shortcuts. */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -13,8 +14,13 @@ afterEach(() => {
   server.resetHandlers();
   server.events.removeAllListeners();
 });
-afterAll(() => server.close());
+afterAll(() => {
+  server.close();
+  shortcutUndo.ms = 5000;
+});
 beforeEach(() => {
+  // No 5 s Undo wait for A here (VerificationsPage.raters.test.tsx covers it).
+  shortcutUndo.ms = 0;
   resetDb();
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: 1440 >= Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? 0),
@@ -41,7 +47,10 @@ function track() {
 
 async function openFirst() {
   const app = renderApp('/admin/verifications', { persona: 'admin' });
-  expect(await screen.findByRole('heading', { level: 2, name: 'Riya Shah' })).toBeInTheDocument();
+  const heading = await screen.findByRole('heading', { level: 2, name: 'Riya Shah' });
+  expect(heading).toBeInTheDocument();
+  // The shortcut keys work only while focus is inside the review panel (WCAG 2.1.4).
+  act(() => heading.focus());
   // Approving needs no date: the server proposes today + 6 months (ADR-012).
   expect(screen.queryByLabelText(/Access lasts until/)).not.toBeInTheDocument();
   return app;
@@ -203,8 +212,12 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
     await user.click(
       within(sheet).getByRole('button', { name: 'Not an Ahmedabad University ID card' }),
     );
-    await user.type(box, 'x'.repeat(300));
+    // A 300-character paste on top of the ~120-character reason runs past the cap (a paste, not
+    // 300 keystrokes, so the test stays inside its time limit on a busy machine).
+    await user.click(box);
+    await user.paste('x'.repeat(300));
     expect((box as HTMLTextAreaElement).value.length).toBe(300);
+    expect(within(sheet).getByText('300 / 300')).toBeInTheDocument();
   });
 
   it('a quick reason tapped many times, or all of them in turn, sends one request with the last', async () => {

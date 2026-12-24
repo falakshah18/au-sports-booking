@@ -1,0 +1,131 @@
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import { useLocation } from 'react-router';
+import { useToastsShowing } from '@/components/ui';
+import { installMemory } from './installMemory';
+import {
+  clearInstallSheetRequest,
+  promptInstall,
+  useAppInstalled,
+  useInstallGuide,
+  useInstallState,
+} from './installPrompt';
+
+// The card itself (copy and icons) loads only when it is about to show.
+const InstallSheetPanel = lazy(() => import('./InstallSheetPanel'));
+
+/** The sign-in page: the popup asks on every visit until the app is installed. */
+const SIGN_IN_PATH = '/login';
+/** The first pages after sign-in (student and staff homes): it asks once per browser session. */
+const HOME_PATHS: readonly string[] = ['/book', '/admin'];
+/** How long a page is open before the popup appears (never in the first seconds). */
+export const INSTALL_SHEET_DELAY_MS = 4000;
+
+type Surface = 'sign-in' | 'home';
+
+function surfaceFor(pathname: string): Surface | null {
+  if (pathname === SIGN_IN_PATH) return 'sign-in';
+  return HOME_PATHS.includes(pathname) ? 'home' : null;
+}
+
+const MODAL = '[aria-modal="true"]';
+
+function subscribeToModals(onChange: () => void) {
+  // Sheets and dialogs are portalled into <body>; any of them is marked aria-modal.
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['aria-modal'],
+  });
+  return () => observer.disconnect();
+}
+const modalOpen = () => document.querySelector(MODAL) !== null;
+const noSubscription = () => () => {};
+const never = () => false;
+
+/** Is a modal sheet or dialog open? Only watched while `active` (the popup is due). */
+function useModalOpen(active: boolean): boolean {
+  return useSyncExternalStore(
+    active ? subscribeToModals : noSubscription,
+    active ? modalOpen : never,
+    never,
+  );
+}
+
+/**
+ * "Install the app": a small card at the bottom of the screen a few seconds after a page opens
+ * (owner, 22 Dec 2026; small and at the bottom like naknav.in's, 23 Dec 2026).
+ *
+ * - In the installed app, or once the browser knows the app is installed: never, anywhere.
+ * - In the browser: on the sign-in page every time it opens (the close X hides it for that visit
+ *   to the page), and once per browser session on the first home page after sign-in (the
+ *   student's Book a court or the staff home), remembered in sessionStorage.
+ * - Browsers with an install API (Chrome, Edge, Samsung Internet) get one Install button; iPhones,
+ *   iPads and browsers without it get one line saying what to tap (Share, Add to Home Screen).
+ *
+ * It never sits over a modal sheet (booking a court) or a toast (the "new version" toast), and it
+ * does not block the page; shown by itself it takes no focus, asked for from the sign-in footer it
+ * does (review of #354). Escape or the X closes it. Mounted once, by RootLayout; its state starts
+ * afresh on every page (the `key`), so closing lasts for one visit to the page.
+ */
+export function InstallSheet() {
+  const { pathname } = useLocation();
+  return <InstallSheetOnPage key={pathname} surface={surfaceFor(pathname)} />;
+}
+
+function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
+  const { canPrompt, requested } = useInstallState();
+  const installed = useAppInstalled();
+  const guide = useInstallGuide();
+  const toastsShowing = useToastsShowing();
+  // After sign-in it asks once per browser session: already used up if it showed earlier.
+  const [usedUp] = useState(() => surface === 'home' && installMemory.shownThisSession());
+  const [due, setDue] = useState(false);
+  const [closed, setClosed] = useState(false);
+
+  const variant = installed ? null : canPrompt ? 'prompt' : guide;
+  const automatic = variant !== null && surface !== null && !usedUp && !closed;
+
+  useEffect(() => {
+    if (!automatic || due) return;
+    const timer = window.setTimeout(() => setDue(true), INSTALL_SHEET_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [automatic, due]);
+
+  // "Install the app" in the sign-in footer belongs to that page: leaving it drops the request.
+  useEffect(() => clearInstallSheetRequest, []);
+
+  const wanted = variant !== null && (requested || (automatic && due && !toastsShowing));
+  const blocked = useModalOpen(wanted);
+  const visible = wanted && !blocked;
+
+  useEffect(() => {
+    // Seen once after sign-in: that was this session's one time (also if it goes unanswered).
+    if (visible && surface === 'home') installMemory.rememberShown();
+  }, [visible, surface]);
+
+  if (!visible || variant === null) return null;
+
+  function close() {
+    setClosed(true);
+    clearInstallSheetRequest();
+  }
+
+  function install() {
+    // Synchronous up to prompt(): the browser needs the tap itself.
+    void promptInstall();
+    setClosed(true);
+  }
+
+  return (
+    <Suspense fallback={null}>
+      <InstallSheetPanel
+        variant={variant}
+        onInstall={install}
+        onClose={close}
+        takeFocus={requested}
+      />
+    </Suspense>
+  );
+}

@@ -13,38 +13,66 @@ export interface BookingRailProps {
   loading: boolean;
   settings: PublicSettings;
   serverNow: number | undefined;
+  /** The day on screen in a sentence: "today" or "on Wed, 23 Dec" (whenPhrase). */
+  when?: string;
+  /** A student who can't book yet: no "pick a free time" prompt. */
+  readOnly?: boolean;
+  className?: string;
 }
 
 /**
  * Desktop right rail (SD01): your bookings today and the colour key. The rules live on the
  * Profile page, so they aren't repeated here.
  */
-export function BookingRail({ bookings, loading, settings, serverNow }: BookingRailProps) {
+export function BookingRail({
+  bookings,
+  loading,
+  settings,
+  serverNow,
+  when = 'today',
+  readOnly = false,
+  className,
+}: BookingRailProps) {
   return (
-    <aside aria-label="Your day and the colour key" className="flex flex-col gap-6">
+    <aside
+      aria-label="Your day and the colour key"
+      className={cn('flex flex-col gap-6', className)}
+    >
       <TodayBookings
         bookings={bookings}
         loading={loading}
         settings={settings}
         serverNow={serverNow}
+        when={when}
+        readOnly={readOnly}
       />
       <SlotLegend />
     </aside>
   );
 }
 
-function TodayBookings({ bookings, loading, settings, serverNow }: BookingRailProps) {
+function TodayBookings({
+  bookings,
+  loading,
+  settings,
+  serverNow,
+  when = 'today',
+  readOnly = false,
+}: BookingRailProps) {
   const [cancelling, setCancelling] = useState<Booking | null>(null);
   return (
     <section aria-labelledby="rail-today" className="rounded-au border border-line bg-white p-4">
+      {/* The list is the day on screen, which may be tomorrow (raters, 22 Dec 2026). */}
       <h2 id="rail-today" className="mb-1 text-[0.9375rem] font-semibold text-ink">
-        Your bookings today
+        Your bookings {when}
       </h2>
       {loading ? (
         <Skeleton lines={2} />
       ) : bookings.length === 0 ? (
         <p className="text-[0.9375rem] text-slate">
-          Nothing booked yet. Pick a free time on the board to book a court.
+          {readOnly
+            ? 'Nothing booked.'
+            : 'Nothing booked yet. Pick a free time on the board to book a court.'}
         </p>
       ) : (
         <ul className="flex flex-col">
@@ -58,7 +86,8 @@ function TodayBookings({ bookings, loading, settings, serverNow }: BookingRailPr
                   <SportMark sportName={booking.sport_name} size={36} />
                   <div className="min-w-0">
                     <p className="font-semibold text-ink">
-                      {formatSlotRange(booking.start_time, booking.end_time)} · {booking.venue_name}
+                      {formatSlotRange(booking.start_time, booking.end_time)} ·{' '}
+                      <span className="whitespace-nowrap">{booking.venue_name}</span>
                     </p>
                     <p className="text-sm text-slate">{booking.sport_name} · Whole court</p>
                   </div>
@@ -101,7 +130,7 @@ function TodayBookings({ bookings, loading, settings, serverNow }: BookingRailPr
  */
 export function SlotLegend({ className }: { className?: string }) {
   return (
-    <section aria-labelledby="rail-key" className={cn('px-1', className)}>
+    <section aria-labelledby="rail-key" className={cn('px-0', className)}>
       <h2 id="rail-key" className="mb-3 text-[0.9375rem] font-semibold text-ink">
         What the times mean
       </h2>

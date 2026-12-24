@@ -87,3 +87,12 @@ describe('Chip (AU Native, 21 Dec)', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 });
+
+describe('Chip in Windows high contrast (raters, 22 Dec 2026)', () => {
+  it('a selected chip keeps a Highlight border when the ink fill is dropped', () => {
+    render(<Chip selected>Badminton</Chip>);
+    expect(screen.getByRole('button', { name: 'Badminton' }).className).toMatch(
+      /forced-colors:border-\[Highlight\]/,
+    );
+  });
+});

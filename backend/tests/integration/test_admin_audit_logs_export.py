@@ -173,7 +173,7 @@ async def test_csv_has_a_bom_the_header_ist_times_and_the_page_sentences_newest_
 
     assert response.headers["content-type"] == CSV_TYPE
     assert response.headers["content-disposition"] == (
-        'attachment; filename="au-sports-activity_start_end.csv"'
+        'attachment; filename="ahmedabad-university-sports-activity_all-dates.csv"'
     )
     assert response.headers["cache-control"] == "no-store"
     assert response.content.startswith(b"\xef\xbb\xbf")
@@ -266,18 +266,18 @@ async def test_a_dated_export_is_named_after_its_dates_and_empty_is_header_only(
     dated = await _get(client, format="csv", from_date="2026-12-11", to_date="2026-12-11")
     assert len(_csv_rows(dated)) == 4
     assert dated.headers["content-disposition"] == (
-        'attachment; filename="au-sports-activity_2026-12-11_2026-12-11.csv"'
+        'attachment; filename="ahmedabad-university-sports-activity_2026-12-11_2026-12-11.csv"'
     )
     empty = await _get(client, format="csv", to_date="2026-12-10")
     assert _csv_rows(empty) == [HEADER]
     assert (
-        'filename="au-sports-activity_start_2026-12-10.csv"'
+        'filename="ahmedabad-university-sports-activity_until-2026-12-10.csv"'
         in (empty.headers["content-disposition"])
     )
     later = await _get(client, format="xlsx", from_date="2026-12-12")
     assert _xlsx_rows(later) == [tuple(HEADER)]
     assert (
-        'filename="au-sports-activity_2026-12-12_end.xlsx"'
+        'filename="ahmedabad-university-sports-activity_from-2026-12-12.xlsx"'
         in (later.headers["content-disposition"])
     )
 
@@ -310,7 +310,7 @@ async def test_xlsx_has_a_frozen_filtered_activity_sheet_with_ist_date_cells(
     assert response.status_code == 200
     assert response.headers["content-type"] == XLSX_TYPE
     assert response.headers["content-disposition"] == (
-        'attachment; filename="au-sports-activity_start_end.xlsx"'
+        'attachment; filename="ahmedabad-university-sports-activity_all-dates.xlsx"'
     )
     assert response.headers["cache-control"] == "no-store"
     workbook = load_workbook(io.BytesIO(response.content))
@@ -328,7 +328,9 @@ async def test_xlsx_has_a_frozen_filtered_activity_sheet_with_ist_date_cells(
     assert rows[2][0] == _naive(2026, 12, 11, 16, 12)
     assert rows[3][0] == _naive(2026, 12, 11, 15, 0)
     assert next(sheet.iter_rows(min_row=2, max_row=2))[0].number_format == "yyyy-mm-dd hh:mm"
-    # Wide enough for the values: a date-time in a default-width column reads "########" in Excel.
+    # A bold header (raters, 22 Dec 2026) and, as on main (#344), columns wide enough for the
+    # values: a date-time in a default-width column reads "########" in Excel.
+    assert all(cell.font.b for cell in sheet[1])
     assert sheet.column_dimensions["A"].width >= 16
     assert sheet.column_dimensions["D"].width >= 40
     assert sheet.column_dimensions["G"].width >= 36

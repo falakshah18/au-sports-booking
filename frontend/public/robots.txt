@@ -1,0 +1,3 @@
+# Ahmedabad University Sports Booking
+User-agent: *
+Disallow: /api/

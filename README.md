@@ -11,7 +11,7 @@ Students sign in with their `@ahduni.edu.in` Google account, accept the terms an
 - Google OAuth restricted to Ahmedabad University accounts
 - Manual student verification with front and back University ID card uploads, a 6-month renewal, and approve several students at once (every rejection is one student at a time, with its own reason)
 - Terms and conditions accepted before the ID photos, every time, renewals included (text edited by a Super admin)
-- Auto-refreshing (15–30 s polling, paused in hidden tabs), BookMyShow-style courts × hours board with sport photo tiles and their free counts (one request for all sports)
+- Auto-refreshing (15–30 s polling, paused in hidden tabs and while offline), BookMyShow-style courts × hours board with sport photo tiles and their free counts (one request for all sports)
 - Same-day booking with configurable advance-window and operating hours
 - Configurable daily quota per sport or court
 - Whole-court bookings: one student books the court for their group, and shares a picture invite card with friends
@@ -80,7 +80,7 @@ Browser                                        Browser
 ### Engineering
 
 - [Coding Standards](docs/04-engineering/coding-standards.md)
-- [Testing Strategy](docs/04-engineering/testing-strategy.md)
+- [Testing Strategy](docs/04-engineering/testing-strategy.md) — test layers and how to run them, including the read-only live cross-browser suite
 - [Error Handling](docs/04-engineering/error-handling.md)
 - [Logging](docs/04-engineering/logging.md)
 - [Security](docs/04-engineering/security.md)
@@ -108,6 +108,7 @@ Browser                                        Browser
 - [AU Native Look for the Student Panel](docs/05-decisions/ADR-018-au-native-student-panel.md) (amended 21–22 Dec 2026: staff panels, sign-in, photos)
 - [Super Admins Publish the Privacy Notice in the App; No Under-18 Handling](docs/05-decisions/ADR-019-privacy-notice-in-app.md)
 - [Ahmedabad University's Official Logo, and Never "AU" in the Interface](docs/05-decisions/ADR-020-official-logo-and-university-name.md)
+- [A Student May Book Only From Inside the Campus (Server-Checked Geofence)](docs/05-decisions/ADR-021-campus-geofence.md) (ships off until tested on a phone)
 
 ### Open Items
 
@@ -120,6 +121,7 @@ Browser                                        Browser
 - [Deploying to Firebase](deploy/gcp/README.md) — Hosting + Cloud Run + Cloud SQL: first-time setup, every release, rollback
 - [Privacy and data handling](docs/07-operations/privacy-and-data.md) — what is stored, who can see what, retention, the in-app privacy notice, deleting a student's ID photos
 - [User acceptance testing](docs/07-operations/uat/README.md) — scripts for students, Admins and Super admins
+- [Cost model](docs/07-operations/cost-model.md) ([PDF](docs/07-operations/cost-model.pdf)) — what the live app costs: fixed vs variable, month by month for 2027, optimisations
 - [Real-device test kit](docs/07-operations/real-device-testing.md), [Performance budget](docs/07-operations/performance-budget.md), [Load test](loadtest/README.md) and [its report](docs/07-operations/load-test-report.md), [Security review](docs/07-operations/security-review.md)
 - [Contributing](CONTRIBUTING.md) — branches, commits, pull requests, branch protection
 
@@ -136,7 +138,7 @@ Browser                                        Browser
 | Self-cancellation | Enabled |
 | Verification expiry | 6 months from approval for everyone (`verification_validity_months`, 1–60; ADR-012) — never from programme length or course end; an Admin or Super admin may pick a one-off date |
 | Expiry reminder | 30 days before |
-| Recurring block span | Max 183 days |
+| Recurring block span | Ends at most 183 days after its first day |
 | Court capacity | 1 for every court: one booking takes the whole court |
 | Who approves IDs | Super admin and Admin (fixed) |
 | Terms and conditions | Accepted before the ID photos, every time (first sign-in, after a rejection, every renewal); built-in text (version `2026-12-21`, following the Sports Handbook 2026-27) until a Super admin publishes the Sports Office's approved text (versioned) |
@@ -205,7 +207,7 @@ docker compose exec db psql -U postgres -d au_sports -c "SELECT email, verificat
 
 ## Project Status
 
-The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, the backend in `backend/` (FastAPI, migrations up to 0027, the worker and the seeds), the frontend in `frontend/` (every screen, on the real API; `VITE_USE_MOCKS=true` runs it against a built-in mock backend), the Docker Compose development stack and the Firebase / Cloud Run deployment scripts in `deploy/gcp/`. V1 is live at https://sportsbooking-ahduni.web.app (since 18 Dec 2026). What is left is in [Open Items](docs/06-open-items.md) and [LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md): the final terms text, AU legal's answers on the privacy notice, an email sender that delivers ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)), real Super admins in place of the interim developer account, and moving the Google Cloud project and billing to AU. New to the project? Start with [handover/README.md](handover/README.md).
+The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, the backend in `backend/` (FastAPI, migrations up to 0028, the worker and the seeds), the frontend in `frontend/` (every screen, on the real API; `VITE_USE_MOCKS=true` runs it against a built-in mock backend), the Docker Compose development stack and the Firebase / Cloud Run deployment scripts in `deploy/gcp/`. V1 is live at https://sportsbooking-ahduni.web.app (since 18 Dec 2026). What is left is in [Open Items](docs/06-open-items.md) and [LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md): the final terms text, AU legal's answers on the privacy notice, an email sender that delivers ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)), real Super admins in place of the interim developer account, and moving the Google Cloud project and billing to AU. New to the project? Start with [handover/README.md](handover/README.md).
 
 ## Contributing
 

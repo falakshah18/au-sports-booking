@@ -6,7 +6,7 @@ logging.md / database.md ``audit_logs`` and ADR-012 (``verification_validity_mon
 defaults (08:00-21:00, 60-minute slots, walk-in cutoff 15).
 """
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -861,3 +861,154 @@ async def test_patch_needs_the_csrf_header(
     assert resp.status_code == 403
     assert resp.json()["error_code"] == "CSRF_FAILED"
     assert await settings_audits(db_session) == []
+
+
+# --- Two editors: optimistic concurrency (raters, 22 Dec 2026) ---------------------------------
+#
+# Two Super admins could overwrite each other silently: B, on a page opened before A saved, saved
+# over A's value with no warning (SA-AB-01). The page now sends `based_on_updated_at`, the
+# `updated_at` it was opened on; when someone saved since, the save is refused with
+# `409 SETTINGS_CHANGED` and nothing is written, like the rules editor's `based_on_version`.
+
+SETTINGS_CHANGED_MESSAGE = (
+    "Someone else changed the booking rules since you opened this page. "
+    "Reload to see their changes; yours stay on the page."
+)
+
+
+async def test_a_save_based_on_the_current_version_goes_through(
+    admin: httpx.AsyncClient, clock: FrozenClock
+) -> None:
+    opened = await read(admin)
+    clock.shift(timedelta(minutes=5))
+
+    result = await patch_ok(
+        admin, {"expiry_reminder_days": 21, "based_on_updated_at": opened["updated_at"]}
+    )
+
+    assert result["settings"]["expiry_reminder_days"] == 21
+    assert result["settings"]["updated_at"] != opened["updated_at"]
+
+
+async def test_a_save_based_on_an_old_version_is_refused_and_writes_nothing(
+    super_admin: User,
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    clock: FrozenClock,
+) -> None:
+    other = await make_staff(db_session, role=Role.SUPER_ADMIN, full_name="Ravi Desai")
+    a, b = client_as(super_admin), client_as(other)
+    opened_by_b = await read(b)
+    clock.shift(timedelta(minutes=5))
+    await patch_ok(
+        a, {"max_block_series_days": 91, "based_on_updated_at": opened_by_b["updated_at"]}
+    )
+    audits_before = len(await settings_audits(db_session))
+    clock.shift(timedelta(minutes=5))
+
+    resp = await patch(
+        b, {"max_block_series_days": 274, "based_on_updated_at": opened_by_b["updated_at"]}
+    )
+
+    assert resp.status_code == 409, resp.text
+    body = resp.json()
+    assert body["error_code"] == "SETTINGS_CHANGED"
+    assert body["message"] == SETTINGS_CHANGED_MESSAGE
+    # Who saved since, and when, so the page can say so.
+    assert body["details"]["updated_by_name"] == SUPER_ADMIN_NAME
+    assert body["details"]["updated_at"] == (await read(a))["updated_at"]
+    assert (await read(a))["max_block_series_days"] == 91
+    assert len(await settings_audits(db_session)) == audits_before
+
+
+async def test_an_old_base_is_refused_even_for_a_different_rule(
+    admin: httpx.AsyncClient, clock: FrozenClock
+) -> None:
+    opened = await read(admin)
+    clock.shift(timedelta(minutes=1))
+    await patch_ok(admin, {"expiry_reminder_days": 14})
+    clock.shift(timedelta(minutes=1))
+
+    resp = await patch(
+        admin, {"walk_in_cutoff_mins": 10, "based_on_updated_at": opened["updated_at"]}
+    )
+
+    assert (resp.status_code, resp.json()["error_code"]) == (409, "SETTINGS_CHANGED")
+    assert (await read(admin))["walk_in_cutoff_mins"] == 15
+
+
+async def test_a_retry_after_a_lost_response_is_still_the_no_op(
+    admin: httpx.AsyncClient, db_session: AsyncSession, clock: FrozenClock
+) -> None:
+    """The save went through but its answer was lost; the retry names the old base. The values
+    are already saved, so it is the 200 no-op, not a 409 (as the rules editor does)."""
+    opened = await read(admin)
+    clock.shift(timedelta(minutes=1))
+    body = {"expiry_reminder_days": 21, "based_on_updated_at": opened["updated_at"]}
+    await patch_ok(admin, body)
+    clock.shift(timedelta(minutes=1))
+
+    retry = await patch_ok(admin, body)
+
+    assert retry["settings"]["expiry_reminder_days"] == 21
+    assert len(await settings_audits(db_session)) == 1
+
+
+async def test_an_old_base_with_a_bad_value_is_a_409_first(
+    admin: httpx.AsyncClient, clock: FrozenClock
+) -> None:
+    """Reloading comes first: the values the page checks against have changed."""
+    opened = await read(admin)
+    clock.shift(timedelta(minutes=1))
+    await patch_ok(admin, {"closing_time": "20:00"})
+
+    resp = await patch(
+        admin, {"opening_time": "20:30", "based_on_updated_at": opened["updated_at"]}
+    )
+
+    assert (resp.status_code, resp.json()["error_code"]) == (409, "SETTINGS_CHANGED")
+
+
+async def test_without_a_base_the_save_still_goes_through(
+    admin: httpx.AsyncClient, clock: FrozenClock
+) -> None:
+    """Older copies of the app (a tab open across a deploy) send no base: they still save."""
+    clock.shift(timedelta(minutes=1))
+    await patch_ok(admin, {"expiry_reminder_days": 14})
+
+    result = await patch_ok(admin, {"expiry_reminder_days": 21})
+
+    assert result["settings"]["expiry_reminder_days"] == 21
+
+
+async def test_the_base_matches_the_same_instant_in_any_offset(
+    admin: httpx.AsyncClient, clock: FrozenClock
+) -> None:
+    opened = await read(admin)
+    in_utc = datetime.fromisoformat(opened["updated_at"]).astimezone(UTC).isoformat()
+    clock.shift(timedelta(minutes=1))
+
+    result = await patch_ok(admin, {"expiry_reminder_days": 21, "based_on_updated_at": in_utc})
+
+    assert result["settings"]["expiry_reminder_days"] == 21
+
+
+@pytest.mark.parametrize(
+    "base",
+    ["yesterday", "2026-12-14T14:20:00", 1734165600, True, ["2026-12-14T14:20:00+05:30"], ""],
+)
+async def test_a_bad_base_is_a_field_error(admin: httpx.AsyncClient, base: object) -> None:
+    resp = await patch(admin, {"expiry_reminder_days": 21, "based_on_updated_at": base})
+
+    errors = field_errors(resp)
+    assert errors == {"based_on_updated_at": "Reload the page and try again."}
+    assert (await read(admin))["expiry_reminder_days"] == 30
+
+
+async def test_a_null_base_counts_as_no_base(admin: httpx.AsyncClient, clock: FrozenClock) -> None:
+    clock.shift(timedelta(minutes=1))
+    await patch_ok(admin, {"expiry_reminder_days": 14})
+
+    result = await patch_ok(admin, {"expiry_reminder_days": 21, "based_on_updated_at": None})
+
+    assert result["settings"]["expiry_reminder_days"] == 21

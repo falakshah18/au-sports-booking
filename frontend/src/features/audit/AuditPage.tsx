@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Bot, ChevronLeft, ChevronRight, Download, ListChecks } from 'lucide-react';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
   Avatar,
   Banner,
@@ -23,6 +23,8 @@ import { queryKeys } from '@/lib/api/queryKeys';
 import type { AuditEntry, AuditParams, ExportFormat, Role } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { withoutDeletedUserEmails } from '@/lib/deletedUser';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import {
   actionLabel,
   actorWords,
@@ -100,7 +102,10 @@ function AuditRow({
         <Avatar name={actor.name} tone="gold" size="sm" className="mt-0.5" />
       )}
       <div className="min-w-0 flex-1">
-        <p id={summaryId} dir="auto" className="text-ink [overflow-wrap:anywhere]">
+        {/* An English sentence, so left to right: with dir="auto" a sentence that starts with an
+            Arabic name was laid out right to left, its words reordered (raters, 22 Dec 2026). The
+            names inside still read in their own direction (Unicode bidi). */}
+        <p id={summaryId} dir="ltr" className="text-ink [overflow-wrap:anywhere]">
           {withoutDeletedUserEmails(row.summary)}
         </p>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.9375rem] text-slate">
@@ -127,7 +132,7 @@ function AuditRow({
               aria-controls={detailsId}
               aria-describedby={summaryId}
               onClick={() => setOpen((v) => !v)}
-              className="mt-1.5 -ml-1 inline-flex min-h-9 items-center rounded px-1 text-[0.9375rem] font-semibold text-au-red underline-offset-2 hover:underline"
+              className="mt-1 -ml-1 inline-flex min-h-11 items-center rounded px-1 text-[0.9375rem] font-semibold text-au-red underline-offset-2 hover:underline"
             >
               {open ? 'Hide details' : 'Show details'}
             </button>
@@ -164,6 +169,9 @@ export default function AuditPage() {
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
   const [downloading, setDownloading] = useState<ExportFormat | null>(null);
+  // Set in the same click, before the request: three fast clicks used to send two (raters 22 Dec).
+  const inFlight = useRef(false);
+  const rangeErrorId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const q = useDebouncedValue(search.trim(), 300);
@@ -187,6 +195,8 @@ export default function AuditPage() {
     // The current page stays on screen while the next one loads.
     placeholderData: keepPreviousData,
   });
+  // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
+  const logError = useLoadError(log, JSON.stringify([params, page]));
 
   const currentRoles = useMemo(
     () => new Map<string, Role>((staff.data ?? []).map((m) => [m.id, m.role])),
@@ -219,10 +229,16 @@ export default function AuditPage() {
 
   /** The same filters as the list (no paging): every matching row, newest first. */
   async function download(format: ExportFormat) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setDownloading(format);
     try {
       await downloadAuditLog(params, format);
-      toast.show({ tone: 'success', icon: Download, message: 'Spreadsheet downloaded.' });
+      toast.show({
+        tone: 'success',
+        icon: Download,
+        message: format === 'xlsx' ? 'Excel file downloaded.' : 'Spreadsheet downloaded.',
+      });
     } catch (error) {
       // A 422 carries a plain sentence from the server ("more than 100,000 changes…").
       const message = isApiError(error, 'VALIDATION_ERROR')
@@ -230,11 +246,18 @@ export default function AuditPage() {
         : getErrorMessage(error);
       toast.show({ tone: 'danger', message });
     } finally {
+      inFlight.current = false;
       setDownloading(null);
     }
   }
 
-  function clearFilters() {
+  const searchRef = useRef<HTMLInputElement>(null);
+  /** "Clear filters" goes away once used: focus moves to the search box (round 3). */
+  function clearFilters(event: MouseEvent<HTMLButtonElement>) {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === event.currentTarget) {
+      searchRef.current?.focus();
+    }
     setSearch('');
     setActor('');
     setFrom('');
@@ -255,7 +278,7 @@ export default function AuditPage() {
   let list;
   if (rangeError) {
     list = <Banner tone="info" text="Fix the dates above to see changes." />;
-  } else if (log.isPending) {
+  } else if (log.isPending && !logError) {
     list = (
       <div className="flex flex-col gap-2" aria-busy="true">
         <Skeleton className="h-20 rounded-au" />
@@ -263,16 +286,18 @@ export default function AuditPage() {
         <Skeleton className="h-20 rounded-au" />
       </div>
     );
-  } else if (log.error) {
+  } else if (logError) {
     list = (
       <Banner
         tone="danger"
         title="We couldn't load the activity log"
-        text={getErrorMessage(log.error)}
+        text={getErrorMessage(logError)}
         action={
-          <Button size="sm" variant="secondary" onClick={() => void log.refetch()}>
-            Try again
-          </Button>
+          <RetryButton
+            onRetry={() => log.refetch()}
+            // The list it refreshes ("Changes"), below the filters (round 4).
+            focusTarget={() => headingRef.current}
+          />
         }
       />
     );
@@ -356,12 +381,14 @@ export default function AuditPage() {
         title="Activity log"
         subtitle="Who changed what, and when (India time). Includes students accepting the terms and automatic changes."
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 md:flex md:flex-wrap">
             <Button
               variant="secondary"
               leadingIcon={Download}
               loading={downloading === 'csv'}
-              disabled={downloading !== null || Boolean(rangeError)}
+              // Only the other button is disabled: this one keeps focus while it works (loading
+              // makes it aria-disabled), as a disabled button drops focus to <body> (round 3).
+              disabled={(downloading !== null && downloading !== 'csv') || Boolean(rangeError)}
               onClick={() => void download('csv')}
             >
               Download spreadsheet
@@ -370,7 +397,7 @@ export default function AuditPage() {
               variant="secondary"
               leadingIcon={Download}
               loading={downloading === 'xlsx'}
-              disabled={downloading !== null || Boolean(rangeError)}
+              disabled={(downloading !== null && downloading !== 'xlsx') || Boolean(rangeError)}
               onClick={() => void download('xlsx')}
             >
               Download Excel
@@ -384,6 +411,7 @@ export default function AuditPage() {
       <section aria-label="Filters" className="mb-5">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Input
+            ref={searchRef}
             label="Search"
             type="search"
             placeholder="Name, email, court or sport"
@@ -401,25 +429,36 @@ export default function AuditPage() {
             wrapperClassName="sm:col-span-2"
           />
           {/* Half the row on a desktop: in a quarter the date boxes cut off the year. */}
-          <div
-            role="group"
-            aria-label="Dates"
-            className="grid min-w-0 grid-cols-2 items-start gap-3 sm:col-span-2"
-          >
-            <Input
-              label="From"
-              type="date"
-              value={from}
-              max={to || undefined}
-              onChange={(e) => change(setFrom)(e.target.value)}
-            />
-            <Input
-              label="To"
-              type="date"
-              value={to}
-              onChange={(e) => change(setTo)(e.target.value)}
-              error={rangeError}
-            />
+          {/* The range error is said once, under both dates, so neither box moves out of line. */}
+          <div role="group" aria-label="Dates" className="min-w-0 sm:col-span-2">
+            <div className="grid grid-cols-2 items-start gap-3">
+              <Input
+                label="From"
+                type="date"
+                value={from}
+                max={to || undefined}
+                onChange={(e) => change(setFrom)(e.target.value)}
+                aria-invalid={rangeError ? true : undefined}
+                aria-describedby={rangeError ? rangeErrorId : undefined}
+              />
+              <Input
+                label="To"
+                type="date"
+                value={to}
+                onChange={(e) => change(setTo)(e.target.value)}
+                aria-invalid={rangeError ? true : undefined}
+                aria-describedby={rangeError ? rangeErrorId : undefined}
+              />
+            </div>
+            {rangeError && (
+              <p
+                id={rangeErrorId}
+                role="alert"
+                className="mt-1.5 text-[0.9375rem] font-semibold text-danger"
+              >
+                {rangeError}
+              </p>
+            )}
           </div>
         </div>
         {filtered && (

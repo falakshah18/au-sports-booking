@@ -62,8 +62,8 @@ async def _settings_and_clock(db_session: AsyncSession, frozen_time: FreezeTime)
 
 def _photos() -> dict[str, tuple[str, bytes, str]]:
     return {
-        "front_image": ("front.jpg", imaging.encode((64, 48), "JPEG"), "image/jpeg"),
-        "back_image": ("back.png", imaging.encode((64, 48), "PNG"), "image/png"),
+        "front_image": ("front.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),
+        "back_image": ("back.png", imaging.encode((640, 480), "PNG"), "image/png"),
     }
 
 

@@ -17,7 +17,7 @@ import type { Me, VerificationStatus } from '@/lib/api/types';
 import { initialsOf } from '@/lib/initials';
 import { cn } from '@/lib/cn';
 import { renewalEvery } from '@/lib/renewal';
-import { formatLongDate, formatShortDate } from '@/lib/time';
+import { formatLongDate } from '@/lib/time';
 import { bookingRules } from './bookingRules';
 
 /** Where to get help (AU Sports Handbook 2026-27): the University Centre Help Desk and the Sports Office. */
@@ -48,7 +48,9 @@ export default function ProfilePage() {
   if (!me) return null;
 
   return (
-    <div className="mx-auto max-w-xl">
+    // The same column as My bookings, so the title does not jump sideways between the tabs; on a
+    // desktop it starts at the left like Book (raters, 22 Dec 2026).
+    <div className="mx-auto max-w-2xl lg:mx-0">
       <h1 className="font-display text-[2rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink lg:text-[2.5rem]">
         Profile
       </h1>
@@ -61,7 +63,8 @@ export default function ProfilePage() {
           {initialsOf(me.full_name)}
         </span>
         <div className="min-w-0">
-          <h2 className="font-display text-[1.375rem] leading-[1.15] font-normal wrap-anywhere text-ink">
+          {/* Breaks between words; inside a word only when it can't fit ("Venkatasubrama-"). */}
+          <h2 className="font-display text-[1.375rem] leading-[1.15] font-normal break-words text-ink">
             {me.full_name}
           </h2>
           <p className="mt-0.5 text-[0.90625rem] wrap-anywhere text-slate">{me.email}</p>
@@ -79,12 +82,16 @@ export default function ProfilePage() {
             Ask about a court, a closure or your ID check at the University Centre Help Desk,{' '}
             <a
               href={`tel:+91${HELP_PHONE.replace(/\s/g, '').slice(1)}`}
-              className="font-medium whitespace-nowrap text-au-red hover:underline"
+              className="inline-flex min-h-6 items-center font-medium whitespace-nowrap text-au-red hover:underline"
             >
               {HELP_PHONE}
             </a>
             , or email{' '}
-            <a href={`mailto:${SPORTS_EMAIL}`} className="font-medium text-au-red hover:underline">
+            <a
+              href={`mailto:${SPORTS_EMAIL}`}
+              // 24px tall at least (WCAG 2.5.8; raters: 18-21px).
+              className="inline-flex min-h-6 items-center font-medium wrap-anywhere text-au-red hover:underline"
+            >
               {SPORTS_EMAIL}
             </a>
             .
@@ -166,7 +173,8 @@ function Details({ me }: { me: Me }) {
         <DetailRow label="Terms">
           {accepted ? (
             <>
-              Agreed on <time dateTime={accepted}>{formatShortDate(accepted)}</time>
+              {/* One date style on the page, like "Valid until 30 June 2027". */}
+              Agreed on <time dateTime={accepted}>{formatLongDate(accepted)}</time>
             </>
           ) : (
             'Not agreed yet'

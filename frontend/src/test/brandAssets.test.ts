@@ -110,4 +110,55 @@ describe('brand assets', () => {
       expect(content).not.toMatch(AU_WORD);
     }
   });
+
+  /*
+   * Raters (22 Dec 2026): the description named three sports (there are ten), and with Chrome's
+   * "Darken websites" or Samsung Internet's dark mode the brand red turned salmon and selected
+   * states vanished: the app has no dark theme, so it opts out of forced darkening.
+   */
+  it('index.html describes every sport, as the manifest does, and opts out of forced dark mode', () => {
+    const html = readFileSync(resolve(cwd, 'index.html'), 'utf8');
+    const description = html.match(/<meta\s+name="description"\s+content="([^"]*)"/)?.[1];
+    expect(description).toBe(manifest.description);
+    expect(description).not.toMatch(/badminton|table tennis|tennis/i);
+    expect(html).toContain('<meta name="color-scheme" content="only light" />');
+  });
+});
+
+/*
+ * Cross-browser report (23 Dec 2026): browsers and bots ask for /favicon.ico and /robots.txt all
+ * the time, and each miss cost Firebase's 21 KB default 404 page (Hosting egress). Files with a
+ * dot skip the SPA rewrite, so any other missing file gets our own small 404.html instead.
+ */
+describe('root files that browsers and bots ask for', () => {
+  const publicDir = resolve(cwd, 'public');
+
+  it('serves /favicon.ico: the 32 px tab icon wrapped as an ICO', () => {
+    const ico = readFileSync(resolve(publicDir, 'favicon.ico'));
+    const png = readFileSync(resolve(brand, 'icons/favicon-32.png'));
+    // ICONDIR: reserved 0, type 1 (icon), one image; the entry says 32 x 32 at offset 22.
+    expect([...ico.subarray(0, 6)]).toEqual([0, 0, 1, 0, 1, 0]);
+    expect([ico[6], ico[7]]).toEqual([32, 32]);
+    expect(ico.length).toBe(22 + png.length);
+    expect([...ico.subarray(22)]).toEqual([...png]);
+  });
+
+  it('serves /robots.txt: the site may be crawled, the API may not', () => {
+    const robots = readFileSync(resolve(publicDir, 'robots.txt'), 'utf8');
+    expect(robots).toMatch(/^User-agent: \*$/m);
+    expect(robots).toMatch(/^Disallow: \/api\/$/m);
+    // Never the whole site, and never /invite: link-preview bots that obey robots.txt (X/Twitter)
+    // need the invite cards (ADR-018).
+    expect(robots).not.toMatch(/^Disallow: \/\s*$/m);
+    expect(robots).not.toMatch(/^Disallow: \/invite/m);
+  });
+
+  it('has a small 404.html of its own: no scripts, no styles, no fonts, never "AU"', () => {
+    const page = readFileSync(resolve(publicDir, '404.html'), 'utf8');
+    expect(page.length).toBeLessThan(1024);
+    expect(page).toContain('<title>Page not found · Ahmedabad University Sports Booking</title>');
+    expect(page).toContain('href="/"');
+    expect(page).not.toMatch(/<script|<style|<link|style=|https?:\/\//i);
+    expect(page.replace(/<[^>]*>/g, ' ')).not.toMatch(AU_WORD);
+  });
 });

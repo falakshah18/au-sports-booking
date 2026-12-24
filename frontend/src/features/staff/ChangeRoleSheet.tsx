@@ -6,6 +6,7 @@ import { Banner, Button, Sheet, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage, messageForCode } from '@/lib/api/errors';
 import type { StaffMember, StaffRole } from '@/lib/api/types';
+import { useSingleFlight } from '@/lib/useSingleFlight';
 import { useRemoveStaff, useUpdateStaffRole } from './queries';
 import { RoleCards } from './RoleCards';
 import { SuperAdminConfirm } from './SuperAdminConfirm';
@@ -16,9 +17,18 @@ function errorText(error: unknown) {
     : getErrorMessage(error);
 }
 
+/** "2 upcoming bookings", "1 upcoming booking". */
+function upcoming(count: number) {
+  return `${count} upcoming booking${count === 1 ? '' : 's'}`;
+}
+
 /**
  * Change a staff member's role, or remove them (the last Super admin is protected by the API).
  * Admins manage Admins only: they get no role choice, just "Remove from staff".
+ *
+ * Raters, 22 Dec 2026: the last signed-in Super admin is not offered a demotion or removal (the
+ * sheet says why; the API's 409 stays for a list that was out of date), the remove confirm says
+ * how many of their upcoming bookings it cancels, and a double tap sends one request.
  */
 export function ChangeRoleSheet({
   member,
@@ -37,6 +47,11 @@ export function ChangeRoleSheet({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const update = useUpdateStaffRole();
   const remove = useRemoveStaff();
+  const updating = useSingleFlight(update.isPending);
+  const removing = useSingleFlight(remove.isPending);
+  const bookings = member.upcoming_bookings_count;
+  /** The only signed-in Super admin: nothing here can change (business-rules.md, last SA). */
+  const locked = member.is_last_super_admin && member.role === 'super_admin';
   const name = member.full_name ?? member.email;
   const firstName = member.full_name?.split(' ')[0] ?? member.email;
   const isMe = me?.id === member.id;
@@ -48,32 +63,49 @@ export function ChangeRoleSheet({
       setConfirmSuper(true);
       return;
     }
-    update.mutate(
-      { id: member.id, role },
-      {
-        onSuccess: () => {
-          toast.show({
-            tone: 'success',
-            icon: Check,
-            message: `${name} is now ${ROLE_META[role].label}. It applies from their next click.`,
-          });
-          onClose();
-          if (isMe) void refresh();
+    updating.run((done) =>
+      update.mutate(
+        { id: member.id, role },
+        {
+          onSuccess: () => {
+            toast.show({
+              tone: 'success',
+              icon: Check,
+              message: `${name} is now ${ROLE_META[role].label}. It applies from their next action.`,
+            });
+            onClose();
+            if (isMe) void refresh();
+          },
+          onSettled: () => {
+            done();
+            setConfirmSuper(false);
+          },
         },
-        onSettled: () => setConfirmSuper(false),
-      },
+      ),
     );
   }
 
   function removeMember() {
-    remove.mutate(member.id, {
-      onSuccess: () => {
-        toast.show({ tone: 'success', message: `${name} no longer has staff access.` });
-        onClose();
-        if (isMe) void refresh();
-      },
-      onSettled: () => setConfirmRemove(false),
-    });
+    removing.run((done) =>
+      remove.mutate(member.id, {
+        onSuccess: () => {
+          const cancelled =
+            bookings > 0
+              ? ` ${isMe ? 'Your' : 'Their'} ${upcoming(bookings)} ${bookings === 1 ? 'was' : 'were'} cancelled.`
+              : '';
+          toast.show({
+            tone: 'success',
+            message: `${isMe ? 'You no longer have' : `${name} no longer has`} staff access.${cancelled}`,
+          });
+          onClose();
+          if (isMe) void refresh();
+        },
+        onSettled: () => {
+          done();
+          setConfirmRemove(false);
+        },
+      }),
+    );
   }
 
   const error = update.error ?? remove.error;
@@ -87,7 +119,7 @@ export function ChangeRoleSheet({
         title={canChooseRole ? `Change role for ${name}` : name}
         description={member.full_name ? member.email : 'Not signed in yet'}
         footer={
-          canChooseRole ? (
+          canChooseRole && !locked ? (
             <>
               <Button
                 leadingIcon={Check}
@@ -111,7 +143,16 @@ export function ChangeRoleSheet({
         }
       >
         <div className="flex flex-col gap-5">
-          {canChooseRole ? (
+          {locked ? (
+            <Banner
+              tone="info"
+              text={
+                isMe
+                  ? 'You are the only Super admin who has signed in, so your role stays until another Super admin signs in. Make someone else a Super admin first.'
+                  : `${name} is the only Super admin who has signed in, so their role stays until another Super admin signs in. Make someone else a Super admin first.`
+              }
+            />
+          ) : canChooseRole ? (
             <RoleCards
               name={`role-${member.id}`}
               legend="Their role"
@@ -134,16 +175,18 @@ export function ChangeRoleSheet({
             />
           )}
           {error ? <Banner tone="danger" text={errorText(error)} /> : null}
-          <div className="border-t border-line pt-4">
-            <Button
-              variant="dangerOutline"
-              size="sm"
-              leadingIcon={UserMinus}
-              onClick={() => setConfirmRemove(true)}
-            >
-              Remove from staff
-            </Button>
-          </div>
+          {!locked && (
+            <div className="border-t border-line pt-4">
+              <Button
+                variant="dangerOutline"
+                size="sm"
+                leadingIcon={UserMinus}
+                onClick={() => setConfirmRemove(true)}
+              >
+                Remove from staff
+              </Button>
+            </div>
+          )}
         </div>
       </Sheet>
 
@@ -163,7 +206,10 @@ export function ChangeRoleSheet({
           onClose={() => setConfirmRemove(false)}
           role="alertdialog"
           size="sm"
-          title={`Remove ${name} from staff?`}
+          // Removing yourself is allowed (business-rules.md: an Admin may remove Admins, only the
+          // last Super admin is protected), so it is said in so many words, naming you (raters,
+          // 22 Dec 2026).
+          title={isMe ? 'Remove yourself from staff?' : `Remove ${name} from staff?`}
           footer={
             <>
               <Button
@@ -172,21 +218,23 @@ export function ChangeRoleSheet({
                 loading={remove.isPending}
                 onClick={removeMember}
               >
-                Remove {firstName}
+                {isMe ? 'Remove myself' : `Remove ${firstName}`}
               </Button>
               <Button variant="secondary" onClick={() => setConfirmRemove(false)}>
-                Keep them
+                {isMe ? 'Keep my access' : 'Keep them'}
               </Button>
             </>
           }
         >
           <p className="text-ink">
             {isMe
-              ? 'You will lose access to the sports office panel straight away.'
+              ? `You are removing yourself (${name}) — you'll lose staff access straight away. Only a Super admin or an Admin can add you back.`
               : `${firstName} loses access to the sports office panel straight away.`}{' '}
             {member.last_sign_in_at
               ? 'The account becomes a normal student account.'
               : 'They have not signed in yet, so the invitation is simply deleted.'}
+            {bookings > 0 &&
+              ` ${isMe ? 'Your' : 'Their'} ${upcoming(bookings)} will be cancelled, and ${isMe ? 'you are' : 'they are'} told by email.`}
           </p>
         </Sheet>
       )}

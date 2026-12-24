@@ -100,12 +100,13 @@ describe('history spreadsheet download (#90, #233)', () => {
       new Response('\ufeffBooking ID,Date\n', {
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': 'attachment; filename="au-sports-history_2026-12-01_end.csv"',
+          'Content-Disposition':
+            'attachment; filename="ahmedabad-university-sports-history_from-2026-12-01.csv"',
         },
       }),
     );
     const file = await downloadHistoryExport({ outcome: 'played', page: 3, page_size: 25 }, 'csv');
-    expect(file.filename).toBe('au-sports-history_2026-12-01_end.csv');
+    expect(file.filename).toBe('ahmedabad-university-sports-history_from-2026-12-01.csv');
     expect(await file.blob.text()).toContain('Booking ID,Date');
     const url = new URL(fetchMock.mock.calls[0][0] as string, 'http://x');
     expect(Object.fromEntries(url.searchParams)).toEqual({ outcome: 'played', format: 'csv' });
@@ -146,7 +147,9 @@ describe('history spreadsheet download (#90, #233)', () => {
   it('falls back to a sensible filename when the server sends none', async () => {
     const { downloadHistoryExport } = await import('./endpoints');
     fetchMock.mockResolvedValueOnce(new Response('x'));
-    expect((await downloadHistoryExport({}, 'xlsx')).filename).toBe('au-sports-history.xlsx');
+    expect((await downloadHistoryExport({}, 'xlsx')).filename).toBe(
+      'ahmedabad-university-sports-history.xlsx',
+    );
   });
 });
 
@@ -164,7 +167,8 @@ describe('activity log spreadsheet download', () => {
       new Response('\ufeffWhen (IST),Who\n', {
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': 'attachment; filename="au-sports-activity_2026-12-01_end.csv"',
+          'Content-Disposition':
+            'attachment; filename="ahmedabad-university-sports-activity_from-2026-12-01.csv"',
         },
       }),
     );
@@ -172,7 +176,7 @@ describe('activity log spreadsheet download', () => {
       { actor_id: 'u-ravi', q: 'Riya', from_date: '2026-12-01', page: 3, page_size: 25 },
       'csv',
     );
-    expect(file.filename).toBe('au-sports-activity_2026-12-01_end.csv');
+    expect(file.filename).toBe('ahmedabad-university-sports-activity_from-2026-12-01.csv');
     expect(await file.blob.text()).toContain('When (IST),Who');
     const url = new URL(fetchMock.mock.calls[0][0] as string, 'http://x');
     expect(url.pathname).toMatch(/\/admin\/audit-logs$/);
@@ -217,16 +221,20 @@ describe('activity log spreadsheet download', () => {
   it('falls back to a sensible filename when the server sends none', async () => {
     const { downloadAuditExport } = await import('./endpoints');
     fetchMock.mockResolvedValueOnce(new Response('x'));
-    expect((await downloadAuditExport({}, 'xlsx')).filename).toBe('au-sports-activity.xlsx');
+    expect((await downloadAuditExport({}, 'xlsx')).filename).toBe(
+      'ahmedabad-university-sports-activity.xlsx',
+    );
   });
 });
 
 describe('download filenames (attacks)', () => {
   it('reads plain and RFC 5987 names, and never lets a header pick a folder', async () => {
     const { filenameFromDisposition } = await import('./client');
-    expect(filenameFromDisposition('attachment; filename="au-sports-history_start_end.csv"')).toBe(
-      'au-sports-history_start_end.csv',
-    );
+    expect(
+      filenameFromDisposition(
+        'attachment; filename="ahmedabad-university-sports-history_all-dates.csv"',
+      ),
+    ).toBe('ahmedabad-university-sports-history_all-dates.csv');
     expect(
       filenameFromDisposition(
         "attachment; filename*=UTF-8''%E0%A4%AA%E0%A4%9F%E0%A5%87%E0%A4%B2.csv",

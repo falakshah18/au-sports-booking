@@ -298,7 +298,7 @@ async def test_csv_export(db_session: AsyncSession, client_as: ClientAs, admin: 
 
     assert response.headers["content-type"] == "text/csv; charset=utf-8"
     assert response.headers["content-disposition"] == (
-        'attachment; filename="au-sports-history_2026-11-12_2026-12-11.csv"'
+        'attachment; filename="ahmedabad-university-sports-history_2026-11-12_2026-12-11.csv"'
     )
     assert response.headers["cache-control"] == "no-store"
     assert response.content.startswith(b"\xef\xbb\xbf")
@@ -317,7 +317,7 @@ async def test_csv_export(db_session: AsyncSession, client_as: ClientAs, admin: 
         '\'=HYPERLINK("x")',
         "riya.s@ahduni.edu.in",
         "Student",
-        "CONFIRMED",
+        "Confirmed",
         "Played",
         "1",
         "",
@@ -326,6 +326,7 @@ async def test_csv_export(db_session: AsyncSession, client_as: ClientAs, admin: 
     assert by_id[str(played.id)][13].count("-") == 2 and len(by_id[str(played.id)][13]) == 16
     assert by_id[str(second.id)][6] == "Ámán Joshi"
     assert by_id[str(second.id)][10] == "Played"
+    assert by_id[str(cancelled.id)][9] == "Cancelled by office"
     assert by_id[str(cancelled.id)][10] == "Cancelled by office"
     assert by_id[str(cancelled.id)][12] == "'+Court flooded"
 
@@ -343,7 +344,8 @@ async def test_csv_respects_filters_and_has_header_only_when_empty(
     empty = await _get(client, format="csv", q="nobody", to_date="2026-12-11")
     assert _csv_rows(empty) == [HEADER]
     assert (
-        'filename="au-sports-history_start_2026-12-11.csv"' in empty.headers["content-disposition"]
+        'filename="ahmedabad-university-sports-history_until-2026-12-11.csv"'
+        in empty.headers["content-disposition"]
     )
 
 
@@ -357,7 +359,7 @@ async def test_xlsx_export(db_session: AsyncSession, client_as: ClientAs, admin:
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
     assert response.headers["content-disposition"] == (
-        'attachment; filename="au-sports-history_2026-11-12_2026-12-11.xlsx"'
+        'attachment; filename="ahmedabad-university-sports-history_2026-11-12_2026-12-11.xlsx"'
     )
     sheet = load_workbook(io.BytesIO(response.content)).active
     assert sheet is not None
@@ -374,10 +376,19 @@ async def test_xlsx_export(db_session: AsyncSession, client_as: ClientAs, admin:
     assert row[1] == _naive(2026, 12, 11)
     assert row[2] == _naive(2026, 12, 11, 14, 0)
     assert row[3] == _naive(2026, 12, 11, 15, 0)
-    assert row[6] == '\'=HYPERLINK("x")'
+    # Excel shows the name as written: a text cell, not a formula, and no apostrophe on screen
+    # (raters, 22 Dec 2026). The CSV keeps its guard apostrophe.
+    assert row[6] == '=HYPERLINK("x")'
+    assert row[9] == "Confirmed"
     assert row[10] == "Played"
     assert by_id[str(second.id)][6] == "Ámán Joshi"
-    assert by_id[str(cancelled.id)][12] == "'+Court flooded"
+    assert by_id[str(cancelled.id)][9] == "Cancelled by office"
+    assert by_id[str(cancelled.id)][12] == "+Court flooded"
+    # A bold header and columns wide enough to read without dragging them open.
+    assert all(cell.font.b for cell in sheet[1])
+    assert sheet.column_dimensions["A"].width >= 36  # a booking id
+    assert sheet.column_dimensions["H"].width >= 28  # an email
+    assert sheet.column_dimensions["M"].width >= 30  # a cancellation reason
 
 
 @pytest.mark.parametrize("start", ["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "\rx"])
@@ -644,7 +655,7 @@ async def test_huge_and_open_ranges_answer_without_error(
     export = await _get(client, from_date="0001-01-01", to_date="9999-12-31", format="csv")
     assert export.status_code == 200
     assert (
-        'filename="au-sports-history_0001-01-01_9999-12-31.csv"'
+        'filename="ahmedabad-university-sports-history_0001-01-01_9999-12-31.csv"'
         in (export.headers["content-disposition"])
     )
 
@@ -696,11 +707,15 @@ async def test_every_text_column_is_guarded_in_csv_and_excel(
     for booking_id in (str(played.id), str(cancelled.id)):
         for column, value in expected.items():
             assert rows[booking_id][column] == value, (column, rows[booking_id])
-            # XML may turn a CR into LF; what matters is the leading apostrophe.
-            assert str(cells[booking_id][column].value).startswith("'"), column
-            assert cells[booking_id][column].data_type == "s"
+            # Excel: the text as written (XML may turn a CR into LF), stored as text and marked
+            # "quote prefix", so Excel never runs it, even after someone edits the cell.
+            cell = cells[booking_id][column]
+            assert str(cell.value).lstrip("\r\n") == value[1:].lstrip("\r\n"), column
+            assert cell.data_type == "s"
+            assert cell.quotePrefix, column
     assert rows[str(cancelled.id)][12].startswith("'=HYPERLINK")
-    assert cells[str(cancelled.id)][12].value.startswith("'=HYPERLINK")
+    assert cells[str(cancelled.id)][12].value.startswith("=HYPERLINK")
+    assert cells[str(cancelled.id)][12].quotePrefix
     assert all(cell.data_type != "f" for row in cells.values() for cell in row)
 
 
@@ -729,9 +744,10 @@ async def test_control_characters_never_break_the_excel_file(
     assert row[0].value == str(booking.id)
     assert row[4].value == "Badminton"
     assert row[6].value == "Riya Shah"
-    # The stripped text still can't start a formula.
-    assert row[12].value == "'=1+1 then bell"
+    # The stripped text still can't start a formula: a quote-prefixed text cell.
+    assert row[12].value == "=1+1 then bell"
     assert row[12].data_type == "s"
+    assert row[12].quotePrefix
     csv_row = _csv_rows(await _get(client, format="csv"))[1]
     assert csv_row[12].startswith(("'", "\x0b"))
 

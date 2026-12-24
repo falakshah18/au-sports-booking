@@ -71,6 +71,23 @@ def test_a_name_wholly_in_another_script_is_fine() -> None:
 
 
 @pytest.mark.parametrize(
+    "name", ["\U0001f3be\U0001f3be", "123", "\u0967\u0968", "--- !!", "\u2764\ufe0f"]
+)
+def test_a_name_with_no_letter_is_refused(name: str) -> None:
+    """Raters, 22 Dec 2026: "🎾🎾" was saved as a sport nobody could read out or search for."""
+    with pytest.raises(ValidationError, match="at least one letter"):
+        CreateSportRequest(name=name, court_count=1)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["3x3 Basketball", "Archery \U0001f3f9", "\u0ab8\u0acd\u0a95\u0acd\u0ab5\u0acb\u0ab6", "<b>"],
+)
+def test_one_letter_in_any_script_is_enough(name: str) -> None:
+    assert clean_sport_name(name) == name
+
+
+@pytest.mark.parametrize(
     ("one", "other"),
     [
         ("Badminton", "BADMINTON"),

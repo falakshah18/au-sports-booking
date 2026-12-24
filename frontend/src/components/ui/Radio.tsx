@@ -72,6 +72,8 @@ export function RadioCard({
         'hover:border-slate has-[:checked]:border-2 has-[:checked]:border-au-red has-[:checked]:bg-au-red-tint/50',
         'has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-blue',
         'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60',
+        // High contrast drops the red fill: an outline in the system highlight colour says which.
+        'forced-colors:has-[:checked]:outline-3 forced-colors:has-[:checked]:outline-[Highlight]',
         className,
       )}
     >
@@ -92,7 +94,9 @@ export function RadioCard({
         aria-hidden="true"
         className="flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-control text-white peer-checked:border-au-red peer-checked:bg-au-red"
       >
-        <Check size={14} strokeWidth={3} />
+        {/* Drawn only when chosen: white on white was invisible, until Windows high contrast
+            repainted it and showed a check on every card (raters, 22 Dec 2026). */}
+        <Check size={14} strokeWidth={3} className="invisible group-has-[:checked]:visible" />
       </span>
     </label>
   );

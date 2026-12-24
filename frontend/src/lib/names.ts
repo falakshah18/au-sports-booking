@@ -11,8 +11,18 @@ export function withoutDirectionControls(text: string): string {
   return text.replace(DIRECTION_CONTROLS, '');
 }
 
-/** The first word of a name, for sentences ("Riya will get an email."). */
+/** A word that starts like a name: a letter or digit in any script (not "<", "@", "=", "-"). */
+const NAME_START = /^[\p{L}\p{N}]/u;
+
+/**
+ * The first word of a name, for sentences ("Riya will get an email."). When that word doesn't
+ * start like a name ("<img …", "@SUM(1,1)"), a fragment would read oddly ("Cancel <img's booking?",
+ * raters 22 Dec 2026), so the whole name is used instead.
+ */
 export function firstName(fullName: string): string {
   const name = withoutDirectionControls(fullName);
-  return name.trim().split(/\s+/)[0] || name;
+  const trimmed = name.trim();
+  const first = trimmed.split(/\s+/)[0];
+  if (!first) return name;
+  return NAME_START.test(first) ? first : trimmed;
 }

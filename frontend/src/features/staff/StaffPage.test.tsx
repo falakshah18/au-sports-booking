@@ -101,6 +101,11 @@ describe('StaffPage — Add staff member (Super admin)', () => {
   });
 
   it('shows ALREADY_STAFF and LAST_SUPER_ADMIN plainly', async () => {
+    // Raters, 22 Dec 2026: the last signed-in Super admin is no longer offered a demotion, so the
+    // 409 is only seen with a list that was out of date: Ravi was a Super admin when the list
+    // loaded, and is not any more when Sonia saves.
+    const ravi = db.users.find((u) => u.id === 'u-ravi')!;
+    ravi.role = 'super_admin';
     const user = userEvent.setup();
     renderPage();
     await screen.findByText('Ravi Kumar');
@@ -118,6 +123,7 @@ describe('StaffPage — Add staff member (Super admin)', () => {
 
     await user.click(screen.getByRole('button', { name: /Change role for Sonia Mehta/ }));
     const sheet = await screen.findByRole('dialog', { name: 'Change role for Sonia Mehta' });
+    ravi.role = 'admin';
     await user.click(within(sheet).getByRole('radio', { name: /^Admin/ }));
     await user.click(within(sheet).getByRole('button', { name: 'Change to Admin' }));
     expect(
@@ -220,5 +226,73 @@ describe('StaffPage — "Not signed in yet" (#89)', () => {
     expect(
       within(ravi).queryByText('Not signed in yet', { selector: 'span' }),
     ).not.toBeInTheDocument();
+  });
+});
+
+/* Raters 22 Dec 2026 (android A17, desktop D13; coordinator: keep the rule, confirm in words). */
+describe('StaffPage — removing yourself and long emails', () => {
+  it('an Admin removing themselves is told plainly, by name, that they lose staff access', async () => {
+    const user = userEvent.setup();
+    renderAsAdmin();
+    await screen.findByText('Pooja Desai');
+    await user.click(screen.getByRole('button', { name: 'Manage Ravi Kumar' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Ravi Kumar' });
+    await user.click(within(sheet).getByRole('button', { name: 'Remove from staff' }));
+
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Remove yourself from staff?',
+    });
+    expect(
+      within(confirm).getByText(
+        /You are removing yourself \(Ravi Kumar\) — you'll lose staff access/,
+      ),
+    ).toBeInTheDocument();
+    // Nothing is sent until "Remove myself"; "Keep my access" leaves everything as it was.
+    await user.click(within(confirm).getByRole('button', { name: 'Keep my access' }));
+    expect(db.users.find((u) => u.id === 'u-ravi')?.role).toBe('admin');
+
+    await user.click(within(sheet).getByRole('button', { name: 'Remove from staff' }));
+    const again = await screen.findByRole('alertdialog', { name: 'Remove yourself from staff?' });
+    await user.click(within(again).getByRole('button', { name: 'Remove myself' }));
+    expect(await screen.findByText('You no longer have staff access.')).toBeInTheDocument();
+    expect(db.users.find((u) => u.id === 'u-ravi')?.role).toBe('student');
+  });
+
+  it('removing someone else still names them, never "yourself"', async () => {
+    const user = userEvent.setup();
+    renderAsAdmin();
+    await screen.findByText('Pooja Desai');
+    await user.click(screen.getByRole('button', { name: 'Manage Pooja Desai' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Pooja Desai' });
+    await user.click(within(sheet).getByRole('button', { name: 'Remove from staff' }));
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Remove Pooja Desai from staff?',
+    });
+    expect(within(confirm).queryByText(/yourself/)).not.toBeInTheDocument();
+    expect(within(confirm).getByRole('button', { name: 'Keep them' })).toBeInTheDocument();
+  });
+
+  it('an invite not signed in yet shows its email once, cut short with the whole address on hover', async () => {
+    renderPage();
+    const list = await screen.findByRole('region', { name: 'Staff list' });
+    const kunal = within(list)
+      .getAllByRole('listitem')
+      .find((li) => li.textContent?.includes('kunal.shah@ahduni.edu.in'))!;
+    expect(within(kunal).getAllByText('kunal.shah@ahduni.edu.in')).toHaveLength(1);
+    const email = within(kunal).getByText('kunal.shah@ahduni.edu.in');
+    expect(email).toHaveClass('truncate');
+    expect(email).toHaveAttribute('title', 'kunal.shah@ahduni.edu.in');
+  });
+
+  it("a named member's email is cut short, never broken mid-word", async () => {
+    renderPage();
+    const list = await screen.findByRole('region', { name: 'Staff list' });
+    const ravi = within(list)
+      .getAllByRole('listitem')
+      .find((li) => li.textContent?.includes('Ravi Kumar'))!;
+    const email = within(ravi).getByText('ravi.kumar@ahduni.edu.in');
+    expect(email).toHaveClass('truncate');
+    expect(email).not.toHaveClass('wrap-anywhere');
+    expect(email).toHaveAttribute('title', 'ravi.kumar@ahduni.edu.in');
   });
 });

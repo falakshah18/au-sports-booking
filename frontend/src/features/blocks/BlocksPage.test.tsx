@@ -123,7 +123,7 @@ describe('BlocksPage — New block (desktop panel)', () => {
     expect(within(panel).getByLabelText<HTMLInputElement>('Starts').value).toBe('15:00');
   });
 
-  it('shows an overlapping block from the clash check, on the button too, and the refusal', async () => {
+  it('shows an overlapping block from the clash check, on the button too, and saving is off', async () => {
     const user = userEvent.setup();
     renderPage();
     const panel = await screen.findByRole('region', { name: 'New block' });
@@ -144,14 +144,17 @@ describe('BlocksPage — New block (desktop panel)', () => {
       ),
     ).toBeInTheDocument();
     expect(within(panel).getByText(/“Practice”$/)).toBeInTheDocument();
-    // …and the button names the reason instead of "Block court" (nothing is disabled).
+    // …and the button names the reason instead of "Block court". Saving is off until the time is
+    // changed (pages.md), as on Edit block: a tap sends nothing (round 3b; it was sent and
+    // refused).
     const button = within(panel).getByRole('button', { name: 'Overlaps the “Practice” block' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
     const blocksBefore = db.blocks.length;
     await user.click(button);
     expect(
       await within(panel).findByText(/This overlaps another block on the same court/),
     ).toBeInTheDocument();
-    expect(within(panel).getByText("The block wasn't saved")).toBeInTheDocument();
+    expect(within(panel).queryByText("The block wasn't saved")).not.toBeInTheDocument();
     expect(db.blocks).toHaveLength(blocksBefore);
   });
 
@@ -172,7 +175,8 @@ describe('BlocksPage — New block (desktop panel)', () => {
       'Early drills',
     );
     const button = within(panel).getByRole('button', { name: 'Block court' });
-    expect(button).toBeDisabled();
+    // Off (aria-disabled, so it keeps focus if it had it; round 3).
+    expect(button).toHaveAttribute('aria-disabled', 'true');
     await user.click(button);
     expect(within(panel).queryByText("The block wasn't saved")).not.toBeInTheDocument();
     expect(creates).toHaveLength(0);
@@ -329,7 +333,10 @@ describe('BlocksPage — Edit block', () => {
       { timeout: 5000 },
     );
     await waitFor(() =>
-      expect(within(panel).getByRole('button', { name: 'Save changes' })).toBeDisabled(),
+      expect(within(panel).getByRole('button', { name: 'Save changes' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
     );
     await user.click(within(panel).getByRole('button', { name: 'Save changes' }));
     expect(bodies.filter((b) => b.confirm === true)).toEqual([]);
@@ -472,5 +479,17 @@ describe('BlocksPage — the contract of the real API (#232, #235)', () => {
       expect(body).not.toHaveProperty('start_time');
       expect(body).not.toHaveProperty('end_time');
     }
+  });
+});
+
+/* Raters 22 Dec 2026 (desktop D12): at 1024-1150 "Coming up" was squeezed to 128 px. */
+describe('BlocksPage — the list keeps a readable width beside the panel', () => {
+  it('"Coming up" never gets narrower than 18rem while the panel is open', async () => {
+    renderPage();
+    await screen.findByRole('region', { name: 'New block' });
+    const list = screen.getByRole('heading', { name: 'Coming up' }).closest('section')!;
+    expect(list.parentElement!.className).toMatch(
+      /lg:grid-cols-\[minmax\(18rem,1fr\)_minmax\(0,34rem\)\]/,
+    );
   });
 });

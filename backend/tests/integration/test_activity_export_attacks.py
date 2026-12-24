@@ -36,8 +36,9 @@ BASE = datetime(2026, 12, 11, 10, 30, tzinfo=UTC)
 PHOTO_PATH = "3f/3f9c0a1b2c3d4e5f60718293a4b5c6d7.webp"
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"
 SAFE_FILENAME = re.compile(
-    r'^attachment; filename="au-sports-activity_(\d{4}-\d{2}-\d{2}|start)_'
-    r'(\d{4}-\d{2}-\d{2}|end)\.(csv|xlsx)"$'
+    r'^attachment; filename="ahmedabad-university-sports-activity_'
+    r"(\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}|from-\d{4}-\d{2}-\d{2}|until-\d{4}-\d{2}-\d{2}|all-dates)"
+    r'\.(csv|xlsx)"$'
 )
 
 
@@ -146,8 +147,10 @@ async def test_formula_starts_in_every_text_cell_are_guarded(
     ):
         for column in columns:
             assert row[column].startswith("'"), (column, row[column])
-            assert str(xrow[column].value).startswith("'"), (column, xrow[column].value)
+            # Excel: the text as written, stored as quote-prefixed text (never a formula).
+            assert not str(xrow[column].value).startswith("'"), (column, xrow[column].value)
             assert xrow[column].data_type == "s"
+            assert xrow[column].quotePrefix, column
     # Details are JSON: they start with "{", never a formula, and keep the text as written.
     assert hostile[7].startswith("{")
     assert json.loads(hostile[7])["reason"] == start
@@ -170,9 +173,10 @@ async def test_a_control_character_hidden_before_a_formula_is_dropped_then_guard
     assert row[1] == "'=1+1"
     assert row[3].startswith("'=1+1 ")
     assert (row[5], row[6]) == ("'@x", "'-1")
-    for column, value in ((1, "'=1+1"), (5, "'@x"), (6, "'-1")):
+    for column, value in ((1, "=1+1"), (5, "@x"), (6, "-1")):
         assert xrow[column].value == value
         assert xrow[column].data_type == "s"
+        assert xrow[column].quotePrefix
 
 
 async def test_text_xml_cannot_hold_never_breaks_the_workbook(

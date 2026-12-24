@@ -21,7 +21,11 @@ router = APIRouter(
     dependencies=[Depends(require_permission(Permission.MANAGE_SETUP))],
 )
 
-_PATCH_EXAMPLE = {"opening_time": "08:30", "walk_in_cutoff_mins": 15}
+_PATCH_EXAMPLE = {
+    "opening_time": "08:30",
+    "walk_in_cutoff_mins": 15,
+    "based_on_updated_at": "2026-12-11T15:55:00+05:30",
+}
 
 
 @router.get(
@@ -49,7 +53,14 @@ async def read_settings(
                 "rule broken by the merged result; `details.field_errors` has one sentence per "
                 "field."
             )
-        }
+        },
+        409: {
+            "description": (
+                "`SETTINGS_CHANGED`: `based_on_updated_at` is not the stored `updated_at` (someone "
+                "saved since the page was opened) and the body would change something; nothing is "
+                "saved. `details` has `updated_by_name` and `updated_at`."
+            )
+        },
     },
     openapi_extra=audit_actions(AuditAction.SETTINGS_UPDATED),
 )
@@ -59,7 +70,8 @@ async def update_settings(
         Body(
             description=(
                 "Any subset of the editable settings (the fields of `GET /admin/settings` except "
-                "`updated_by_name` and `updated_at`)."
+                "`updated_by_name` and `updated_at`), and optionally `based_on_updated_at`: the "
+                "`updated_at` the page was opened on (the app always sends it)."
             ),
             examples=[_PATCH_EXAMPLE],
         ),
@@ -70,6 +82,7 @@ async def update_settings(
     response: Response,
 ) -> SettingsUpdateResult:
     """Super admins only. Saves the changed rules, which apply from the next request; a body that
-    changes nothing saves nothing. ``warnings`` never block the save."""
+    changes nothing saves nothing. ``warnings`` never block the save. With a stale
+    ``based_on_updated_at`` a change is refused (``409 SETTINGS_CHANGED``)."""
     response.headers["Cache-Control"] = NO_STORE
     return await settings_service.update_settings(session, actor=actor, body=body, now=now)

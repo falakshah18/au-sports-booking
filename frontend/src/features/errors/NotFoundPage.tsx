@@ -1,20 +1,21 @@
-import { House, SearchX } from 'lucide-react';
-import { ButtonLink, EmptyState } from '@/components/ui';
+import { House } from 'lucide-react';
+import { ButtonLink } from '@/components/ui';
+import { ErrorPageLayout } from './ErrorPageLayout';
 
+/**
+ * Unknown paths. The tab says "Page not found" (the route's `handle`, or RouteErrorBoundary when
+ * the router itself answers 404). "Home" is sign-in for a signed-out visitor.
+ */
 export default function NotFoundPage() {
   return (
-    <main id="main" className="flex min-h-dvh items-center justify-center px-4">
-      <EmptyState
-        icon={SearchX}
-        headingLevel={1}
-        title="We can't find that page"
-        text="The link may be old or mistyped. Go back to your home page to carry on."
-        action={
-          <ButtonLink to="/" leadingIcon={House}>
-            Go to home
-          </ButtonLink>
-        }
-      />
-    </main>
+    <ErrorPageLayout
+      title="We can't find that page"
+      text="The link may be old or mistyped."
+      actions={
+        <ButtonLink to="/" leadingIcon={House}>
+          Go to the home page
+        </ButtonLink>
+      }
+    />
   );
 }

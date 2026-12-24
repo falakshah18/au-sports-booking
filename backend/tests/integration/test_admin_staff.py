@@ -545,3 +545,68 @@ async def test_delete_staff_404_for_student_and_unknown_id(
         resp = await client_as(actor).delete(_staff_url(target_id))
         assert resp.status_code == 404
         assert resp.json()["error_code"] == "NOT_FOUND"
+
+
+# --- Raters, 22 Dec 2026 ---------------------------------------------------------------------
+#
+# Removing a staff member cancels their own upcoming bookings (they lose verification), but the
+# confirm did not say so (SA-AB-02): the list now carries the count, so the sheet can say "Their
+# 2 upcoming bookings will be cancelled". And an address with a "+" part was accepted as a staff
+# row that can never sign in (SA-AB-12): Google signs a Workspace user in with their primary
+# address, and Workspace usernames cannot contain "+".
+
+
+async def test_list_staff_counts_each_members_upcoming_bookings(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
+    booker = await make_staff(db_session, role=Role.ADMIN, signed_in=True)
+    court = await make_venue(db_session)
+    soon = now_utc().replace(minute=0, second=0, microsecond=0) + timedelta(days=1)
+    await make_booking(db_session, booker, court, soon)
+    await make_booking(db_session, booker, court, soon + timedelta(hours=2))
+    # Neither counts: one has ended, one is cancelled.
+    await make_booking(db_session, booker, court, soon - timedelta(days=3))
+    await make_booking(
+        db_session,
+        booker,
+        court,
+        soon + timedelta(hours=4),
+        status=BookingStatus.CANCELLED_BY_USER,
+    )
+
+    resp = await client_as(actor).get(STAFF_PATH)
+
+    assert resp.status_code == 200, resp.text
+    counts = {item["id"]: item["upcoming_bookings_count"] for item in resp.json()["items"]}
+    assert counts == {str(actor.id): 0, str(booker.id): 2}
+
+
+async def test_promoting_a_student_answers_with_their_upcoming_bookings(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
+    student = await make_student(db_session, status=VerificationStatus.APPROVED)
+    court = await make_venue(db_session)
+    await make_booking(db_session, student, court, now_utc() + timedelta(days=1))
+
+    resp = await client_as(actor).post(STAFF_PATH, json={"email": student.email})
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["upcoming_bookings_count"] == 1
+
+
+@pytest.mark.parametrize(
+    "email", ["sunita.rao+x@ahduni.edu.in", "+@ahduni.edu.in", "a+b+c@AHDUNI.edu.in"]
+)
+async def test_add_staff_refuses_a_plus_address_that_could_never_sign_in(
+    db_session: AsyncSession, client_as: ClientAs, email: str
+) -> None:
+    actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
+
+    resp = await client_as(actor).post(STAFF_PATH, json={"email": email})
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
+    assert "without a + part" in resp.text
+    assert await _all_audits(db_session) == []

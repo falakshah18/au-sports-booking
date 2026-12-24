@@ -4,6 +4,8 @@ import { getErrorMessage } from '@/lib/api/errors';
 import type { IsoDate } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatLongDate } from '@/lib/time';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import {
   barPercent,
   chartRange,
@@ -12,6 +14,7 @@ import {
   hourRangeLabel,
   hourSeries,
   monthSeries,
+  peakHours,
 } from './chartData';
 import { useAnalytics } from './queries';
 
@@ -46,9 +49,11 @@ function ChartFigure({
         {bars}
       </div>
       <div className="mt-3">
+        {/* -ml-4: the ghost button's padding, so its words line up with the chart title. */}
         <Button
           variant="ghost"
           size="sm"
+          className="-ml-4"
           aria-label={`${showTable ? 'Hide' : 'Show'} the numbers for ${title}`}
           aria-expanded={showTable}
           aria-controls={tableId}
@@ -111,10 +116,12 @@ function BarRow({
 export function HistoryCharts({ today }: { today: IsoDate }) {
   const range = chartRange(today);
   const analytics = useAnalytics({ from_date: range.from, to_date: range.to });
+  // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
+  const analyticsError = useLoadError(analytics, `${range.from}|${range.to}`);
   const headingId = useId();
 
   let body: ReactNode;
-  if (analytics.isPending) {
+  if (analytics.isPending && !analyticsError) {
     body = (
       <div className="grid gap-4 xl:grid-cols-2" aria-busy="true">
         <Skeleton className="h-56 rounded-au" />
@@ -122,16 +129,18 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
         <Skeleton className="h-56 rounded-au" />
       </div>
     );
-  } else if (analytics.error) {
+  } else if (!analytics.data) {
     body = (
       <Banner
         tone="danger"
         title="We couldn't load the charts"
-        text={getErrorMessage(analytics.error)}
+        text={getErrorMessage(analyticsError ?? analytics.error)}
         action={
-          <Button size="sm" variant="secondary" onClick={() => void analytics.refetch()}>
-            Try again
-          </Button>
+          <RetryButton
+            onRetry={() => analytics.refetch()}
+            // The charts' own heading: the page h1 is far above, past the table (round 4, r3-7).
+            focusTarget={() => document.getElementById(headingId)}
+          />
         }
       />
     );
@@ -151,11 +160,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
 
     const hours = hourSeries(data.by_hour ?? []);
     const hourMax = Math.max(0, ...hours.map((h) => h.bookings));
-    const peak = [...hours]
-      .filter((h) => h.bookings > 0)
-      .sort((a, b) => b.bookings - a.bookings || a.hour - b.hour)
-      .slice(0, 3)
-      .map((h) => h.hour);
+    const peak = peakHours(hours);
 
     body = (
       <>

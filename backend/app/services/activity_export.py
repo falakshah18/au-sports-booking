@@ -36,6 +36,7 @@ from app.models.user import is_tombstone_email
 from app.repositories import audit_logs as audit_repo
 from app.repositories.audit_logs import AuditLogFilters
 from app.schemas.audit_logs import AuditLogItem
+from app.services import spreadsheets
 from app.services.activity_log import DELETED_USER, build_items
 from app.services.audit_summaries import ROLE_WORDS
 from app.services.spreadsheets import (
@@ -44,6 +45,7 @@ from app.services.spreadsheets import (
     naive_ist,
     saved_workbook,
     set_column_widths,
+    text_cell,
     without_illegal_characters,
 )
 
@@ -97,13 +99,11 @@ _SHEET: Final = "Activity"
 
 
 def export_filename(from_date: date | None, to_date: date | None, extension: str) -> str:
-    """``au-sports-activity_<from>_<to>.<ext>``; an open end is written ``start`` / ``end``.
+    """``ahmedabad-university-sports-activity_<from>_<to>.<ext>`` (see ``spreadsheets``).
 
     The dates are parsed ``date`` values, so nothing a caller types reaches the header.
     """
-    start = from_date.isoformat() if from_date else "start"
-    end = to_date.isoformat() if to_date else "end"
-    return f"au-sports-activity_{start}_{end}.{extension}"
+    return spreadsheets.export_filename("activity", from_date, to_date, extension)
 
 
 def who(item: AuditLogItem) -> str:
@@ -133,25 +133,27 @@ def _cell(value: str) -> str:
     return escape_cell(without_illegal_characters(value))
 
 
-def _texts(item: AuditLogItem) -> list[str]:
-    """Every column but "When", ready for a cell."""
+def _plain_texts(item: AuditLogItem) -> list[str]:
+    """Every column but "When", as written (no guard)."""
     return [
-        _cell(who(item)),
-        _cell(_role(item)),
-        _cell(item.summary),
-        _cell(item.action_type),
-        _cell(item.target_type),
-        _cell(item.target_id),
-        _cell(details_text(item.details)),
+        who(item),
+        _role(item),
+        item.summary,
+        item.action_type,
+        item.target_type,
+        item.target_id,
+        details_text(item.details),
     ]
 
 
 def csv_cells(item: AuditLogItem) -> list[str]:
     """One CSV row: "When" as IST ``YYYY-MM-DD HH:MM``, then the guarded text."""
-    return [to_ist(item.created_at).strftime(_MINUTE), *_texts(item)]
+    return [to_ist(item.created_at).strftime(_MINUTE), *(_cell(t) for t in _plain_texts(item))]
 
 
 def _fit(value: str) -> str | None:
+    """Text for an Excel cell: control characters dropped, cut to Excel's limit; no guard."""
+    value = without_illegal_characters(value) if value else value
     if not value:
         return None
     if len(value) > XLSX_CELL_MAX:
@@ -160,8 +162,12 @@ def _fit(value: str) -> str | None:
 
 
 def xlsx_values(item: AuditLogItem) -> list[datetime | str | None]:
-    """One Excel row: "When" as an IST wall-clock datetime, then the same text (cut to fit)."""
-    return [naive_ist(item.created_at), *(_fit(text) for text in _texts(item))]
+    """One Excel row: "When" as an IST wall-clock datetime, then the text as written (cut to fit).
+
+    No guard apostrophe: ``xlsx_file`` stores each as a quote-prefixed text cell, which Excel never
+    runs (raters, 22 Dec 2026: the apostrophe showed in Excel).
+    """
+    return [naive_ist(item.created_at), *(_fit(text) for text in _plain_texts(item))]
 
 
 async def count_for_export(session: AsyncSession, filters: AuditLogFilters) -> int:
@@ -202,14 +208,14 @@ async def xlsx_file(
     sheet = workbook.create_sheet(_SHEET)
     sheet.freeze_panes = "A2"
     set_column_widths(sheet, COLUMN_WIDTHS)
-    sheet.append(list(COLUMNS))
+    sheet.append(spreadsheets.bold_header(sheet, COLUMNS))
     rows = 1
     async for items in _item_batches(session, filters):
         for item in items:
-            when, *texts = xlsx_values(item)
-            cell = WriteOnlyCell(sheet, value=when)
+            cell = WriteOnlyCell(sheet, value=naive_ist(item.created_at))
             cell.number_format = "yyyy-mm-dd hh:mm"
-            sheet.append([cell, *texts])
+            texts = (_fit(text) for text in _plain_texts(item))  # the same cells as xlsx_values
+            sheet.append([cell, *(text_cell(sheet, text) for text in texts)])
             rows += 1
     sheet.auto_filter.ref = f"A1:{chr(ord('A') + len(COLUMNS) - 1)}{rows}"
     return await saved_workbook(workbook)

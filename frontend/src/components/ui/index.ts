@@ -53,6 +53,7 @@ export { Tag, type TagProps, type TagTone } from './Tag';
 export { Toggle, type ToggleProps } from './Toggle';
 export { ToastProvider } from './toast/ToastProvider';
 export { useToast } from './toast/useToast';
+export { useToastsShowing } from './toast/useToastsShowing';
 export type { ToastAction, ToastApi, ToastOptions, ToastTone } from './toast/toastContext';
 export { useFocusTrap, type FocusTrapOptions } from './useFocusTrap';
 export { VisuallyHidden } from './VisuallyHidden';

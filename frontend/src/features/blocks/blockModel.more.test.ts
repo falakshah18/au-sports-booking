@@ -219,11 +219,14 @@ describe('the block draft', () => {
     expect(repeat({ weekdays: [] }).weekdays).toBe('Pick at least one day of the week.');
     expect(repeat({ until: '' }).until).toBe('Pick the last day.');
     expect(repeat({ until: '2026-12-10' }).until).toBe('The last day must be after the first day.');
-    expect(lastAllowedDay({ firstDay: '2026-12-11' }, RULES)).toBe('2027-06-11');
-    expect(repeat({ until: '2027-06-11' }).until).toBeUndefined();
-    expect(repeat({ until: '2027-06-12' }).until).toBe(
+    // Raters, 22 Dec 2026: the same rule as the API (api-design.md): the last day may be up to
+    // maxSeriesDays (183) days after the first. 182 and 183 days after are fine, 184 is not.
+    expect(lastAllowedDay({ firstDay: '2026-12-11' }, RULES)).toBe('2027-06-12');
+    expect(repeat({ until: '2027-06-11' }).until).toBeUndefined(); // 182 days after
+    expect(repeat({ until: '2027-06-12' }).until).toBeUndefined(); // 183 days after
+    expect(repeat({ until: '2027-06-13' }).until).toBe(
       'Up to 6 months ahead. Pick an earlier day.',
-    );
+    ); // 184 days after
   });
 
   it('can preview without a reason but not without courts or times', () => {
@@ -327,7 +330,10 @@ describe('grouping blocks into cards', () => {
 
   it('targets the right rows for "this day" vs "the whole series"', () => {
     const [main, single] = groupBlocks(series);
-    expect(targetsFor(main, 'all')).toEqual({ ids: ['s3'], scope: 'series' });
+    // s4 (16 Dec, 5-6 PM) is a day of the same series on its own card: "Every day on this card"
+    // is this card's rows; only "The whole series" sends the series (round 5).
+    expect(targetsFor(main, 'series')).toEqual({ ids: ['s3'], scope: 'series' });
+    expect(targetsFor(main, 'all')).toEqual({ ids: ['s3', 's2', 's1'], scope: 'single' });
     expect(targetsFor(main, 'day')).toEqual({ ids: ['s3', 's2'], scope: 'single' });
     expect(targetsFor(single, 'day')).toEqual({ ids: ['one'], scope: 'single' });
   });

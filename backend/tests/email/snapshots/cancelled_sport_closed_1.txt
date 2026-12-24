@@ -8,7 +8,7 @@ The sports office has closed Badminton for bookings, so your booking was cancell
 
 Reason: “The sports office has closed Badminton for bookings.”
 
-These bookings don't count towards your daily limit, so you can book another time.
+This booking doesn't count towards your daily limit, so you can book another time.
 
 Book another time: https://sports.ahduni.edu.in/book
 

@@ -9,8 +9,9 @@ export const DOMAIN_RESTRICTED_COPY = 'Please sign in with your @ahduni.edu.in G
 /** `401 UNAUTHENTICATED` from `POST /auth/google`: the Google token was refused (error-handling.md). */
 export const SIGN_IN_FAILED_COPY = "Your Google sign-in didn't work. Please try again.";
 export const GOOGLE_ERROR_COPY = "Google sign-in didn't work. Please try again.";
+/** Shown with a Try again button; it clears itself if Google's button turns up after all. */
 export const GOOGLE_NOT_LOADED_COPY =
-  "Google sign-in couldn't load. Check your connection, turn off content blockers for this site, or try another browser.";
+  "Google sign-in couldn't load. Check your connection and try again. If it still doesn't load, turn off content blockers for this site or try another browser.";
 export const GOOGLE_NOT_CONFIGURED_COPY =
   "Google sign-in isn't set up for this build yet (VITE_GOOGLE_CLIENT_ID is missing). Please try again later.";
 

@@ -6,6 +6,7 @@ import {
   hourRangeLabel,
   hourSeries,
   monthSeries,
+  peakHours,
 } from './chartData';
 
 describe('history chart data (G26: three fixed charts)', () => {
@@ -145,5 +146,35 @@ describe('history chart data (G26: three fixed charts)', () => {
     expect(rows[0].used).toBe(true);
     expect(rows.find((r) => r.venueId === 1)!.used).toBe(false);
     expect(courtSeries([court(4, 1, 12.4)])[0]).toMatchObject({ usePct: 12, useLabel: '12%' });
+  });
+});
+
+/* Raters 22 Dec 2026 (android A12, tablet T08, a11y A19). The court-share fix (bookings > 0 reads
+   "under 1%") is covered above, as on main (#344). */
+describe('peakHours — ties are never greyed out', () => {
+  it('every hour tied with the third-busiest is a peak', () => {
+    const hours = [
+      { hour: 12, bookings: 1 },
+      { hour: 13, bookings: 1 },
+      { hour: 14, bookings: 0 },
+      { hour: 15, bookings: 1 },
+      { hour: 17, bookings: 1 },
+    ];
+    expect(peakHours(hours)).toEqual([12, 13, 15, 17]);
+  });
+
+  it('the top three by count, busiest first, then by time', () => {
+    const hours = [
+      { hour: 9, bookings: 2 },
+      { hour: 10, bookings: 9 },
+      { hour: 11, bookings: 5 },
+      { hour: 12, bookings: 1 },
+      { hour: 18, bookings: 5 },
+    ];
+    expect(peakHours(hours)).toEqual([10, 11, 18]);
+  });
+
+  it('no bookings, no peaks', () => {
+    expect(peakHours([{ hour: 9, bookings: 0 }])).toEqual([]);
   });
 });

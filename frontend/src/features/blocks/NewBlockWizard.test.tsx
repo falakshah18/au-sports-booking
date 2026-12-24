@@ -84,3 +84,24 @@ describe('New block wizard — error summary (#278)', () => {
     expect(within(dialog).queryByRole('alert', { name: 'There is a problem' })).toBeNull();
   });
 });
+
+/* Raters, 22 Dec 2026 (SA-IPH-01): an iPhone held sideways puts the notch over the wizard's
+   edges; its bar, body and footer keep clear of the safe areas. */
+describe('New block wizard — safe areas', () => {
+  it('pads the bar, the body and the footer by the safe-area insets', async () => {
+    const user = userEvent.setup();
+    const me = makeMe({ id: 'u-sonia', role: 'super_admin', full_name: 'Sonia Mehta' });
+    renderWithProviders(<BlocksPage />, { session: makeSession(me) });
+    await user.click(await screen.findByRole('button', { name: /new block/i }));
+    const dialog = await screen.findByRole('dialog', { name: 'New block' });
+    const header = dialog.querySelector('header')!;
+    expect(header.className).toContain('pt-[env(safe-area-inset-top)]');
+    expect(header.firstElementChild!.className).toContain('env(safe-area-inset-left)');
+    expect(header.firstElementChild!.className).toContain('env(safe-area-inset-right)');
+    const footer = dialog.querySelector('footer')!;
+    expect(footer.className).toContain('env(safe-area-inset-left)');
+    expect(footer.className).toContain('env(safe-area-inset-right)');
+    const body = header.nextElementSibling!;
+    expect(body.className).toContain('env(safe-area-inset-left)');
+  });
+});

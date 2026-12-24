@@ -11,7 +11,13 @@ describe('slotStatus', () => {
     ['full', 'full', 'Booked', 'by someone else', false],
     ['mine', 'mine', 'Yours', null, true],
     ['blocked', 'blocked', 'Closed', null, false],
-    ['limit', 'limit', 'Limit reached', "you've used your bookings for today", false],
+    [
+      'limit',
+      'limit',
+      'Limit reached',
+      "you've used your bookings for this sport on this day",
+      false,
+    ],
     ['past', 'past', 'Over', null, false],
   ] as const)('%s → %s "%s"', (state, display, text, srExtra, actionable) => {
     const s = slotStatus({ state });
@@ -95,7 +101,7 @@ describe('SLOT_KEY', () => {
       ['mine', 'Yours', 'you booked it'],
       ['full', 'Booked', 'someone else has it'],
       ['blocked', 'Closed', 'closed by the Sports Office, with the reason'],
-      ['limit', 'Limit reached', "you've used today's bookings"],
+      ['limit', 'Limit reached', "you've used that day's bookings for the sport"],
       ['past', 'Over', 'the time has passed'],
     ]);
   });

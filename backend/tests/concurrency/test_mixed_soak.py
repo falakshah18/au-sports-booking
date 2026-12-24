@@ -9,6 +9,12 @@ must be one of the documented answers of its operation, and every operation must
 Afterwards the invariants (unique spot, one spot per student, nothing under a block, no
 overlapping blocks, capacity) are checked in SQL, and the audit and outbox rows must match the
 successful responses one for one (nothing written twice, nothing lost).
+
+A student's cancel is idempotent (23 Dec 2026): when a wave picks a booking its owner already
+cancelled (earlier in the wave or in an earlier wave), the repeat is the same ``200`` with
+nothing written. So the bookings cancelled by their owner must be exactly the distinct bookings
+that got a ``200`` to their owner's cancel, each answer must name that booking as cancelled by
+its owner, and a repeat must leave no second trace.
 """
 
 import random
@@ -44,7 +50,11 @@ ALLOWED: dict[str, set[tuple[int, str | None]]] = {
         (409, ErrorCode.ALREADY_BOOKED_THIS_SLOT),
         (409, ErrorCode.SLOT_UNAVAILABLE),
     },
-    "cancel": {(200, None), (400, ErrorCode.CANCELLATION_WINDOW_CLOSED)},
+    "cancel": {
+        (200, None),
+        (400, ErrorCode.CANCELLATION_WINDOW_CLOSED),
+        (409, ErrorCode.BOOKING_ALREADY_CANCELLED),
+    },
     "staff_cancel": {(200, None), (400, ErrorCode.INVALID_OVERRIDE)},
     "block": {(201, None), (409, ErrorCode.SLOT_UNAVAILABLE)},
 }
@@ -73,6 +83,12 @@ async def _bookings(engine: AsyncEngine) -> list[tuple[Any, Any, int]]:
             )
         )
         return [(row[0], row[1], int(row[2])) for row in rows]
+
+
+async def _ids(engine: AsyncEngine, sql: str) -> set[str]:
+    """The ids the query returns, as strings (the JSON form of a UUID)."""
+    async with engine.connect() as conn:
+        return {str(row[0]) for row in await conn.execute(text(sql))}
 
 
 async def _deadlocks(engine: AsyncEngine) -> int:
@@ -111,21 +127,26 @@ async def test_mixed_operations_keep_the_invariants_without_a_5xx(
     before = await _deadlocks(migrated_engine)
     actions = ("book", "cancel", "staff_cancel", "block")
     seen: Counter[tuple[str, int, str | None]] = Counter()
+    # Booking id -> how many of its owner's cancels got a 200 (more than 1: idempotent repeats).
+    owner_cancelled: Counter[str] = Counter()
     blocked_students = 0
     for _ in range(WAVES):
         targets = await _bookings(migrated_engine)
         future = [t for t in targets if t[2] in FUTURE_HOURS]
         labels: list[str] = []
+        cancel_ids: list[str | None] = []  # the booking a self-cancel targets, else None
         requests = []
         for _ in range(WAVE_SIZE):
             action = rng.choice(actions)
             labels.append(action)
+            cancel_ids.append(None)
             if action == "book":
                 court = rng.choice(courts)
                 hour = rng.choice(FUTURE_HOURS)
                 requests.append(race.book(rng.choice(students), court.id, at(hour)))
             elif action == "cancel":
                 booking_id, user_id, _hour = rng.choice(future)
+                cancel_ids[-1] = str(booking_id)
                 path = f"/api/v1/bookings/{booking_id}/cancel"
                 requests.append(_post(race, by_id[user_id], path, {}))
             elif action in OVERRIDES:
@@ -143,10 +164,15 @@ async def test_mixed_operations_keep_the_invariants_without_a_5xx(
                 }
                 requests.append(_post(race, rng.choice(staff), "/api/v1/admin/blocks", block))
         responses = await race.together(*requests)
-        for action, response in zip(labels, responses, strict=True):
+        for action, cancel_id, response in zip(labels, cancel_ids, responses, strict=True):
             got = outcome(response)
             assert got in ALLOWED[action], (action, response.status_code, response.text)
             seen[(action, *got)] += 1
+            if action == "cancel" and response.status_code == 200:
+                body = response.json()
+                # A first cancel and a repeat answer alike: that booking, cancelled by its owner.
+                assert (body["id"], body["status"]) == (cancel_id, "CANCELLED_BY_USER"), body
+                owner_cancelled[str(cancel_id)] += 1
             if action == "block" and response.status_code == 201:
                 blocked_students += response.json()["affected_students_count"]
         await assert_invariants(migrated_engine, now=now_ist())
@@ -159,8 +185,10 @@ async def test_mixed_operations_keep_the_invariants_without_a_5xx(
     for action, audit in audits.items():
         sql = f"SELECT count(*) FROM audit_logs WHERE action_type = '{audit}'"  # noqa: S608
         assert await _scalar(migrated_engine, sql) == wins[action], (action, seen)
-    by_user = "SELECT count(*) FROM bookings WHERE status = 'CANCELLED_BY_USER'"
-    assert await _scalar(migrated_engine, by_user) == wins["cancel"], seen
+    # Self-cancels: one trace per booking, however many times its owner's cancel got a 200 (the
+    # repeats wrote nothing), and none for a cancel that failed.
+    by_user = "SELECT id FROM bookings WHERE status = 'CANCELLED_BY_USER'"
+    assert await _ids(migrated_engine, by_user) == set(owner_cancelled), (owner_cancelled, seen)
     assert await _scalar(migrated_engine, "SELECT count(*) FROM bookings") == seeded + wins["book"]
     # One email per staff cancel and one per student a block cancelled; none for anything else.
     emails = await _scalar(migrated_engine, "SELECT count(*) FROM email_outbox")

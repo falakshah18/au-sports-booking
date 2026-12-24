@@ -1,11 +1,13 @@
 import { CalendarCheck, CalendarPlus, History, type LucideIcon } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { useSession } from '@/auth/useSession';
-import { Banner, Button, ButtonLink, Segmented, Skeleton } from '@/components/ui';
-import { getErrorMessage, useMyBookings } from '@/lib/api';
+import { Banner, ButtonLink, Segmented, Skeleton } from '@/components/ui';
+import { couldntRefresh, getErrorMessage, useMyBookings } from '@/lib/api';
 import { addDays, toIstDateString } from '@/lib/time';
 import { cancelInfo } from '@/features/booking/bookingUtils';
 import { useServerNow } from '@/features/booking/hooks';
+import { TryAgainButton } from '@/features/booking/TryAgainButton';
+import { useTryAgain } from '@/features/booking/useTryAgain';
 import { CancelledBookingRow, DayGroup, PastBookingRow, UpcomingBookingRow } from './BookingCards';
 import { groupByDay, newestBookingFirst } from './bookingDays';
 
@@ -59,6 +61,9 @@ export default function MyBookingsPage() {
   const [tab, setTab] = useState<Tab>('upcoming');
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  // Try again goes once it works: focus moves to the title, not <body>; one that fails says
+  // "still" (review of #354).
+  const retry = useTryAgain(query, titleRef);
 
   const upcoming = data?.upcoming ?? [];
   const past = data?.past ?? [];
@@ -86,7 +91,7 @@ export default function MyBookingsPage() {
   }
 
   let body;
-  if (query.isPending) {
+  if (query.isPending && !retry.failed) {
     body = (
       <div aria-busy="true" className="pt-4">
         <span className="sr-only" role="status">
@@ -109,18 +114,20 @@ export default function MyBookingsPage() {
         ))}
       </div>
     );
-  } else if (query.isError) {
+  } else if (retry.failed) {
+    // Only when there are none to show: a failed refresh (offline, on focus) keeps the list. The
+    // error stays while they are asked for again (TanStack goes back to pending with no data).
     body = (
       <Banner
         tone="danger"
         className="mt-4"
-        title="We couldn't load your bookings."
-        text={getErrorMessage(query.error)}
-        action={
-          <Button size="sm" variant="secondary" onClick={() => void query.refetch()}>
-            Try again
-          </Button>
+        title={
+          retry.failedAgain
+            ? "We still couldn't load your bookings."
+            : "We couldn't load your bookings."
         }
+        text={getErrorMessage(retry.error)}
+        action={<TryAgainButton retry={retry} fallback={titleRef} />}
       />
     );
   } else if (tab === 'upcoming') {
@@ -185,7 +192,8 @@ export default function MyBookingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl">
+    // The same column as Profile (raters, 22 Dec 2026: the title jumped between the tabs).
+    <div className="mx-auto max-w-2xl lg:mx-0">
       <h1
         ref={titleRef}
         tabIndex={-1}
@@ -206,6 +214,19 @@ export default function MyBookingsPage() {
           { value: 'past', label: 'Past' },
         ]}
       />
+      {/* On the page before there is anything to say: a live region that mounts with its text
+          is often not read out (review of #354). */}
+      <div role="status" data-refresh-status="">
+        {couldntRefresh(query) && data && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.9375rem] text-amber">
+            <span>
+              {retry.failedAgain ? "Still couldn't" : "Couldn't"} refresh your bookings. This list
+              may be out of date.
+            </span>
+            <TryAgainButton retry={retry} fallback={titleRef} />
+          </div>
+        )}
+      </div>
       {body}
     </div>
   );

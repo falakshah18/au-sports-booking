@@ -92,7 +92,7 @@ describe('ProfilePage (S12)', () => {
     );
     // 21 Dec 2026: the "Bookings" and "Signed in" rows are gone (the rules list says it all).
     expect(Object.keys(rows)).toEqual(['ID check', 'Terms']);
-    expect(rows['Terms']).toBe('Agreed on 1 Aug 2026');
+    expect(rows['Terms']).toBe('Agreed on 1 August 2026');
 
     // Help: the University Centre Help Desk and the Sports Office (Sports Handbook 2026-27).
     const help = screen.getByRole('heading', { level: 2, name: 'Need a hand?' }).parentElement!;
@@ -280,5 +280,44 @@ describe('ProfilePage — card layout (AU Native, 21 Dec 2026)', () => {
     // Sign out sits on the links card, last.
     const links = cards[4]!;
     expect(within(links).getAllByRole('listitem').at(-1)).toHaveTextContent('Sign out');
+  });
+});
+
+/*
+ * Raters, 22 Dec 2026: a long name broke in the middle of a word, the title moved sideways between
+ * My bookings and Profile, and the phone and email links were 18-21px tall.
+ */
+describe('ProfilePage — small screens and links', () => {
+  function renderProfile() {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.quota.byDate(), quota([2, 2]));
+    queryClient.setQueryData(queryKeys.sports, SPORTS);
+    renderRoutes([{ path: '/profile', element: <ProfilePage /> }], {
+      initialPath: '/profile',
+      session: makeSession(ME),
+      queryClient,
+    });
+  }
+
+  it('breaks a long name between words, not anywhere', () => {
+    renderProfile();
+    const name = screen.getByRole('heading', { level: 2, name: 'Aarav Patel' });
+    expect(name).toHaveClass('break-words');
+    expect(name).not.toHaveClass('wrap-anywhere');
+  });
+
+  it('uses the same column as My bookings (max-w-2xl, from the left on a desktop)', () => {
+    renderProfile();
+    const column = screen.getByRole('heading', { level: 1, name: 'Profile' }).parentElement;
+    expect(column).toHaveClass('mx-auto', 'max-w-2xl', 'lg:mx-0');
+  });
+
+  it('makes the phone and email links at least 24px tall', () => {
+    renderProfile();
+    for (const link of screen
+      .getAllByRole('link')
+      .filter((a) => /^(tel|mailto):/.test(a.getAttribute('href') ?? ''))) {
+      expect(link).toHaveClass('inline-flex', 'min-h-6');
+    }
   });
 });

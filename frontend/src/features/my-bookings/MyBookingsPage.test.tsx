@@ -1,13 +1,15 @@
-import { screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '@/lib/api';
 import type { Booking, Me, MyBookings } from '@/lib/api/types';
 import { addMinutes } from '@/lib/time';
 import { mockNow } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
+import { renderApp } from '@/test/app';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import MyBookingsPage from './MyBookingsPage';
 
@@ -20,16 +22,16 @@ beforeEach(() => {
   ensureMockCsrfCookie();
 });
 
-function renderPage(me: Me = makeMe()) {
+function renderPage(me: Me = makeMe(), queryClient = createTestQueryClient()) {
   const user = userEvent.setup();
   renderRoutes(
     [
       { path: '/my-bookings', element: <MyBookingsPage /> },
       { path: '/book', element: <p>Book page</p> },
     ],
-    { initialPath: '/my-bookings', session: makeSession(me), queryClient: createTestQueryClient() },
+    { initialPath: '/my-bookings', session: makeSession(me), queryClient },
   );
-  return { user };
+  return { user, queryClient };
 }
 
 function fakeBooking(overrides: Partial<Booking>): Booking {
@@ -327,6 +329,239 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
   });
 });
 
+/*
+ * The app's queries use networkMode 'always': offline, or a refetch on focus that fails, sets
+ * isError while the bookings are still there (review of #354). The list must stay.
+ */
+describe('MyBookingsPage — a refresh that fails', () => {
+  it('keeps the bookings on screen and offers Try again, instead of an error page', async () => {
+    const { user, queryClient } = renderPage();
+    const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
+    server.use(http.get(api('/me/bookings'), () => HttpResponse.error()));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(queryKeys.myBookings)?.status).toBe('error'),
+    );
+    expect(screen.queryByText("We couldn't load your bookings.")).not.toBeInTheDocument();
+    expect(list).toBeInTheDocument();
+    expect(within(list).getByText('Table tennis, Table 1')).toBeInTheDocument();
+    const notice = screen.getByText(/^Couldn't refresh your bookings/).closest('[role="status"]');
+    expect(notice).not.toBeNull();
+
+    server.resetHandlers();
+    await user.click(within(notice as HTMLElement).getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByText(/^Couldn't refresh your bookings/)).not.toBeInTheDocument(),
+    );
+    expect(within(list).getByText('Table tennis, Table 1')).toBeInTheDocument();
+  });
+
+  it('bookings that never loaded still say so, with Try again', async () => {
+    server.use(http.get(api('/me/bookings'), () => HttpResponse.error()));
+    renderPage();
+    expect(await screen.findByText("We couldn't load your bookings.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
+
+/*
+ * Review of #354, round 3 (student-r2-3, student-r2-7): Try again goes away when it works, so
+ * focus fell to <body>; one that failed said nothing; and the notice mounted with its text, which
+ * screen readers often do not read out.
+ */
+describe('MyBookingsPage — Try again keeps focus and says what happened', () => {
+  async function failARefresh(queryClient: ReturnType<typeof createTestQueryClient>) {
+    await screen.findByRole('list', { name: 'Upcoming bookings' });
+    server.use(http.get(api('/me/bookings'), () => HttpResponse.error()));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    const line = await screen.findByText(/^Couldn't refresh your bookings/);
+    return line.closest<HTMLElement>('[role="status"]')!;
+  }
+
+  it('"Couldn\'t refresh": Try again that works puts focus on the page heading, not <body>', async () => {
+    const { user, queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    server.resetHandlers();
+    within(status).getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(screen.queryByText(/^Couldn't refresh your bookings/)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'My bookings' })).toHaveFocus();
+  });
+
+  it('"Couldn\'t refresh": Try again that fails says so and keeps focus on Try again', async () => {
+    const { user, queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    const tryAgain = within(status).getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(status).toHaveTextContent(/^Still couldn't refresh your bookings/));
+    expect(tryAgain).toHaveFocus();
+    expect(screen.getByRole('list', { name: 'Upcoming bookings' })).toBeInTheDocument();
+  });
+
+  it('the live region is on the page before the notice, so the notice is read out', async () => {
+    const { queryClient } = renderPage();
+    await screen.findByRole('list', { name: 'Upcoming bookings' });
+    const region = screen
+      .getAllByRole('status')
+      .find((element) => element.hasAttribute('data-refresh-status'));
+    expect(region).toBeDefined();
+    expect(region).toHaveTextContent('');
+    const status = await failARefresh(queryClient);
+    expect(status).toBe(region);
+  });
+
+  it('break it: a double tap on Try again asks once', async () => {
+    const { queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    server.resetHandlers();
+    let asked = 0;
+    server.events.on('request:start', ({ request }) => {
+      if (new URL(request.url).pathname.endsWith('/me/bookings')) asked += 1;
+    });
+    const tryAgain = within(status).getByRole('button', { name: 'Try again' });
+    act(() => {
+      tryAgain.click();
+      tryAgain.click();
+    });
+    await waitFor(() =>
+      expect(screen.queryByText(/^Couldn't refresh your bookings/)).not.toBeInTheDocument(),
+    );
+    expect(asked).toBe(1);
+    server.events.removeAllListeners();
+  });
+
+  it('break it: focus moved elsewhere while Try again runs stays there', async () => {
+    const { user, queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    server.use(
+      http.get(api('/me/bookings'), async () => {
+        await delay(300);
+        return undefined;
+      }),
+    );
+    within(status).getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    const past = screen.getByRole('radio', { name: 'Past' });
+    act(() => past.focus());
+    await waitFor(() =>
+      expect(screen.queryByText(/^Couldn't refresh your bookings/)).not.toBeInTheDocument(),
+    );
+    expect(past).toHaveFocus();
+  });
+
+  it('break it: after it came right another way, the next failure is not "still"', async () => {
+    const { user, queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    within(status).getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(status).toHaveTextContent(/^Still couldn't refresh/));
+    server.resetHandlers();
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    await waitFor(() => expect(status).toHaveTextContent(''));
+    server.use(http.get(api('/me/bookings'), () => HttpResponse.error()));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    await waitFor(() => expect(status).toHaveTextContent(/^Couldn't refresh your bookings/));
+  });
+
+  it('bookings that never loaded: a refetch on its own keeps the notice, not a skeleton', async () => {
+    server.use(
+      http.get(api('/me/bookings'), async () => {
+        await delay(150);
+        return HttpResponse.error();
+      }),
+    );
+    const { queryClient } = renderPage();
+    expect(await screen.findByText("We couldn't load your bookings.")).toBeInTheDocument();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    const refetch = act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(screen.getByText("We couldn't load your bookings.")).toBeInTheDocument();
+    expect(screen.queryByText('Loading your bookings')).not.toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+    await refetch;
+    expect(tryAgain).toHaveFocus();
+  });
+
+  it('opened while bookings that failed earlier (on Book a court) load again: the skeleton, not the notice (round 5)', async () => {
+    // Book a court asks for them too, even where it does not show them: a failure there is not one
+    // this page has had.
+    const queryClient = createTestQueryClient();
+    await queryClient.prefetchQuery({
+      queryKey: queryKeys.myBookings,
+      queryFn: () => Promise.reject(new Error('offline')),
+    });
+    expect(queryClient.getQueryState(queryKeys.myBookings)?.status).toBe('error');
+    server.use(
+      http.get(api('/me/bookings'), async () => {
+        await delay(200);
+        return undefined;
+      }),
+    );
+    renderPage(makeMe(), queryClient);
+    expect(screen.getByText('Loading your bookings')).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load your bookings.")).not.toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Upcoming bookings' })).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load your bookings.")).not.toBeInTheDocument();
+  });
+
+  it('opened while bookings that failed earlier load again, and they fail: the notice says why', async () => {
+    const queryClient = createTestQueryClient();
+    await queryClient.prefetchQuery({
+      queryKey: queryKeys.myBookings,
+      queryFn: () => Promise.reject(new Error('offline')),
+    });
+    server.use(
+      http.get(api('/me/bookings'), async () => {
+        await delay(100);
+        return HttpResponse.error();
+      }),
+    );
+    renderPage(makeMe(), queryClient);
+    expect(screen.getByText('Loading your bookings')).toBeInTheDocument();
+    expect(await screen.findByText("We couldn't load your bookings.")).toBeInTheDocument();
+    expect(screen.getByText(/We couldn't reach the server/)).toBeInTheDocument();
+  });
+
+  it('"Couldn\'t refresh": a refetch on its own that works while Try again has focus: focus goes to the heading', async () => {
+    const { queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    server.resetHandlers();
+    within(status).getByRole('button', { name: 'Try again' }).focus();
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    await waitFor(() =>
+      expect(screen.queryByText(/^Couldn't refresh your bookings/)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'My bookings' })).toHaveFocus();
+  });
+
+  it('bookings that never loaded: Try again that works puts focus on the page heading', async () => {
+    let fail = true;
+    server.use(http.get(api('/me/bookings'), () => (fail ? HttpResponse.error() : undefined)));
+    const { user } = renderPage();
+    expect(await screen.findByText("We couldn't load your bookings.")).toBeInTheDocument();
+    fail = false;
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('list', { name: 'Upcoming bookings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'My bookings' })).toHaveFocus();
+  });
+
+  it('bookings that never loaded: Try again that fails says so and keeps focus on Try again', async () => {
+    server.use(http.get(api('/me/bookings'), () => HttpResponse.error()));
+    const { user } = renderPage();
+    expect(await screen.findByText("We couldn't load your bookings.")).toBeInTheDocument();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText("We still couldn't load your bookings.")).toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+  });
+});
+
 describe('MyBookingsPage — cancel your booking (S10)', () => {
   it('opens an inline panel, focuses "Keep it", cancels, toasts and updates the list', async () => {
     const { user } = renderPage();
@@ -398,6 +633,74 @@ describe('MyBookingsPage — cancel your booking (S10)', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
   });
 
+  /*
+   * Round 5b (same class as staff-r4-6): Escape closed the panel even when something else had
+   * already used it (the user menu marks its Escape used in the capture phase; a sheet, the install
+   * card). It now closes only on an Escape from inside the panel that nothing used.
+   */
+  it('an Escape something else already used (the user menu, a sheet) leaves the panel open (round 5b)', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    const keepIt = within(panel).getByRole('button', { name: 'Keep it' });
+    expect(keepIt).toHaveFocus();
+    // Another element takes this Escape first (as the user menu does, listening in the capture phase).
+    const usedElsewhere = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') event.preventDefault();
+    };
+    document.addEventListener('keydown', usedElsewhere, true);
+    try {
+      await user.keyboard('{Escape}');
+    } finally {
+      document.removeEventListener('keydown', usedElsewhere, true);
+    }
+    expect(screen.getByRole('group', { name: 'Cancel this booking?' })).toBeInTheDocument();
+    expect(keepIt).toHaveFocus();
+    // The next Escape, used by nothing, works like "Keep it".
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
+  it('the whole app: Escape that closes the user menu leaves the panel open (round 5b)', async () => {
+    const { user } = renderApp('/my-bookings', { persona: 'student_approved' });
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }, { timeout: 15_000 }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    const keepIt = within(panel).getByRole('button', { name: 'Keep it' });
+    expect(keepIt).toHaveFocus();
+    // Opened with a click that moves no focus (Safari): focus stays on "Keep it".
+    const menuButton = screen.getByRole('button', { name: /Account menu/ });
+    fireEvent.click(menuButton);
+    expect(menuButton).toHaveAttribute('aria-expanded', 'true');
+    expect(keepIt).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('group', { name: 'Cancel this booking?' })).toBeInTheDocument();
+    expect(keepIt).toHaveFocus();
+  });
+
+  it('an Escape from outside the panel leaves it open (round 5b)', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await screen.findByRole('group', { name: 'Cancel this booking?' });
+    const heading = screen.getByRole('heading', { level: 1, name: 'My bookings' });
+    heading.focus();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('group', { name: 'Cancel this booking?' })).toBeInTheDocument();
+  });
+
+  it('Escape inside the panel is marked used, so the install card or a sheet leaves it alone (round 5b)', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    // dispatchEvent answers false once a listener has called preventDefault.
+    const notUsed = fireEvent.keyDown(within(panel).getByRole('button', { name: 'Keep it' }), {
+      key: 'Escape',
+    });
+    expect(notUsed).toBe(false);
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
+  });
+
   it('keeps the panel open with the reason when the cancel fails for another reason', async () => {
     server.use(
       http.post(api('/bookings/:id/cancel'), () =>
@@ -410,6 +713,67 @@ describe('MyBookingsPage — cancel your booking (S10)', () => {
     await user.click(within(panel).getByRole('button', { name: 'Cancel booking' }));
     expect(await within(panel).findByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Cancel this booking?' })).toBeInTheDocument();
+  });
+});
+
+/*
+ * Raters, 22 Dec 2026: cancelling in a second tab a booking already cancelled in the first said
+ * "too late to cancel"; the thumbnail spilled out of its 56px column at 130% text; the two panel
+ * buttons did not fit side by side in the card's narrow column.
+ */
+describe('MyBookingsPage — second tab, larger text', () => {
+  it('a booking the office cancelled meanwhile says so, closes the panel and refreshes', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    // Cancelled by the office meanwhile: the mock API answers 409 BOOKING_ALREADY_CANCELLED.
+    for (const booking of db.bookings) {
+      if (booking.status === 'CONFIRMED') booking.status = 'CANCELLED_BY_ADMIN';
+    }
+    await user.click(within(panel).getByRole('button', { name: 'Cancel booking' }));
+    expect(await screen.findByText('This booking is already cancelled.')).toBeInTheDocument();
+    expect(screen.queryByText(/too late/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
+  });
+
+  // Review of #354 (23 Dec 2026): the student's own repeat cancel is idempotent (200), so a
+  // second tab, or a retry after a lost answer, reads as done, not as an error.
+  it('a booking the student already cancelled in another tab reads as cancelled', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    for (const booking of db.bookings) {
+      if (booking.status === 'CONFIRMED') booking.status = 'CANCELLED_BY_USER';
+    }
+    await user.click(within(panel).getByRole('button', { name: 'Cancel booking' }));
+    expect(await screen.findByText(/booking is cancelled\./)).toBeInTheDocument();
+    expect(screen.queryByText('This booking is already cancelled.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
+  });
+
+  it('sizes the picture column in rem, like the picture, so larger text cannot spill it', async () => {
+    renderPage();
+    const row = (await screen.findByRole('button', { name: 'Cancel' })).closest('li')!;
+    expect(row).toHaveClass('grid-cols-[3.5rem_minmax(0,1fr)]');
+  });
+
+  it('stacks "Cancel booking" and "Keep it" when the card column is narrow', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    expect(panel).toHaveClass('@container');
+    const buttons = within(panel).getByRole('button', { name: 'Keep it' }).parentElement!;
+    expect(buttons).toHaveClass('grid-cols-1', '@[17rem]:grid-cols-2');
+  });
+
+  it('gives the cancel panel the whole card width, under the picture too (320px at 130%)', async () => {
+    const { user } = renderPage();
+    const row = (await screen.findByRole('button', { name: 'Cancel' })).closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'Cancel' }));
+    const panel = await within(row).findByRole('group', { name: 'Cancel this booking?' });
+    // A direct part of the card's grid spanning both columns, not inside the narrow text column.
+    expect(panel.parentElement).toBe(row);
+    expect(panel).toHaveClass('col-span-2');
   });
 });
 

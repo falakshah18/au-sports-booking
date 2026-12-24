@@ -3,6 +3,9 @@
  * fires `vite:preloadError`. Reload once to pick up the new version. Never in a loop: a second
  * error within a minute is let through to the error screen.
  *
+ * Not offline either: a reload cannot fetch the file then, so the error screen says "You're
+ * offline" at once.
+ *
  * Not while the page is being left: when a tab navigates away, the browser aborts the file loads
  * still in flight and those aborts raise the same event. Reloading then would pull the person
  * back to the page they are leaving (and cancel the navigation they asked for).
@@ -19,6 +22,8 @@ interface Deps {
   now: () => number;
   /** Run `callback` after `ms`; `setTimeout` in the app. */
   schedule?: (callback: () => void, ms: number) => void;
+  /** The device says it has no network (`navigator.onLine` false). */
+  isOffline?: () => boolean;
 }
 
 export function reloadOnStaleChunk({
@@ -27,6 +32,7 @@ export function reloadOnStaleChunk({
   storage,
   now,
   schedule = (callback, ms) => void setTimeout(callback, ms),
+  isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false,
 }: Deps) {
   let leaving = false;
   const leave = () => {
@@ -41,6 +47,8 @@ export function reloadOnStaleChunk({
 
   target.addEventListener('vite:preloadError', (event) => {
     if (leaving) return;
+    // Offline a reload fetches nothing new: let the error reach the "You're offline" screen.
+    if (isOffline()) return;
     let last = 0;
     try {
       last = Number(storage.getItem(KEY) ?? 0);

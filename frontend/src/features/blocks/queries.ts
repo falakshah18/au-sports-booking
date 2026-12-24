@@ -13,12 +13,14 @@ import {
   previewBlockUpdate,
   updateBlock,
 } from '@/lib/api/endpoints';
+import { isApiError } from '@/lib/api/client';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type {
   BlockConflict,
   BlockInput,
   BlockListParams,
   BlockScope,
+  BlockUpdated,
   BlockUpdateInput,
   BlockUpdatePreview,
 } from '@/lib/api/types';
@@ -125,6 +127,30 @@ export function useCreateBlock() {
 }
 
 /** Edit one or more rows (one call per row when editing "only this day" of a multi-court block). */
+/**
+ * An edit of several rows (one per court) that failed after some were saved: each row is its own
+ * request, and the API saves each one on its own (its bookings cancelled and the students
+ * emailed), so the saved rows stay changed (review of #354, round 3, staff-r2-3).
+ */
+export class PartialUpdateError extends Error {
+  readonly reason: unknown;
+  /** The rows saved, with what each save cancelled. */
+  readonly saved: BlockUpdated[];
+  /** The row whose request failed: unchanged if the API answered, unknown if no answer came. */
+  readonly failedId: string;
+  /** The rows after it, never sent. */
+  readonly notSent: string[];
+
+  constructor(reason: unknown, saved: BlockUpdated[], failedId: string, notSent: string[]) {
+    super('The block was only partly changed.');
+    this.name = 'PartialUpdateError';
+    this.reason = reason;
+    this.saved = saved;
+    this.failedId = failedId;
+    this.notSent = notSent;
+  }
+}
+
 export function useUpdateBlocks() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -137,19 +163,86 @@ export function useUpdateBlocks() {
       input: Omit<BlockUpdateInput, 'confirm'>;
       scope: BlockScope;
     }) => {
-      const results = [];
-      for (const id of ids) results.push(await updateBlock(id, input, scope));
+      const results: BlockUpdated[] = [];
+      for (const [index, id] of ids.entries()) {
+        try {
+          results.push(await updateBlock(id, input, scope));
+        } catch (error) {
+          if (results.length === 0) throw error;
+          throw new PartialUpdateError(error, results, id, ids.slice(index + 1));
+        }
+      }
       return results;
     },
     onSettled: () => invalidateAfterBlockChange(queryClient),
   });
 }
 
+/** What a removal did: rows it removed, and rows already gone (someone else, another device). */
+export interface BlockRemoval {
+  deleted: number;
+  alreadyGone: number;
+}
+
+/**
+ * A removal that failed after some of it was already gone (removed by this attempt, an earlier
+ * one or someone else): the rest is still blocked.
+ */
+export class PartialRemovalError extends Error {
+  readonly reason: unknown;
+  readonly done: BlockRemoval;
+
+  constructor(reason: unknown, done: BlockRemoval) {
+    super('The block was only partly removed.');
+    this.name = 'PartialRemovalError';
+    this.reason = reason;
+    this.done = done;
+  }
+}
+
+/**
+ * Remove a card's rows. A row already gone (`404`) is skipped and the rest are still removed: the
+ * loop used to stop there and the sheet said "Block removed" while other rows stayed blocked.
+ *
+ * `scope: 'series'`: `ids` are the card's rows, the first being the anchor. The API removes every
+ * row of the series still to come from any one of them, but answers 404 when that row itself is
+ * gone (another Admin removed only that day). Then the list says which rows are left, and one of
+ * them removes the rest: one more request, not one per row.
+ */
 export function useDeleteBlocks() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ ids, scope }: { ids: string[]; scope: BlockScope }) => {
-      for (const id of ids) await deleteBlock(id, scope);
+    mutationFn: async ({
+      ids,
+      scope,
+    }: {
+      ids: string[];
+      scope: BlockScope;
+    }): Promise<BlockRemoval> => {
+      const done: BlockRemoval = { deleted: 0, alreadyGone: 0 };
+      const stopped = (error: unknown) =>
+        done.deleted + done.alreadyGone > 0 ? new PartialRemovalError(error, { ...done }) : error;
+      let left = ids;
+      while (left.length > 0) {
+        const [id, ...rest] = left;
+        try {
+          done.deleted += (await deleteBlock(id, scope)).deleted_count;
+          if (scope === 'series') return done;
+        } catch (error) {
+          if (!isApiError(error, 'NOT_FOUND')) throw stopped(error);
+          done.alreadyGone += 1;
+          if (scope === 'series' && rest.length > 0) {
+            const still = await listBlocks({}).catch((listError: unknown) => {
+              throw stopped(listError);
+            });
+            const present = new Set(still.map((block) => block.id));
+            left = rest.filter((other) => present.has(other));
+            continue;
+          }
+        }
+        left = rest;
+      }
+      return done;
     },
     onSettled: () => invalidateAfterBlockChange(queryClient),
   });

@@ -4,17 +4,20 @@ import { TOO_BIG_MESSAGE } from './imagePipeline';
 import { CONNECTION_MESSAGE, mapSubmitError } from './submitErrors';
 
 describe('mapSubmitError', () => {
-  it('puts file errors on the tiles, on the side the server names', () => {
+  it('puts file errors on the tiles, on the side the server names, with its words', () => {
+    // The server's sentence names the side and what to do (raters, 22 Dec 2026: the generic
+    // "JPEG, PNG or WebP under 5 MB" blamed the size and left out HEIC).
     expect(
       mapSubmitError(new ApiError(400, 'INVALID_ID_CARD_FILE', 'The back photo is not an image.')),
     ).toEqual({
       kind: 'photos',
       sides: ['back'],
-      message: 'Please upload a JPEG, PNG or WebP photo under 5 MB.',
+      message: 'The back photo is not an image.',
     });
-    expect(mapSubmitError(new ApiError(400, 'INVALID_ID_CARD_FILE', 'bad'))).toMatchObject({
+    expect(mapSubmitError(new ApiError(400, 'INVALID_ID_CARD_FILE', ''))).toEqual({
       kind: 'photos',
       sides: ['front', 'back'],
+      message: 'Please send a JPEG, PNG, WebP or HEIC photo under 5 MB.',
     });
     expect(mapSubmitError(new ApiError(413, 'PAYLOAD_TOO_LARGE', 'x'))).toMatchObject({
       kind: 'photos',
@@ -56,6 +59,26 @@ describe('mapSubmitError', () => {
       sides: ['front', 'back'],
       message: TOO_BIG_MESSAGE,
     });
+  });
+
+  it('marks only the side in details.side, whatever the message says', () => {
+    const error = new ApiError(
+      400,
+      'INVALID_ID_CARD_FILE',
+      "The front photo isn't a photo we can read. Please send a JPEG, PNG, WebP or HEIC photo.",
+      { side: 'front' },
+    );
+    expect(mapSubmitError(error)).toEqual({
+      kind: 'photos',
+      sides: ['front'],
+      message:
+        "The front photo isn't a photo we can read. Please send a JPEG, PNG, WebP or HEIC photo.",
+    });
+    // A hostile or unknown side is ignored: back to the words, then both.
+    const odd = new ApiError(400, 'INVALID_ID_CARD_FILE', 'The back photo is empty.', {
+      side: '<script>',
+    });
+    expect(mapSubmitError(odd)).toMatchObject({ sides: ['back'] });
   });
 
   it("finds the side in the API's own messages", () => {

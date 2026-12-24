@@ -7,19 +7,20 @@ Production: https://sportsbooking-ahduni.web.app. Google Cloud project `sportsbo
 ## Is it up?
 
 1. Open `/api/v1/health`. It should answer 200 with the database reported ok.
-2. Open the site. The sign-in page should load. "We couldn't reach the server" means the API or the proxy is down.
+2. Open the site. The sign-in page should load. "We couldn't reach the server" means the API or the proxy is down; "You're offline" means the device itself has no connection (23 Dec 2026).
 3. Cloud Console > Cloud Run > `api` > Logs. One JSON line per request.
 4. The wake-up job: `gcloud scheduler jobs describe worker-tick --location asia-south1` shows `lastAttemptTime` and no error. The api log shows `POST /api/v1/internal/tick` with 200 every minute. A 403 means `TICK_CALLER_EMAIL` or the audience does not match the job.
+5. Cloud Monitoring > Uptime checks: `api-health` checks `/api/v1/health` (path corrected on 23 Dec 2026; before that it checked the app page and could not fail).
 
 ## The API is down with "Billing disabled"
 
-This happened on 20 Dec 2026 (issue #310). A spend cap that Firebase generates for Cloud Run (₹100 a month) paused the service when spend reached ₹101. Billing > Budgets and caps: raise or remove the cap. The ₹500 budget alert is alerts only and stops nothing.
+This happened on 20 Dec 2026 (issue #310). A spend cap that Firebase generates for Cloud Run (₹100 a month) paused the service when spend reached ₹101. Billing > Budgets and caps: raise or remove the cap. It was lifted for December 2026 only, and a normal teaching month uses about ₹100–130 of Cloud Run before the free tier, so raise or remove it before 1 Jan 2027 (open item 52). The ₹500 budget alert is alerts only and stops nothing; the cost model advises about ₹1,500.
 
 ## Release
 
 Merging to `main` deploys by itself once every check for that commit has passed. How it works, the one-time setup and how to switch it off: [docs/07-operations/ci-cd.md](../docs/07-operations/ci-cd.md). By hand: `./deploy/gcp/deploy.sh` ([deploy/gcp/README.md](../deploy/gcp/README.md)).
 
-After a release: sign-in page loads, `/api/v1/health` answers 200, and the health response sends `Cache-Control: no-store`.
+After a release: sign-in page loads, `/api/v1/health` answers 200, and the health response sends `Cache-Control: no-store`. For a wider check, run the read-only live suite from `frontend/`: `pnpm exec playwright test -c playwright.live.config.ts` (add `--workers=1` on a slow machine; [testing-strategy.md](../docs/04-engineering/testing-strategy.md#live-cross-browser-suite-frontende2e-live-22-dec-2026)).
 
 ## Roll back
 
@@ -47,7 +48,7 @@ Done in the app by a Super admin: More > Sports & courts, Booking rules, Rules &
 
 ## Cost
 
-About $10 a month at the time of ADR-016, mostly Cloud SQL ([ADR-016](../docs/05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)). Not verified against a real bill.
+About ₹1,050 a month before GST (USD 11.36 at Mumbai list prices), almost all of it Cloud SQL; use adds ₹10–80 a month. Measured and priced on 22 Dec 2026 in the [cost model](../docs/07-operations/cost-model.md) ([PDF](../docs/07-operations/cost-model.pdf)), which also lists the billing clean-up still to do (open item 52). Not yet checked against a real bill.
 
 ## Who to call
 

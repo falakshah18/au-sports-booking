@@ -8,7 +8,10 @@ export type ButtonSize = 'md' | 'sm';
 const base =
   'relative inline-flex items-center justify-center gap-[9px] rounded-au font-semibold leading-tight ' +
   'transition-[background-color,border-color,color,filter] select-none text-center ' +
-  'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+  'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ' +
+  // Windows high contrast drops background colours, so a filled button lost its edge (raters,
+  // 22 Dec 2026): a border in the system button-text colour there, and nothing anywhere else.
+  'forced-colors:border forced-colors:border-[ButtonText]';
 
 const variants: Record<ButtonVariant, string> = {
   primary: 'bg-au-red text-white hover:bg-au-red-dark active:bg-au-red-dark',

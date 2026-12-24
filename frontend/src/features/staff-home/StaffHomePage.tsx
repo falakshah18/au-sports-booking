@@ -12,9 +12,11 @@ import {
 import { Link } from 'react-router';
 import { Permission } from '@/auth/permissions';
 import { useCan, useSession } from '@/auth/useSession';
-import { Banner, Button, Card, PageHeader, Skeleton } from '@/components/ui';
+import { Banner, Card, PageHeader, Skeleton } from '@/components/ui';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import type { StaffHomeSummary, StartingSoonSlot } from '@/lib/api/types';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import {
   formatDayHeading,
   formatTime,
@@ -45,13 +47,14 @@ export default function StaffHomePage() {
   const { me } = useSession();
   const canReviewIds = useCan(Permission.REVIEW_IDS);
   const canBlock = useCan(Permission.BLOCK_COURTS);
-  const { data: summary, isPending, isError, refetch, isRefetching } = useStaffHomeSummary();
+  const home = useStaffHomeSummary();
+  const { data: summary, isError, refetch } = home;
+  // Before the skeleton: the notice stays while its "Try again" runs.
+  const loadError = useLoadError(home);
 
   if (!me) return null;
 
-  if (isPending) return <HomeSkeleton />;
-
-  if (isError && !summary) {
+  if (loadError) {
     return (
       <>
         <PageHeader title={`Hello, ${firstName(me.full_name)}`} />
@@ -59,21 +62,13 @@ export default function StaffHomePage() {
           tone="danger"
           title="We couldn't load today's numbers."
           text="Check your connection and try again."
-          action={
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={RotateCw}
-              loading={isRefetching}
-              onClick={() => void refetch()}
-            >
-              Try again
-            </Button>
-          }
+          action={<RetryButton leadingIcon={RotateCw} onRetry={() => refetch()} />}
         />
       </>
     );
   }
+
+  if (!summary) return <HomeSkeleton />;
 
   const nextGames = summary.starting_soon?.slots.filter((g) => g.booked_count > 0) ?? [];
   const tasks = buildTasks(summary, { canReviewIds, canBlock });
@@ -97,15 +92,11 @@ export default function StaffHomePage() {
             title="Couldn't refresh"
             text="Showing the last numbers we got."
             action={
-              <Button
-                variant="secondary"
-                size="sm"
+              <RetryButton
                 leadingIcon={RotateCw}
-                loading={isRefetching}
-                onClick={() => void refetch()}
-              >
-                Try again
-              </Button>
+                onRetry={() => refetch()}
+                failedText="Still couldn't refresh."
+              />
             }
           />
         )}
@@ -144,7 +135,9 @@ export default function StaffHomePage() {
         <h2 id="home-right-now" className="mb-3 text-[1.0625rem] font-semibold text-ink">
           Right now
         </h2>
-        <ul className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3">
+        {/* Three tiles: three columns from a portrait tablet; on a phone the third takes the
+            whole row instead of leaving an empty cell (raters, 22 Dec 2026). */}
+        <ul className="grid grid-cols-2 gap-x-3 sm:grid-cols-3 md:gap-x-4">
           <StatTile
             icon={LandPlot}
             label="Courts in use"
@@ -162,6 +155,7 @@ export default function StaffHomePage() {
             label="Free times"
             value={summary.today.free_times_today}
             subtitle="still free to book today"
+            className="max-sm:col-span-2 max-sm:mt-3"
           />
         </ul>
       </section>
@@ -290,9 +284,9 @@ function HomeSkeleton() {
           <Skeleton key={i} className="h-44 rounded-au" />
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-28 rounded-au" />
+          <Skeleton key={i} className="h-28 rounded-au max-sm:last:col-span-2" />
         ))}
       </div>
     </div>

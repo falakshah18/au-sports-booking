@@ -22,7 +22,7 @@ import {
 } from './blockModel';
 import { ClashSummary } from './ClashSummary';
 import { CourtPicker } from './CourtPicker';
-import { useNewBlock } from './useNewBlock';
+import { useNewBlock, type NewBlockDraftStore } from './useNewBlock';
 import { whenErrorItems } from './whenErrors';
 import { WhenFields } from './WhenFields';
 
@@ -32,6 +32,8 @@ export interface NewBlockWizardProps {
   venueName: (venueId: number) => string;
   venueShortName: (venueId: number) => string;
   onClose: () => void;
+  /** The page's copy of the draft (kept when the screen turns and the panel takes over). */
+  store?: NewBlockDraftStore;
 }
 
 type Step = 1 | 2 | 3;
@@ -45,8 +47,8 @@ export function NewBlockWizard(props: NewBlockWizardProps) {
   return createPortal(<Wizard {...props} />, document.body);
 }
 
-function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockWizardProps) {
-  const block = useNewBlock(rules, onClose);
+function Wizard({ sports, rules, venueName, venueShortName, onClose, store }: NewBlockWizardProps) {
+  const block = useNewBlock(rules, onClose, store);
   const [step, setStep] = useState<Step>(1);
   const [tried, setTried] = useState<Record<Step, boolean>>({ 1: false, 2: false, 3: false });
   const [failedNext, setFailedNext] = useState(0);
@@ -96,8 +98,9 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
       aria-label="New block"
       className="fixed inset-0 z-40 flex flex-col bg-canvas"
     >
-      <header className="on-dark shrink-0 bg-au-red text-white">
-        <div className="flex h-appbar items-center gap-2 px-2">
+      {/* Safe areas: an iPhone held sideways puts the notch over the edges (raters, SA-IPH-01). */}
+      <header className="on-dark shrink-0 bg-au-red pt-[env(safe-area-inset-top)] text-white">
+        <div className="flex h-appbar items-center gap-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))]">
           <IconButton
             icon={ArrowLeft}
             label={step === 1 ? 'Close new block' : 'Back'}
@@ -117,7 +120,7 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
         />
       </header>
 
-      <div className="flex-1 overflow-y-auto px-4 pt-5 pb-6">
+      <div className="flex-1 overflow-y-auto pt-5 pr-[max(1rem,env(safe-area-inset-right))] pb-6 pl-[max(1rem,env(safe-area-inset-left))]">
         <h2
           ref={headingRef}
           tabIndex={-1}
@@ -203,7 +206,7 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
         )}
       </div>
 
-      <footer className="shrink-0 border-t border-line bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <footer className="shrink-0 border-t border-line bg-white pt-3 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
         {step < 3 ? (
           <Button fullWidth trailingIcon={ArrowRight} onClick={next}>
             {step === 1 ? 'Next: when' : 'Next: reason & check'}
@@ -215,8 +218,10 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
               variant={block.affectedCount > 0 && !block.refused ? 'danger' : 'primary'}
               leadingIcon={Ban}
               loading={block.saving}
-              disabled={Boolean(block.previewError)}
-              aria-disabled={block.checking || undefined}
+              // aria-disabled, not disabled: see NewBlockForm (focus stays on it).
+              aria-disabled={
+                block.checking || block.refused || Boolean(block.previewError) || undefined
+              }
               onClick={next}
             >
               {block.buttonLabel}

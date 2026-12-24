@@ -105,7 +105,8 @@ describe('booking under attack', () => {
     const { user, dialog } = await openSheet();
     const button = bookButton(dialog);
     await user.click(button);
-    await waitFor(() => expect(button).toBeDisabled());
+    // Busy, not `disabled`: it keeps focus while the request runs (22 Dec 2026, Button.tsx).
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
     expect(button).toHaveAttribute('aria-busy', 'true');
     await user.click(button);
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();

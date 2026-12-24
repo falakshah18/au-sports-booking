@@ -60,7 +60,7 @@ describe('a new privacy notice on /terms', () => {
     expect(router.state.location.pathname).toBe('/terms');
     expect(
       screen.getByText(
-        'The privacy notice has changed. Read it and agree before your next booking.',
+        'The privacy notice has changed. Read it and agree to carry on: booking and your bookings open again once you do.',
       ),
     ).toBeVisible();
     expect(screen.getByRole('link', { name: 'Read the privacy notice' })).toHaveAttribute(
@@ -191,6 +191,51 @@ describe('a new privacy notice on /terms', () => {
 
     // The 500 (not the 422) proves the page sent privacy_version.
     expect(await screen.findByText(/Stop here\.|went wrong/)).toBeVisible();
+  });
+});
+
+/*
+ * Raters, 22 Dec 2026: the "agree to the new privacy notice" block sat at the end of a 2,464px page
+ * of rules the student had already agreed to, and said "before your next booking" while every tab
+ * was blocked.
+ */
+describe('the agreement comes first when only the privacy notice changed', () => {
+  it('puts the agreement above the rules, with a link to the notice', async () => {
+    publishNotice();
+    renderApp('/terms', { persona: 'student_approved' });
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: 'Please agree to the new privacy notice',
+    });
+    const rules = screen.getByRole('list', { name: 'The rules' });
+    expect(heading.compareDocumentPosition(rules) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: LABEL }).compareDocumentPosition(rules)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(screen.queryByText(/before your next booking/)).not.toBeInTheDocument();
+  });
+
+  it('when the rules changed too, says so at the top and links to the agreement at the end', async () => {
+    publishNotice();
+    publishMockTerms(['Be kind.'], 'Sonia Mehta', new Date('2026-12-22T05:00:00Z'));
+    renderApp('/terms', { persona: 'student_approved' });
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: 'Please agree to the new rules and privacy notice',
+    });
+    const jump = screen.getByRole('link', { name: 'agree at the end of the page' });
+    expect(jump).toHaveAttribute('href', '#accept-terms-title');
+    const rules = screen.getByRole('list', { name: 'The rules' });
+    expect(jump.compareDocumentPosition(rules) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(rules.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('a new student still reads the rules first and agrees at the end', async () => {
+    renderApp('/terms', { persona: 'student_new' });
+    const heading = await screen.findByRole('heading', { level: 2 });
+    const rules = screen.getByRole('list', { name: 'The rules' });
+    expect(rules.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'agree at the end of the page' })).toBeNull();
   });
 });
 

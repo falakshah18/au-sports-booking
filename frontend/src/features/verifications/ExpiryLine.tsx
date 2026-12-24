@@ -1,8 +1,9 @@
 import { CalendarDays } from 'lucide-react';
-import { type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { Button, Input } from '@/components/ui';
 import type { AdminStudent } from '@/lib/api/types';
 import { formatShortDate } from '@/lib/time';
+import { focusWasLost } from './focus';
 import { latestVerifiedUntil, renewalLabel } from './verificationModel';
 
 export interface ExpiryLineProps {
@@ -35,6 +36,15 @@ export function ExpiryLine({
 }: ExpiryLineProps) {
   const suggested = student.proposed_verified_until;
   const chosen = value ?? suggested;
+  // "Change" goes away when tapped (review of #354, round 3): focus moves into the field it opens.
+  const ownRef = useRef<HTMLInputElement>(null);
+  const fieldRef = inputRef ?? ownRef;
+  const focusField = useRef(false);
+  useEffect(() => {
+    if (!editing || !focusField.current) return;
+    focusField.current = false;
+    if (focusWasLost()) fieldRef.current?.focus();
+  }, [editing, fieldRef]);
 
   return (
     <div className="flex flex-col gap-2">
@@ -51,14 +61,23 @@ export function ExpiryLine({
           ({value ? 'you picked this' : renewalLabel(suggested, minDate)})
         </span>
         {!editing && (
-          <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onEdit(true)}>
+          // -mr-4: the ghost padding, so "Change" ends on the content edge (raters, 22 Dec 2026).
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-mr-4 ml-auto"
+            onClick={() => {
+              focusField.current = true;
+              onEdit(true);
+            }}
+          >
             Change
           </Button>
         )}
       </div>
       {editing && (
         <Input
-          ref={inputRef}
+          ref={fieldRef}
           type="date"
           label="Access lasts until"
           hint="Everyone renews their ID check after this. Pick a different last day only if this student needs one."

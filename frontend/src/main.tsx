@@ -3,8 +3,9 @@ import '@fontsource/source-sans-3/latin-400.css';
 import '@fontsource/source-sans-3/latin-600.css';
 import '@fontsource/source-sans-3/latin-700.css';
 import './styles/index.css';
-// Catches `beforeinstallprompt` early, for "Install the app" on the sign-in page.
-import './features/auth/installPrompt';
+// Catches `beforeinstallprompt` early (it can fire before any page has loaded), for the install
+// popup and "Install the app" on the sign-in page.
+import './features/install/installPrompt';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';

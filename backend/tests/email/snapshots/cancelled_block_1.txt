@@ -8,7 +8,7 @@ The sports office blocked a court you had booked, so your booking was cancelled:
 
 Reason: “Inter-university tournament practice”
 
-These bookings don't count towards your daily limit, so you can book another time.
+This booking doesn't count towards your daily limit, so you can book another time.
 
 Book another time: https://sports.ahduni.edu.in/book
 

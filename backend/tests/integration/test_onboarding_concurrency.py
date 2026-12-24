@@ -69,8 +69,8 @@ async def _upload(committed_db: CommittedDb, storage: Path, student_id: uuid.UUI
             user,
             storage_root=storage,
             consent=True,
-            front=imaging.encode((64, 48), "JPEG"),
-            back=imaging.encode((64, 48), "PNG"),
+            front=imaging.encode((640, 480), "JPEG"),
+            back=imaging.encode((640, 480), "PNG"),
         )
 
 

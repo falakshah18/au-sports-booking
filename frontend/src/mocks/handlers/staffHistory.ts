@@ -33,6 +33,7 @@ import { db, isStaffBooking, type DbBooking } from '../db';
 import { findSport, findUser, findVenue } from '../rules';
 import { api, apiError, csvFile, guardCell, paginate } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
+import { exportFilename } from './exportFilename';
 
 const ts = (iso: string) => Date.parse(iso);
 const BOOKING_STATUSES: readonly BookingStatus[] = [
@@ -405,7 +406,7 @@ export const staffHistoryHandlers = [
             format === 'csv'
               ? 'text/csv; charset=utf-8'
               : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'Content-Disposition': `attachment; filename="au-sports-history_${from ?? 'start'}_${to ?? 'end'}.${format}"`,
+          'Content-Disposition': `attachment; filename="${exportFilename('history', from, to, format)}"`,
           'Cache-Control': 'no-store',
         },
       });

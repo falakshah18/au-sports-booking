@@ -1,24 +1,31 @@
 import { CalendarDays, Check, MapPin } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Banner, Button, Input, Radio, RadioGroup, useToast } from '@/components/ui';
+import { isApiError } from '@/lib/api/client';
 import { formatDate, hhmmToMinutes } from '@/lib/time';
+import { useLoadError } from '@/lib/useLoadError';
+import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   blockErrorText,
   blockReasonError,
   conflictButtonLabel,
   courtsLabel,
+  defaultEditChoice,
   editChanges,
   longShortDate,
   previewRefuses,
   reasonCounter,
+  scopeOptions,
   targetsFor,
   weekdaysPhrase,
   type BlockGroup,
   type BlockRules,
+  type ScopeChoice,
 } from './blockModel';
+import { PANEL_ACTIONS } from './BlockPanel';
 import { ClashSummary } from './ClashSummary';
 import { useDebouncedValue } from './hooks';
-import { useBlockUpdatePreview, useUpdateBlocks } from './queries';
+import { PartialUpdateError, useBlockUpdatePreview, useUpdateBlocks } from './queries';
 
 export interface EditBlockFormProps {
   group: BlockGroup;
@@ -33,12 +40,55 @@ export interface EditBlockFormProps {
  * affected); "Save" sends `confirm: true` with only the fields that changed, so the API keeps each
  * row's own value for the others (a day moved on its own stays where it is).
  */
+const listOf = (names: string[]) =>
+  new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(names);
+
+/**
+ * What an edit that failed part way did, court by court (review of #354, round 3, staff-r2-3).
+ * The API saves each court on its own, so the courts before the failure are changed (their
+ * bookings cancelled and the students emailed); the courts after it were never sent. The court
+ * that failed is unchanged when the API answered; with no answer (connection lost, a gateway
+ * timeout) it may have been saved, and the text says that instead of guessing.
+ */
+function partialEditText(error: PartialUpdateError, group: BlockGroup): string {
+  // A card of several days (days moved on their own, sent one by one): each court with its day.
+  const name = (id: string) => {
+    const row = group.rows.find((r) => r.id === id);
+    if (!row) return 'one court';
+    return group.dates.length > 1
+      ? `${row.venue_name} (${formatDate(row.block_date)})`
+      : row.venue_name;
+  };
+  const saved = error.saved.flatMap((r) => r.block_ids);
+  const cancelled = error.saved.reduce((n, r) => n + r.affected_bookings_count, 0);
+  const reason = blockErrorText(error.reason);
+  const answered =
+    isApiError(error.reason) &&
+    error.reason.status > 0 &&
+    ![502, 504].includes(error.reason.status);
+  const parts = [`Changed on ${listOf(saved.map(name))}.`];
+  if (cancelled > 0) {
+    parts.push(
+      `${cancelled} ${cancelled === 1 ? 'booking was' : 'bookings were'} cancelled there and the students emailed.`,
+    );
+  }
+  if (answered) {
+    parts.push(`Not changed on ${listOf([error.failedId, ...error.notSent].map(name))}: ${reason}`);
+  } else {
+    parts.push(`${name(error.failedId)} may not have changed: ${reason}`);
+    if (error.notSent.length > 0) parts.push(`Not changed on ${listOf(error.notSent.map(name))}.`);
+  }
+  return parts.join(' ');
+}
+
 export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFormProps) {
   const toast = useToast();
   const [start, setStart] = useState(group.start);
   const [end, setEnd] = useState(group.end);
   const [reason, setReason] = useState(group.reason);
-  const [choice, setChoice] = useState<'day' | 'all'>('all');
+  // The card's own days to start with; the whole of a split series only when picked (round 5).
+  const [choice, setChoice] = useState<ScopeChoice>(() => defaultEditChoice(group));
+  const options = scopeOptions(group);
   const update = useUpdateBlocks();
 
   const timesError =
@@ -54,40 +104,68 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   const liveTarget = timesError ? null : { ids, scope, input: timeChanges };
   const target = useDebouncedValue(liveTarget);
   const preview = useBlockUpdatePreview(target);
-  const count = preview.data?.affected_bookings_count ?? 0;
-  const refused = previewRefuses(preview.data);
+  // A failed check stays failed while it is checked again on its own (see useNewBlock, round 4).
+  const checkFailure = useLoadError(preview, JSON.stringify(target));
+  const previewError = preview.error ?? checkFailure;
+  const previewData = previewError ? undefined : preview.data;
+  const count = previewData?.affected_bookings_count ?? 0;
+  const refused = previewRefuses(previewData);
   const unchanged = Object.keys(changes).length === 0;
   // A failed clash check blocks the save too, as for a new block (useNewBlock): the server refused
   // these times, so saving would only add a second message under the first.
-  const previewFailed = Boolean(preview.error);
+  const previewFailed = Boolean(previewError);
   // The button is re-enabled by the next render, so a second click can arrive before it: this
-  // stops the duplicate PATCH without waiting for the state to catch up.
-  const submitting = useRef(false);
+  // stops the duplicate PATCH without waiting for the state to catch up (and frees itself when the
+  // save settles, whatever happened to the per-call callbacks).
+  const flight = useSingleFlight(update.isPending);
+  // Raters, 22 Dec 2026: while the new times overlapped another block the button read
+  // "Overlaps …" and still sent the save (409). A refusal, or a check that has not answered for
+  // these exact times yet, keeps it off too.
+  const checking =
+    liveTarget !== null &&
+    (JSON.stringify(liveTarget) !== JSON.stringify(target) || preview.isFetching);
+  const blocked = unchanged || checking || refused;
+
+  // From the tap until the save settles (`update.isPending` only arrives with a later render).
+  const saving = useRef(false);
+
+  /**
+   * A refused save's message is about the values it sent: any change clears it (raters). Never
+   * while a save is on its way: a reset then dropped the save's confirmation and closing (and its
+   * refusal), and left Save dead.
+   */
+  function changed<T>(set: (value: T) => void, value: T) {
+    if (!saving.current) update.reset();
+    set(value);
+  }
 
   function save() {
-    if (submitting.current || timesError || reasonError || unchanged || previewFailed) return;
-    submitting.current = true;
-    update.mutate(
-      { ids, scope, input: changes },
-      {
-        onSuccess: (results) => {
-          // What the save really cancelled (a booking may have come in after the check).
-          const cancelled = results.reduce((n, r) => n + r.affected_bookings_count, 0);
-          toast.show({
-            tone: 'success',
-            icon: Check,
-            message:
-              cancelled > 0
-                ? `Block changed. ${cancelled} ${cancelled === 1 ? 'booking was' : 'bookings were'} cancelled and the students emailed.`
-                : 'Block changed.',
-          });
-          onClose();
+    if (timesError || reasonError || blocked || previewFailed) return;
+    flight.run((release) => {
+      saving.current = true;
+      update.mutate(
+        { ids, scope, input: changes },
+        {
+          onSettled: () => {
+            saving.current = false;
+            release();
+          },
+          onSuccess: (results) => {
+            // What the save really cancelled (a booking may have come in after the check).
+            const cancelled = results.reduce((n, r) => n + r.affected_bookings_count, 0);
+            toast.show({
+              tone: 'success',
+              icon: Check,
+              message:
+                cancelled > 0
+                  ? `Block changed. ${cancelled} ${cancelled === 1 ? 'booking was' : 'bookings were'} cancelled and the students emailed.`
+                  : 'Block changed.',
+            });
+            onClose();
+          },
         },
-        onSettled: () => {
-          submitting.current = false;
-        },
-      },
-    );
+      );
+    });
   }
 
   return (
@@ -120,20 +198,17 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         </div>
       </dl>
 
-      {group.isSeries && (
+      {options.length > 0 && (
         <RadioGroup legend="Change which days?">
-          <Radio
-            name="edit-scope"
-            label={`Every day in this series (${group.dates.length} days)`}
-            checked={choice === 'all'}
-            onChange={() => setChoice('all')}
-          />
-          <Radio
-            name="edit-scope"
-            label={`Only ${formatDate(group.dates[0])}`}
-            checked={choice === 'day'}
-            onChange={() => setChoice('day')}
-          />
+          {options.map((option) => (
+            <Radio
+              key={option.value}
+              name="edit-scope"
+              label={option.label}
+              checked={choice === option.value}
+              onChange={() => changed(setChoice, option.value)}
+            />
+          ))}
         </RadioGroup>
       )}
 
@@ -143,7 +218,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
           type="time"
           value={start}
           step={rules.granularity * 60}
-          onChange={(e) => setStart(e.target.value)}
+          onChange={(e) => changed(setStart, e.target.value)}
           required
         />
         <Input
@@ -151,7 +226,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
           type="time"
           value={end}
           step={rules.granularity * 60}
-          onChange={(e) => setEnd(e.target.value)}
+          onChange={(e) => changed(setEnd, e.target.value)}
           required
         />
       </div>
@@ -161,21 +236,27 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         label="Reason students will see"
         value={reason}
         hint={reasonCounter(reason)}
-        onChange={(e) => setReason(e.target.value)}
+        onChange={(e) => changed(setReason, e.target.value)}
         error={reasonError}
         required
       />
 
       <ClashSummary
         idle={liveTarget === null}
-        preview={preview.data}
+        preview={previewData}
         loading={preview.isPending && liveTarget !== null}
-        error={preview.error}
+        error={previewError}
         variant="panel"
         venueName={venueName}
       />
 
-      {update.error ? (
+      {update.error instanceof PartialUpdateError ? (
+        <Banner
+          tone="danger"
+          title="Only part of the block was changed"
+          text={partialEditText(update.error, group)}
+        />
+      ) : update.error ? (
         <Banner
           tone="danger"
           title="The block wasn't changed"
@@ -183,7 +264,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         />
       ) : null}
 
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <div className={PANEL_ACTIONS}>
         <Button variant="secondary" onClick={onClose}>
           Cancel
         </Button>
@@ -192,11 +273,12 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
           variant={count > 0 && !refused ? 'danger' : 'primary'}
           leadingIcon={Check}
           loading={update.isPending}
-          disabled={previewFailed}
-          aria-disabled={unchanged || preview.isFetching || undefined}
+          // aria-disabled, not disabled: a check that fails after a failed save (offline) turned
+          // it off while it had focus, which drops focus to <body> (round 3).
+          aria-disabled={blocked || previewFailed || undefined}
         >
-          {refused && preview.data
-            ? conflictButtonLabel(preview.data.block_conflicts)
+          {refused && previewData
+            ? conflictButtonLabel(previewData.block_conflicts)
             : count > 0
               ? `Save & cancel ${count} ${count === 1 ? 'booking' : 'bookings'}`
               : 'Save changes'}

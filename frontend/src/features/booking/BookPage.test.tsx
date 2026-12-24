@@ -1,9 +1,10 @@
-import { act, configure, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@/lib/api';
+import { createQueryClient } from '@/lib/queryClient';
 import type { Me } from '@/lib/api/types';
 import { addDays } from '@/lib/time';
 import { mockToday } from '@/mocks/clock';
@@ -49,9 +50,8 @@ beforeEach(() => {
   ensureMockCsrfCookie();
 });
 
-function renderBook(path = '/book', me: Me = makeMe()) {
+function renderBook(path = '/book', me: Me = makeMe(), queryClient = createTestQueryClient()) {
   const user = userEvent.setup();
-  const queryClient = createTestQueryClient();
   const view = renderRoutes(
     [
       { path: '/book', element: <BookPage /> },
@@ -116,10 +116,10 @@ describe('BookPage — the board (S05)', () => {
 
     // The quota line, the venue line and today in the day strip.
     expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toBeInTheDocument();
-    expect(screen.getByText(byWholeText('1 left today'))).toBeInTheDocument();
+    expect(screen.getByText(byWholeText('1 Badminton booking left today'))).toBeInTheDocument();
     expect(screen.getByText('University Centre, Level 1')).toBeInTheDocument();
     expect(screen.getByText(byWholeText('5 courts · 15 free', 'SPAN'))).toBeInTheDocument();
-    expect(pressedDay()).toHaveAccessibleName(/^Today, \d+ \w+$/);
+    expect(pressedDay()).toHaveAccessibleName(/^Today \d+ \w+$/);
 
     // Whole-court bookings: never spots, players or "N left" on a slot.
     expect(board.textContent).not.toMatch(/spots?\b|\d+ left|players?/i);
@@ -154,10 +154,12 @@ describe('BookPage — the board (S05)', () => {
     ).not.toHaveAttribute('aria-disabled');
     expect(
       within(board).getByRole('button', {
-        name: "4:00 PM, Limit reached, Table 2, you've used your bookings for today",
+        name: "4:00 PM, Limit reached, Table 2, you've used your bookings for this sport on this day",
       }),
     ).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByText(byWholeText('Limit reached for today'))).toBeInTheDocument();
+    expect(
+      screen.getByText(byWholeText('Table tennis: limit reached for today')),
+    ).toBeInTheDocument();
     // The courts are called tables; limit cells are still free courts, so they count.
     expect(screen.getByText(byWholeText('2 tables · 7 free', 'SPAN'))).toBeInTheDocument();
   });
@@ -170,7 +172,7 @@ describe('BookPage — the board (S05)', () => {
         (_text, element) =>
           element?.tagName === 'P' &&
           element.textContent ===
-            'Court 1 and Court 2 are closed 6:00 – 7:00 PM for practice. Each slot is one hour. Tap a free time to book it.',
+            'Court 1 and Court 2 are closed 6:00 – 7:00 PM for practice. Each slot is one hour. Choose a free time to book it.',
       ),
     ).toBeInTheDocument();
   });
@@ -205,7 +207,7 @@ describe('BookPage — the board (S05)', () => {
     const tables = await findBoard('Table tennis');
     await user.click(
       within(tables).getByRole('button', {
-        name: "8:00 PM, Limit reached, Table 2, you've used your bookings for today",
+        name: "8:00 PM, Limit reached, Table 2, you've used your bookings for this sport on this day",
       }),
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -246,8 +248,10 @@ describe('BookPage — ?date= (Book another time from My bookings)', () => {
     await findBoard('Table tennis');
     expect(pressedDay()).toHaveAttribute('data-date', tomorrow);
     expect(sportTile('Table tennis')).toHaveAttribute('aria-pressed', 'true');
-    // Tomorrow's quota, said with tomorrow's date.
-    expect(await screen.findByText(byWholeText('1 left on Sat 12 Dec'))).toBeInTheDocument();
+    // Tomorrow's quota, said with tomorrow's date, for the sport (the limit is per sport).
+    expect(
+      await screen.findByText(byWholeText('1 Table tennis booking left on Sat 12 Dec')),
+    ).toBeInTheDocument();
   });
 
   it.each([
@@ -259,7 +263,44 @@ describe('BookPage — ?date= (Book another time from My bookings)', () => {
     renderBook(`/book?sport=1&date=${encodeURIComponent(date())}`, withWindow(3));
     await findBoard('Badminton');
     expect(pressedDay()).toHaveAttribute('data-date', mockToday());
-    expect(await screen.findByText(byWholeText('1 left today'))).toBeInTheDocument();
+    expect(
+      await screen.findByText(byWholeText('1 Badminton booking left today')),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('BookPage — tablets (640-1023 px)', () => {
+  it("show the day's bookings and the colour key under the board, not a half-empty page", async () => {
+    // From 640px: a Galaxy Tab S4 held upright is 712px wide (raters, 22 Dec 2026).
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) =>
+        ({
+          matches: query.includes('min-width: 640px'),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    renderBook();
+    const board = await findBoard();
+    const rail = screen.getByRole('complementary', { name: 'Your day and the colour key' });
+    expect(within(rail).getByRole('region', { name: 'What the times mean' })).toBeInTheDocument();
+    expect(board.compareDocumentPosition(rail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('BookPage — the page column (review of #354, student-10)', () => {
+  it('is the centred column My bookings and Profile use, and starts at the left on a desktop', async () => {
+    // 768-1023 px (an iPad upright): without it "Book a court" started 20px in while the other
+    // tabs' titles started about 69px in, so the title jumped sideways between the tabs.
+    renderBook();
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Book a court' });
+    const column = heading.closest('header')!.parentElement!;
+    // My bookings and Profile: `mx-auto max-w-2xl lg:mx-0`.
+    expect(column).toHaveClass('mx-auto', 'max-w-2xl', 'lg:mx-0');
+    // A desktop uses the whole width for the board and the rail.
+    expect(column).toHaveClass('lg:max-w-none');
   });
 });
 
@@ -289,7 +330,7 @@ describe('BookPage — day strip', () => {
     for (const day of days.slice(1)) {
       expect(day).toHaveAttribute('aria-disabled', 'true');
       expect(day).not.toHaveClass('bg-ink');
-      expect(day).toHaveAccessibleName(/^\w{3}, \d+ \w+, not open yet$/);
+      expect(day).toHaveAccessibleName(/^\w{3} \d+ \w+, not open yet$/);
     }
   });
 
@@ -320,7 +361,9 @@ describe('BookPage — day strip', () => {
     expect(days[1]).toHaveAttribute('aria-pressed', 'true');
     expect(days[0]).toHaveAttribute('aria-pressed', 'false');
     await waitFor(() => expect(asked).toContain(tomorrow));
-    expect(await screen.findByText(byWholeText('1 left on Sat 12 Dec'))).toBeInTheDocument();
+    expect(
+      await screen.findByText(byWholeText(/^1 .+ booking left on Sat 12 Dec$/)),
+    ).toBeInTheDocument();
     // Tomorrow nothing is over yet, so there is nothing to fold.
     expect(screen.queryByRole('button', { name: /^Earlier times/ })).not.toBeInTheDocument();
   });
@@ -353,7 +396,9 @@ describe('BookPage — day strip', () => {
 
     release();
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
-    expect(await screen.findByText(byWholeText('1 left on Sat 12 Dec'))).toBeInTheDocument();
+    expect(
+      await screen.findByText(byWholeText(/^1 .+ booking left on Sat 12 Dec$/)),
+    ).toBeInTheDocument();
   });
 });
 
@@ -419,13 +464,53 @@ describe('BookPage — booking (S06, S07)', () => {
     expect(await findSlotCell(FOUR_PM)).not.toHaveAttribute('aria-disabled');
   });
 
+  /*
+   * Review of #354 (student-1): the toast's Undo kept the closure of the render where Book was
+   * tapped, when "You're in!" was not showing yet, so it never asked for focus; the toast then
+   * went and focus fell to <body>.
+   */
+  it('Undo in the toast on "You\'re in!" puts focus on the court just freed, never <body>', async () => {
+    const { user } = renderBook();
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await screen.findByRole('heading', { name: "You're in!" });
+    screen.getByRole('button', { name: 'Undo' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('Undo in the toast after Done (on the board) also puts focus on the court just freed', async () => {
+    const { user } = renderBook();
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    await findSlotCell('4:00 PM, Yours, Court 1');
+    screen.getByRole('button', { name: 'Undo' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
+  });
+
+  it('"Undo booking" on "You\'re in!" also puts focus on the court just freed', async () => {
+    const { user } = renderBook();
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await screen.findByRole('heading', { name: "You're in!" });
+    await user.click(screen.getByRole('button', { name: /^Undo booking/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
+  });
+
   it('"Done" goes back to the board, where the court now reads "Yours"', async () => {
     const { user } = renderBook();
     const dialog = await openSheet(user);
     await user.click(bookButton(dialog));
     await user.click(await screen.findByRole('button', { name: 'Done' }));
     expect(await findSlotCell('4:00 PM, Yours, Court 1')).toHaveAttribute('data-state', 'mine');
-    expect(await screen.findByText(byWholeText('Limit reached for today'))).toBeInTheDocument();
+    expect(
+      await screen.findByText(byWholeText('Badminton: limit reached for today')),
+    ).toBeInTheDocument();
   });
 
   it('hides Undo when self-cancellation is turned off', async () => {
@@ -556,6 +641,26 @@ describe('BookPage — other booking errors keep the student on the board', () =
 });
 
 describe('BookPage — states', () => {
+  it('a failed background refresh of the sports keeps the board, with no error page over it', async () => {
+    // The app's queries use networkMode 'always': offline, or a failed refetch on focus, sets
+    // isError while the sports are still there. That must not swap the board for an error.
+    const { queryClient } = renderBook();
+    await findSlotCell(FOUR_PM);
+    server.use(http.get(api('/sports'), () => HttpResponse.error()));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.sports }));
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.sports)?.status).toBe('error'));
+    expect(screen.queryByText("We couldn't load the sports.")).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: FOUR_PM })).toBeInTheDocument();
+    expect(sportTile('Badminton')).toBeInTheDocument();
+  });
+
+  it('sports that never loaded still say so, with Try again', async () => {
+    server.use(http.get(api('/sports'), () => HttpResponse.error()));
+    renderBook();
+    expect(await screen.findByText("We couldn't load the sports.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
   it('keeps the board and offers Try again when a poll fails', async () => {
     const { user, queryClient } = renderBook();
     await findSlotCell(FOUR_PM);
@@ -569,6 +674,73 @@ describe('BookPage — states', () => {
     server.resetHandlers();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument());
+  });
+
+  /*
+   * Review of #354: polling pauses while offline, so no failed poll says "Couldn't refresh" any
+   * more. The board says it is offline instead, and refreshes when the network is back.
+   */
+  it('offline, says so over the last times instead of failing every 15 s; back online it refreshes', async () => {
+    const asked: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (new URL(request.url).pathname.endsWith('/slots')) asked.push(request.url);
+    });
+    try {
+      // The app's own client (networkMode 'always', refetchOnReconnect), not the tests' default
+      // (review of #354, student-13: this test could not fail).
+      renderBook('/book', makeMe(), createQueryClient());
+      await findSlotCell(FOUR_PM);
+      act(() => onlineManager.setOnline(false));
+      const line = await screen.findByText(
+        "You're offline — showing times from 2:20 PM. They update when you're back online.",
+      );
+      expect(line.closest('[role="status"]')).not.toBeNull();
+      expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument();
+      // The last times stay on the board.
+      expect(screen.getByRole('button', { name: FOUR_PM })).toBeInTheDocument();
+
+      // Meanwhile someone books Court 1 at 4 PM, and the times on screen grow older than the
+      // grid's 5 seconds.
+      db.bookings.push({
+        id: 'b-while-offline',
+        user_id: db.users.find((u) => u.role === 'student' && u.id !== 'u-student-approved')!.id,
+        venue_id: 1,
+        sport_id: 1,
+        booking_date: mockToday(),
+        start_time: `${mockToday()}T16:00:00+05:30`,
+        end_time: `${mockToday()}T17:00:00+05:30`,
+        status: 'CONFIRMED',
+        cancellation_reason: null,
+        spot_no: 1,
+        created_at: `${mockToday()}T14:21:00+05:30`,
+      });
+      vi.setSystemTime(Date.now() + 6_000);
+      const whileOffline = asked.length;
+
+      act(() => onlineManager.setOnline(true));
+      await waitFor(() => expect(screen.queryByText(/You're offline/)).not.toBeInTheDocument());
+      // Back online the board asks again at once (no 15 s wait) and shows the court as booked.
+      expect(await findSlotCell(bookedCell('4:00 PM', 'Court 1'))).toBeInTheDocument();
+      expect(asked.length).toBeGreaterThan(whileOffline);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('offline wins over a failed poll: one line, about being offline', async () => {
+    const { queryClient } = renderBook();
+    try {
+      await findSlotCell(FOUR_PM);
+      server.use(http.get(api('/slots'), () => HttpResponse.error()));
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+      expect(await screen.findByText(/Couldn't refresh/)).toBeInTheDocument();
+      act(() => onlineManager.setOnline(false));
+      expect(await screen.findByText(/^You're offline — showing times from/)).toBeInTheDocument();
+      expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('offers Try again when the times never load, and shows them once they do', async () => {
@@ -723,11 +895,13 @@ describe('BookPage — desktop (SD01)', () => {
     expect(within(board).getByRole('button', { name: FOUR_PM })).not.toHaveAttribute(
       'aria-disabled',
     );
-    expect(screen.getByText(/Click a free time to book it\./)).toBeInTheDocument();
-    expect(screen.queryByText(/Tap a free time/)).not.toBeInTheDocument();
+    // The same words on every screen: "Click" showed on touch iPads (raters, 22 Dec 2026).
+    expect(screen.getByText(/Choose a free time to book it\./)).toBeInTheDocument();
 
     const rail = screen.getByRole('complementary', { name: 'Your day and the colour key' });
-    expect(await within(rail).findByText('5:00 – 6:00 PM · Table 1')).toBeInTheDocument();
+    expect(
+      await within(rail).findByText(byWholeText('5:00 – 6:00 PM · Table 1')),
+    ).toBeInTheDocument();
     expect(within(rail).getByText('Table tennis · Whole court')).toBeInTheDocument();
     expect(within(rail).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(within(rail).getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
@@ -748,11 +922,397 @@ describe('BookPage — desktop (SD01)', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
 
     const rail = screen.getByRole('complementary', { name: 'Your day and the colour key' });
-    const row = (await within(rail).findByText('4:00 – 5:00 PM · Court 1')).closest('li')!;
+    const row = (await within(rail).findByText(byWholeText('4:00 – 5:00 PM · Court 1'))).closest(
+      'li',
+    )!;
     await user.click(within(row).getByRole('button', { name: 'Cancel' }));
     const sheet = await screen.findByRole('alertdialog', { name: 'Cancel your 4:00 PM booking?' });
     await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel it' }));
     expect(await screen.findByText('Your 4:00 PM booking is cancelled.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  // Round 5 (student-r4-2 / shared-r4-1): the toast put focus back where it came from (this rail
+  // Cancel, which the undo then removes) and undo() then saw no lost focus: it ended on <body>,
+  // not on the court just freed. undo() alone owns focus now.
+  it("Undo reached from the rail's Cancel: focus goes to the court just freed, not <body> (round 5)", async () => {
+    desktop();
+    const { user } = renderBook();
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    const rail = screen.getByRole('complementary', { name: 'Your day and the colour key' });
+    const row = (await within(rail).findByText(byWholeText('4:00 – 5:00 PM · Court 1'))).closest(
+      'li',
+    )!;
+    within(row).getByRole('button', { name: 'Cancel' }).focus();
+    screen.getByRole('button', { name: 'Undo' }).focus(); // Tab from the rail's Cancel
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus();
+  });
+
+  /* Trying to break the one owner of focus for Undo (round 5). */
+  async function bookAndDone(user: ReturnType<typeof userEvent.setup>) {
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    return findSlotCell('4:00 PM, Yours, Court 1');
+  }
+
+  it('Undo, then focus moved elsewhere while it runs: focus stays there once it is through', async () => {
+    const { user } = renderBook();
+    await bookAndDone(user);
+    server.use(
+      http.post(api('/bookings/:id/cancel'), async () => {
+        await delay(300);
+        return undefined;
+      }),
+    );
+    screen.getByRole('button', { name: 'Undo' }).focus();
+    await user.keyboard('{Enter}');
+    // Straight away, while the request runs: on the court, not <body>.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^4:00 PM, Yours, Court 1/ })).toHaveFocus(),
+    );
+    const tile = sportTile('Squash');
+    tile.focus();
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(tile).toHaveFocus();
+  });
+
+  it('Undo clicked while focus is elsewhere (Safari: a click moves no focus): focus stays there', async () => {
+    const { user } = renderBook();
+    await bookAndDone(user);
+    const tile = sportTile('Squash');
+    tile.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(tile).toHaveFocus();
+  });
+
+  it('Undo that fails: the error says so and focus stays on the court (never <body>)', async () => {
+    const { user } = renderBook();
+    await bookAndDone(user);
+    server.use(http.post(api('/bookings/:id/cancel'), () => apiError(500, 'SERVER_ERROR', 'x')));
+    screen.getByRole('button', { name: 'Undo' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(/Something went wrong on our side/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^4:00 PM, Yours, Court 1/ })).toHaveFocus();
+  });
+});
+
+/*
+ * Review of #354, round 3: a control that removes itself (Undo in a toast, Dismiss on a notice,
+ * Try again on a notice or an error) must leave keyboard focus somewhere sensible, never on
+ * <body>, and never behind an open sheet; a Try again that fails must say so.
+ */
+describe('BookPage — controls that go away keep focus on the page (round 3)', () => {
+  it('Undo in the toast inside an open confirm sheet keeps focus in the sheet (student-r2-1)', async () => {
+    db.settings.default_daily_quota = 3; // so a second court can be booked
+    const { user } = renderBook();
+    let dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    // Within the toast's 10 s, the student opens another court: the toast moves into its sheet.
+    dialog = await openSheet(user, freeCell('8:00 PM', 'Court 1'));
+    const undo = await within(dialog).findByRole('button', { name: 'Undo' });
+    undo.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    // Nothing behind the sheet took focus, and the sheet is still for 8 PM.
+    expect(screen.getByRole('button', { name: FOUR_PM })).not.toHaveFocus();
+    expect(bookButton(dialog)).toHaveAccessibleName(/^Book Court 1, 8–9 PM/);
+  });
+
+  it("Undo in the toast inside the rail's cancel sheet keeps focus in that sheet (desktop, student-r2-1)", async () => {
+    desktop();
+    db.settings.default_daily_quota = 3;
+    const { user } = renderBook();
+    let dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    dialog = await openSheet(user, freeCell('8:00 PM', 'Court 1'));
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    // The rail's Cancel for 4 PM: the 8 PM booking's toast moves into its sheet.
+    const rail = screen.getByRole('complementary', { name: 'Your day and the colour key' });
+    const fourPm = await waitFor(() => {
+      const row = within(rail)
+        .getAllByRole('listitem')
+        .find((item) => item.textContent?.includes('4:00 – 5:00 PM · Court 1'));
+      expect(row).toBeDefined();
+      return row!;
+    });
+    await user.click(within(fourPm).getByRole('button', { name: 'Cancel' }));
+    const sheet = await screen.findByRole('alertdialog', { name: /Cancel your 4/ });
+    const undo = await within(sheet).findByRole('button', { name: 'Undo' });
+    undo.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
+    expect(screen.getByRole('alertdialog', { name: /Cancel your 4/ })).toBe(sheet);
+  });
+
+  it('Dismiss on the notice above the board puts focus on the page heading', async () => {
+    setSimulateRace(true);
+    const { user } = renderBook();
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await screen.findByText('Sorry, someone just booked that court.');
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText('Sorry, someone just booked that court.')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus();
+  });
+
+  it('"Couldn\'t refresh" on the board: Try again that works puts focus on the page heading, not <body>', async () => {
+    const { user, queryClient } = renderBook();
+    await findSlotCell(FOUR_PM);
+    server.use(http.get(api('/slots'), () => apiError(500, 'SERVER_ERROR', 'x')));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+    const line = await screen.findByText(/Couldn't refresh — showing times from 2:20 PM/);
+    const status = line.closest('[role="status"]')!;
+    server.resetHandlers();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus();
+    expect(within(screen.getByRole('table')).getByRole('button', { name: FOUR_PM })).toBeVisible();
+    // The live region stays on the page (empty), so the next problem is read out.
+    expect(status).toBeInTheDocument();
+    expect(status).toHaveTextContent('');
+  });
+
+  it('"Couldn\'t refresh" on the board: Try again that fails says so in the same live region', async () => {
+    const { user, queryClient } = renderBook();
+    await findSlotCell(FOUR_PM);
+    server.use(http.get(api('/slots'), () => apiError(500, 'SERVER_ERROR', 'x')));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+    const line = await screen.findByText(/Couldn't refresh — showing times from 2:20 PM/);
+    const status = line.closest('[role="status"]')!;
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(status).toHaveTextContent(/^Still couldn't refresh/));
+    expect(tryAgain).toHaveFocus();
+  });
+
+  it('times that never loaded: Try again that works puts focus on the page heading', async () => {
+    let fail = true;
+    server.use(http.get(api('/slots'), () => (fail ? HttpResponse.error() : undefined)));
+    const { user } = renderBook();
+    expect(await screen.findByText("We couldn't load the times.")).toBeInTheDocument();
+    fail = false;
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await findSlotCell(FOUR_PM)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus(),
+    );
+  });
+
+  it('times that never loaded: Try again that fails says so', async () => {
+    server.use(http.get(api('/slots'), () => HttpResponse.error()));
+    const { user } = renderBook();
+    expect(await screen.findByText("We couldn't load the times.")).toBeInTheDocument();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText("We still couldn't load the times.")).toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+  });
+
+  it('sports that never loaded: Try again that works puts focus on the page heading', async () => {
+    let fail = true;
+    server.use(http.get(api('/sports'), () => (fail ? HttpResponse.error() : undefined)));
+    const { user } = renderBook();
+    expect(await screen.findByText("We couldn't load the sports.")).toBeInTheDocument();
+    fail = false;
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await findSlotCell(FOUR_PM)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus(),
+    );
+  });
+
+  it('sports that never loaded: Try again that fails says so', async () => {
+    server.use(http.get(api('/sports'), () => HttpResponse.error()));
+    const { user } = renderBook();
+    expect(await screen.findByText("We couldn't load the sports.")).toBeInTheDocument();
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText("We still couldn't load the sports.")).toBeInTheDocument();
+  });
+});
+
+/*
+ * Review of #354, round 4 (student-r3-2, student-r3-5): the grid keeps the last sport's or day's
+ * board while the next one loads (`keepPreviousData`). After a switch whose times failed, Try
+ * again, a poll, the network coming back or a refocus put that old board back in place of the
+ * notice while it ran: the focused Try again went with it, and a second failure left focus on
+ * <body>. The notice now stays until the times are in, and focus never falls to <body>.
+ */
+describe('BookPage — times that fail after a switch of sport (round 4)', () => {
+  const ttFails = (ms = 150) =>
+    http.get(api('/slots'), async ({ request }) => {
+      if (new URL(request.url).searchParams.get('sport_id') === '1') return undefined;
+      await delay(ms);
+      return HttpResponse.error();
+    });
+  const ttTile = () =>
+    within(screen.getByRole('group', { name: 'Sport' })).getByRole('button', {
+      name: /Table tennis/,
+    });
+
+  async function switchToFailingSport(user: ReturnType<typeof userEvent.setup>) {
+    await findSlotCell(FOUR_PM);
+    server.use(ttFails());
+    await user.click(ttTile());
+    expect(await screen.findByText("We couldn't load the times.")).toBeInTheDocument();
+    return screen.getByRole('button', { name: 'Try again' });
+  }
+
+  it('Try again that fails: the notice stays while it runs (not the last board) and keeps focus', async () => {
+    const { user } = renderBook();
+    const tryAgain = await switchToFailingSport(user);
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    // While it runs: the notice and its (busy) button, not Badminton's board.
+    expect(screen.getByText("We couldn't load the times.")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: FOUR_PM })).not.toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+    expect(await screen.findByText("We still couldn't load the times.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+  });
+
+  it('Try again that works: the new sport’s board, focus on the page heading', async () => {
+    const { user } = renderBook();
+    const tryAgain = await switchToFailingSport(user);
+    server.resetHandlers();
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    expect(await findBoard('Table tennis')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus();
+  });
+
+  it('a refetch on its own (a poll, the network back, a refocus) keeps the notice while it runs', async () => {
+    const { user, queryClient } = renderBook();
+    const tryAgain = await switchToFailingSport(user);
+    tryAgain.focus();
+    const refetch = act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(screen.getByText("We couldn't load the times.")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: FOUR_PM })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+    await refetch;
+    expect(await screen.findByText("We couldn't load the times.")).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('a refetch on its own that works while Try again has focus: focus goes to the heading', async () => {
+    const { user, queryClient } = renderBook();
+    const tryAgain = await switchToFailingSport(user);
+    server.resetHandlers();
+    tryAgain.focus();
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+    expect(await findBoard('Table tennis')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus();
+  });
+
+  /*
+   * Round 5 (student-r4-1): a failure from before counted as one now. TanStack keeps the error
+   * count when it asks again, so a page that opened (or a sport picked again) while the request
+   * ran showed "We couldn't load…" before anything had failed. Only a failure this page has shown
+   * stays up while it is asked for again.
+   */
+  it('sports that failed elsewhere (Profile) and load again: the skeleton, not the notice (round 5)', async () => {
+    const queryClient = createTestQueryClient();
+    await queryClient.prefetchQuery({
+      queryKey: queryKeys.sports,
+      queryFn: () => Promise.reject(new Error('offline')),
+    });
+    expect(queryClient.getQueryState(queryKeys.sports)?.status).toBe('error');
+    server.use(
+      http.get(api('/sports'), async () => {
+        await delay(200);
+        return undefined;
+      }),
+    );
+    renderBook('/book', makeMe(), queryClient);
+    expect(screen.getByText('Loading times')).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load the sports.")).not.toBeInTheDocument();
+    expect(await findSlotCell(FOUR_PM)).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load the sports.")).not.toBeInTheDocument();
+  });
+
+  it('a sport whose times failed earlier, picked again: the last board while they load, not the notice (round 5)', async () => {
+    const { user } = renderBook();
+    await switchToFailingSport(user);
+    await user.click(sportTile('Badminton'));
+    expect(await findSlotCell(FOUR_PM)).toBeInTheDocument();
+    server.resetHandlers();
+    server.use(
+      http.get(api('/slots'), async () => {
+        await delay(200);
+        return undefined;
+      }),
+    );
+    await user.click(ttTile());
+    expect(screen.queryByText("We couldn't load the times.")).not.toBeInTheDocument();
+    expect(await findBoard('Table tennis')).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load the times.")).not.toBeInTheDocument();
+  });
+
+  // TanStack cancels the first sport's request as the sport changes, so this passed before too; the
+  // rule itself (Try again belongs to the sport it was pressed for) is in useTryAgain.test.tsx.
+  it('Try again on one sport, then another sport picked while it runs: that one loads, with no notice (round 5)', async () => {
+    const { user } = renderBook();
+    const tryAgain = await switchToFailingSport(user);
+    server.resetHandlers();
+    server.use(
+      http.get(api('/slots'), async ({ request }) => {
+        const sportId = new URL(request.url).searchParams.get('sport_id');
+        if (sportId === '1') return undefined;
+        await delay(400);
+        return sportId === '4' ? undefined : HttpResponse.error();
+      }),
+    );
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    await user.click(sportTile('Squash'));
+    expect(screen.queryByText("We couldn't load the times.")).not.toBeInTheDocument();
+    expect(await findBoard('Squash')).toBeInTheDocument();
+    // The first sport's retry ends (it fails): it says nothing about Squash.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 450)));
+    expect(screen.queryByText(/couldn't load the times/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Still couldn't/)).not.toBeInTheDocument();
+    expect(await findBoard('Squash')).toBeInTheDocument();
+  });
+
+  it('sports that never loaded: a refetch on its own keeps the notice, not a skeleton', async () => {
+    server.use(
+      http.get(api('/sports'), async () => {
+        await delay(150);
+        return HttpResponse.error();
+      }),
+    );
+    const { queryClient } = renderBook();
+    expect(await screen.findByText("We couldn't load the sports.")).toBeInTheDocument();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    const refetch = act(() => queryClient.refetchQueries({ queryKey: queryKeys.sports }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(screen.getByText("We couldn't load the sports.")).toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+    await refetch;
+    expect(tryAgain).toHaveFocus();
   });
 });

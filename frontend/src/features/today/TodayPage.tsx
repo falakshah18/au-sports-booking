@@ -1,5 +1,6 @@
-import { ChevronLeft, ChevronRight, Radio, RotateCw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { onlineManager } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight, Radio, RotateCw, WifiOff } from 'lucide-react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Permission } from '@/auth/permissions';
 import { useCan } from '@/auth/useSession';
 import {
@@ -13,8 +14,10 @@ import {
   type SegmentedOption,
 } from '@/components/ui';
 import { POLL_STAFF_LIVE_MS } from '@/lib/constants';
-import { formatDayHeading, formatTimeShort } from '@/lib/time';
+import { formatDayHeading, formatTime, formatTimeShort } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery, WIDE_QUERY } from '@/lib/useMediaQuery';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import {
   boardColumns,
   courtLabel,
@@ -36,6 +39,19 @@ type SportFilter = number | 'all';
 /** Hours before "Now" shown on the desktop board until "Show earlier times" is pressed. */
 const EARLIER_HOURS_SHOWN = 2;
 
+/** Tailwind `sm`: a portrait tablet shows the date line and the player search (raters 22 Dec). */
+const TABLET_QUERY = '(min-width: 640px)';
+
+const subscribeOnline = (onChange: () => void) => onlineManager.subscribe(() => onChange());
+/** Is the device online, as TanStack Query sees it (it pauses polling while offline)? */
+function useOnline(): boolean {
+  return useSyncExternalStore(
+    subscribeOnline,
+    () => onlineManager.isOnline(),
+    () => true,
+  );
+}
+
 /**
  * AD02 / AD11 (desktop) and AM02 / AM03 / AM12 (mobile) — Today, the live view of today's games.
  * Desktop: courts × hours board with a roster panel. Mobile: Now / Next / Later game cards with a
@@ -45,7 +61,15 @@ export default function TodayPage() {
   const canManage = useCan(Permission.MANAGE_BOOKINGS);
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const isWide = useMediaQuery(WIDE_QUERY);
-  const { data: board, isPending, isError, refetch, isRefetching, dataUpdatedAt } = useTodayBoard();
+  const isTablet = useMediaQuery(TABLET_QUERY);
+  const online = useOnline();
+  const boardQuery = useTodayBoard();
+  const { data: board, isError, refetch, dataUpdatedAt, fetchStatus } = boardQuery;
+  // Before the skeleton: the notice stays while its "Try again" runs.
+  const loadError = useLoadError(boardQuery);
+  // Offline, polling pauses silently: say so, instead of "updates every 15 seconds" over old data
+  // (raters, 22 Dec 2026).
+  const offline = !online || fetchStatus === 'paused';
   const nowMs = useServerNow(board?.server_time, dataUpdatedAt);
   const actions = useRosterActions();
   const [sport, setSport] = useState<SportFilter>('all');
@@ -53,7 +77,7 @@ export default function TodayPage() {
   const [hourTab, setHourTab] = useState<HourTab>('now');
   const [showEarlier, setShowEarlier] = useState(false);
   /** The board cell that opened the desktop panel: focus returns there when the panel closes. */
-  const rosterTrigger = useRef<HTMLButtonElement | null>(null);
+  const rosterTrigger = useRef<HTMLElement | null>(null);
   const rosterWasOpen = useRef(false);
   const focusSlot = selected;
   const selectedOnBoard =
@@ -81,8 +105,7 @@ export default function TodayPage() {
     if (document.activeElement === document.body) rosterTrigger.current?.focus();
   }, [isWide, desktopRosterOpen]);
 
-  if (isPending) return <TodaySkeleton />;
-  if (isError && !board) {
+  if (loadError) {
     return (
       <>
         <PageHeader title="Today" />
@@ -90,21 +113,13 @@ export default function TodayPage() {
           tone="danger"
           title="We couldn't load today's games."
           text="Check your connection and try again."
-          action={
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={RotateCw}
-              loading={isRefetching}
-              onClick={() => void refetch()}
-            >
-              Try again
-            </Button>
-          }
+          action={<RetryButton leadingIcon={RotateCw} onRetry={() => refetch()} />}
         />
       </>
     );
   }
+
+  if (!board) return <TodaySkeleton />;
 
   const sports = [...new Map(board.venues.map((v) => [v.sport_id, v.sport_name])).entries()];
   const courts = sport === 'all' ? board.venues : board.venues.filter((v) => v.sport_id === sport);
@@ -123,7 +138,8 @@ export default function TodayPage() {
       : null;
   const closeRoster = () => setSelected(null);
 
-  function pickFromSearch(slot: SelectedSlot) {
+  function pickFromSearch(slot: SelectedSlot, from: HTMLInputElement | null) {
+    rosterTrigger.current = from;
     const court = board!.venues.find((v) => v.venue_id === slot.venueId);
     if (court && sport !== 'all' && court.sport_id !== sport) setSport('all');
     setShowEarlier(true);
@@ -144,25 +160,32 @@ export default function TodayPage() {
   );
 
   const noGames = board.venues.every((v) => v.slots.every((s) => s.players.length === 0));
-  // A failed poll keeps the last data on screen and says so (design: "Couldn't refresh").
-  const staleBanner = isError && (
+  // A failed poll keeps the last data on screen and says so (design: "Couldn't refresh"); so does
+  // a paused one while the device is offline.
+  const staleBanner = offline ? (
     <Banner
       tone="gold"
+      icon={WifiOff}
       className="mb-4"
-      title="Couldn't refresh"
-      text="Showing the last numbers we got."
-      action={
-        <Button
-          variant="secondary"
-          size="sm"
-          leadingIcon={RotateCw}
-          loading={isRefetching}
-          onClick={() => void refetch()}
-        >
-          Try again
-        </Button>
-      }
+      title="You're offline"
+      text={`Showing the games as of ${formatTime(new Date(dataUpdatedAt).toISOString())}. They update again when you're back online.`}
     />
+  ) : (
+    isError && (
+      <Banner
+        tone="gold"
+        className="mb-4"
+        title="Couldn't refresh"
+        text="Showing the last numbers we got."
+        action={
+          <RetryButton
+            leadingIcon={RotateCw}
+            onRetry={() => refetch()}
+            failedText="Still couldn't refresh."
+          />
+        }
+      />
+    )
   );
   const emptyDay = noGames && (
     <p className="mb-4 text-slate" role="status">
@@ -173,22 +196,31 @@ export default function TodayPage() {
   const header = (
     <PageHeader
       title="Today"
-      subtitle={`${formatDayHeading(board.date)} · updates every ${POLL_STAFF_LIVE_MS / 1000} seconds`}
+      subtitle={`${formatDayHeading(board.date)} · ${
+        offline
+          ? 'not updating while offline'
+          : `updates every ${POLL_STAFF_LIVE_MS / 1000} seconds`
+      }`}
       actions={
-        isDesktop ? <PlayerSearch courts={board.venues} onPick={pickFromSearch} /> : undefined
+        isDesktop || isTablet ? (
+          <PlayerSearch courts={board.venues} onPick={pickFromSearch} />
+        ) : undefined
       }
-      className={isDesktop ? undefined : 'sr-only'}
+      // Phones have the page title in the app bar; from a portrait tablet up the date line and
+      // the player search show too.
+      className={isDesktop ? undefined : 'max-sm:sr-only'}
     />
   );
 
   /* ── Desktop: courts × hours board + roster panel (or dialog when narrow) ── */
   if (isDesktop) {
     const firstOpen = firstOpenColumnIndex(columns, nowMs);
-    const from = showEarlier
-      ? 0
-      : Math.max(0, Math.min(firstOpen, columns.length - 1) - EARLIER_HOURS_SHOWN);
+    const folded = Math.max(0, Math.min(firstOpen, columns.length - 1) - EARLIER_HOURS_SHOWN);
+    const from = showEarlier ? 0 : folded;
     const visible = columns.slice(from);
-    const canFold = showEarlier || from > 0;
+    // Only when folding hides an hour: "Hide earlier times" after a search early in the day hid
+    // nothing, and the button vanished under focus when pressed (review of #354, round 3).
+    const canFold = folded > 0;
 
     return (
       <>

@@ -1,11 +1,21 @@
-import { CalendarX2, CircleAlert, CircleCheck, MapPin, Undo2 } from 'lucide-react';
+import { CalendarX2, CircleAlert, CircleCheck, MapPin, Undo2, WifiOff } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import {
+  createPath,
+  NavigationType,
+  useBlocker,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+  type Location,
+} from 'react-router';
 import { STAGE_HOME, studentStage } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { sportMeta } from '@/components/brand/sportMeta';
-import { Banner, Button, ButtonLink, EmptyState, Skeleton, useToast } from '@/components/ui';
+import { Banner, ButtonLink, EmptyState, Skeleton, useToast } from '@/components/ui';
+import { isSheetEntry, sheetEntryGoingOff } from '@/components/ui/useCloseOnBack';
+import { focusMainContent, openerNow } from '@/components/ui/useFocusTrap';
 import {
   couldntRefresh,
   getErrorMessage,
@@ -19,7 +29,8 @@ import {
   useRetryAfter,
   useSports,
 } from '@/lib/api';
-import type { BookableSport, Booking, CourtSlots, IsoDate, Slot } from '@/lib/api/types';
+import type { BookableSport, Booking, CourtSlots, IsoDate, Me, Slot } from '@/lib/api/types';
+import { useOnline } from '@/lib/polling';
 import { formatTime, toIstDateString } from '@/lib/time';
 import { BookingRail } from './BookingRail';
 import { BookingSuccess } from './BookingSuccess';
@@ -39,6 +50,7 @@ import {
   quotaFor,
   slotKey,
   takenNotice,
+  UNDO_TOAST_MS,
   undoToastId,
   undoWindowMs,
   whenPhrase,
@@ -47,14 +59,19 @@ import {
 import { ConfirmBookingSheet } from './ConfirmBookingSheet';
 import { BoardNote, CourtsTimesBoard } from './CourtsTimesBoard';
 import { DayStrip } from './DayStrip';
-import { useIsDesktop, useServerNow } from './hooks';
+import { useIsDesktop, useIsTabletUp, useServerNow } from './hooks';
 import { NoticeBanner } from './NoticeBanner';
 import { SlotsReadOnlyContext } from './slotsReadOnly';
 import { QuotaLine } from './QuotaCard';
 import { SportTiles } from './SportTiles';
+import { TryAgainButton } from './TryAgainButton';
+import { useTryAgain } from './useTryAgain';
 
-/** A "Change" link in the confirm sheet names the control that gets focus back. */
-type ChangeField = 'sport' | 'court' | 'day' | 'time';
+/**
+ * A "Change" link in the confirm sheet names the control that gets focus back; 'done' is "Done"
+ * (or Undo) on "You're in!": the booked cell, else the page heading (never <body>).
+ */
+type ChangeField = 'sport' | 'court' | 'day' | 'time' | 'done';
 
 const NO_SPORTS: BookableSport[] = [];
 
@@ -75,6 +92,7 @@ export default function BookPage() {
   const stage = me ? studentStage(me) : 'approved';
   const readOnly = stage !== 'approved';
   const isDesktop = useIsDesktop();
+  const isTabletUp = useIsTabletUp();
   const navigate = useNavigate();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -94,9 +112,19 @@ export default function BookPage() {
     return date === today ? undefined : date;
   });
   const slotsQuery = useSlots(sportId, viewDate);
+  // Polling pauses while offline (lib/polling.ts), so no failed poll says so: the board does.
+  const online = useOnline();
   const quotaQuery = useQuota(viewDate);
   const myBookingsQuery = useMyBookings();
-  const grid = slotsQuery.data;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Try again on the errors and the "Couldn't refresh" line: they go once it works, so focus moves
+  // to the heading instead of <body>; one that fails says "still" (review of #354).
+  const sportsTry = useTryAgain(sportsQuery, headingRef);
+  // Per sport and day: a failure (or a Try again) for one says nothing about the next.
+  const slotsTry = useTryAgain(slotsQuery, headingRef, `${sportId}/${viewDate ?? ''}`);
+  // The times asked for failed: no board, not even the last sport's or day's (`keepPreviousData`),
+  // until they are in, also while they are asked for again (round 4 of the review).
+  const grid = slotsTry.failed ? undefined : slotsQuery.data;
   const courts = grid?.venues ?? [];
   const serverNow = useServerNow(grid?.server_time, slotsQuery.dataUpdatedAt);
   const today = grid ? toIstDateString(grid.server_time) : undefined;
@@ -149,6 +177,78 @@ export default function BookPage() {
     remaining: number | null;
     limit: number | null;
   } | null>(null);
+  // The booking "You're in!" shows, for the toast's Undo: it keeps the closure of the render where
+  // Book was tapped, when `success` was still null (review of #354).
+  const successShown = useRef<string | null>(null);
+  useEffect(() => {
+    successShown.current = success?.booking.id ?? null;
+  }, [success]);
+
+  // "You're in!" and the open sheets hold a history entry of their own, so Back returns to the
+  // board (useCloseOnBack). A link followed from one (a tab, the wordmark; this page's own
+  // changes to the address are let through) must not leave that entry behind (review of #354):
+  // - to another page: it takes that entry's place instead of adding a page on top (otherwise Back
+  //   from My bookings came to the board and the next Back went /book → /book, nothing to see);
+  // - to Book a court itself on "You're in!" (the Book tab, the wordmark): that is Done;
+  // - while the entry is coming off (its sheet just closed: Done and a tab at once, a double tap;
+  //   Forward onto a closed sheet's entry, which the page steps back off): once it is off, as the
+  //   link meant to (if it goes anywhere else).
+  const location = useLocation();
+  const ownNavigation = useRef(false);
+  const blockedReplace = useRef(false);
+  const afterSheet = useRef<{ to: Location; replace: boolean } | null>(null);
+  const leaving = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
+    if (historyAction === NavigationType.Pop || ownNavigation.current || !isSheetEntry()) {
+      return false;
+    }
+    const samePage = nextLocation.pathname === currentLocation.pathname;
+    blockedReplace.current = historyAction === NavigationType.Replace || samePage;
+    if (success && samePage) setSuccess(null); // the tap on the link, like Done
+    return true;
+  });
+
+  /** This page's own changes to the address: the blocker above lets them through. */
+  function asOwnNavigation(go: () => void) {
+    ownNavigation.current = true;
+    try {
+      go();
+    } finally {
+      ownNavigation.current = false;
+    }
+  }
+
+  function goTo(to: Location, replace: boolean) {
+    asOwnNavigation(() => void navigate(to, { replace, state: to.state as unknown }));
+  }
+
+  function replaceParams(params: Record<string, string>) {
+    asOwnNavigation(() => setSearchParams(params, { replace: true }));
+  }
+
+  // reset() reaches the next render or two late: act on each blocked navigation once. This runs
+  // after the commit, once a sheet closed in it has let go of its entry.
+  const handled = useRef<typeof leaving | null>(null);
+  useEffect(() => {
+    if (leaving.state !== 'blocked' || handled.current === leaving) return;
+    handled.current = leaving;
+    const to = leaving.location;
+    leaving.reset();
+    if (!sheetEntryGoingOff()) {
+      goTo(to, true);
+      return;
+    }
+    const elsewhere = createPath(to) !== createPath(location);
+    afterSheet.current = elsewhere ? { to, replace: blockedReplace.current } : null;
+  });
+  useEffect(() => {
+    const after = afterSheet.current;
+    if (!after || sheetEntryGoingOff()) return;
+    afterSheet.current = null;
+    // The entry is off (useCloseOnBack always takes it off, by a Back): follow the link from
+    // wherever that left the page, through the blocker again (it may have landed on a sheet's
+    // entry still open, "You're in!" under a closed Invite sheet).
+    void navigate(after.to, { replace: after.replace, state: after.to.state as unknown });
+  });
   const [handledLink, setHandledLink] = useState<string | null>(null);
   // "Change" in the confirm sheet: the control to focus once the sheet has closed (and put focus
   // back on its opener), then cleared.
@@ -190,7 +290,7 @@ export default function BookPage() {
           found.slot.state === 'past' ||
           (serverNow !== undefined && Date.parse(found.slot.end) <= serverNow);
         if (over) setShowEarlier(true);
-        const why = linkNotice(found.court, found.slot, quota);
+        const why = linkNotice(found.court, found.slot, quota, when);
         setNotice(why);
       }
     }
@@ -218,7 +318,12 @@ export default function BookPage() {
     let target: HTMLElement | null | undefined;
     if (request.field === 'sport') target = pressed(chipsRef.current);
     else if (request.field === 'day') target = pressed(dayStripRef.current);
+    else if (request.field === 'done') target = cell ?? headingRef.current;
     else target = cell ?? timesRef.current?.querySelector<HTMLElement>('button');
+    // Never behind an open sheet: the toast's Undo can be pressed inside one (the toasts move
+    // into it), and a cell on the board under it would take Enter (review of #354). Its panel.
+    const sheet = document.querySelector<HTMLElement>('[aria-modal="true"]');
+    if (sheet && target && !sheet.contains(target)) target = sheet;
     target?.focus();
   }, [focusTick]);
 
@@ -226,11 +331,11 @@ export default function BookPage() {
   function clearLinkParams() {
     if (!searchParams.has('venue') && !searchParams.has('start') && !searchParams.has('date'))
       return;
-    setSearchParams(sportId ? { sport: String(sportId) } : {}, { replace: true });
+    replaceParams(sportId ? { sport: String(sportId) } : {});
   }
 
   function selectSport(id: number) {
-    setSearchParams({ sport: String(id) }, { replace: true });
+    replaceParams({ sport: String(id) });
     setSelection(null);
     setNotice(null);
     setHighlightKey(null);
@@ -280,18 +385,66 @@ export default function BookPage() {
     setFocusTick((tick) => tick + 1);
   }
 
+  /** Book a court is on screen: an Undo pressed in the toast can end after the student left. */
+  const onPage = useRef(false);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
+
+  /** Focus lost: on <body>, or on an element that has left the page. */
+  const focusLost = () => {
+    const active = document.activeElement;
+    return !active || active === document.body || !active.isConnected;
+  };
+
+  /**
+   * Focus to the court `booking` was on (the heading if it is not on the board, the sheet if one is
+   * open), or once Book a court has gone (the toast followed the student to another page), that
+   * page's heading, without scrolling.
+   */
+  function focusCourtOf(booking: Booking) {
+    if (!onPage.current) {
+      focusMainContent({ preventScroll: true });
+      return;
+    }
+    pendingFocus.current = { field: 'done', key: slotKey(booking.venue_id, booking.start_time) };
+    setFocusTick((tick) => tick + 1);
+  }
+
   async function undo(booking: Booking) {
     if (undoInFlight.current) return;
     undoInFlight.current = true;
     try {
       await cancelBooking.mutateAsync({ bookingId: booking.id });
       toast.show({ message: 'Booking undone. The court is free again.', icon: Undo2 });
+      // From "You're in!" (its Undo goes with it), or focus lost meanwhile: focus goes to the court
+      // just freed, else the heading, never <body>. Focus the student moved elsewhere stays.
+      if ((onPage.current && successShown.current === booking.id) || focusLost()) {
+        focusCourtOf(booking);
+      }
       setSuccess((current) => (current?.booking.id === booking.id ? null : current));
     } catch (error) {
       toast.show({ message: cancelErrorMessage(error), icon: CircleAlert, tone: 'danger' });
     } finally {
       undoInFlight.current = false;
     }
+  }
+
+  /**
+   * Undo in the toast. The toast closes as it is pressed, taking focus with it: this alone moves
+   * focus (round 5, student-r4-2: the toast also returned it, to the control Undo was reached from,
+   * such as a Cancel the undo then removes, and the move to the freed court never came). Straight
+   * away, so focus is never on <body> while the request runs: to the court (it reads "Free" once
+   * the undo is through), or on another page, its heading. Only if focus was on Undo, or on <body>
+   * (a tap in Safari, which does not focus buttons): focus elsewhere stays.
+   */
+  function undoFromToast(booking: Booking) {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === openerNow()) focusCourtOf(booking);
+    void undo(booking);
   }
 
   // The Undo toast on screen, if any: one at a time (a new booking replaces the old one's).
@@ -303,12 +456,17 @@ export default function BookPage() {
     if (undoToastShown.current) toast.dismiss(undoToastShown.current);
     // Named after the booking, so cancelling it in My bookings or the rail closes this toast.
     undoToastShown.current = undoToastId(booking.id);
+    // On screen for a few seconds only (raters, 22 Dec 2026: for the whole 3 minutes it sat over
+    // the board, the Invite sheet and My bookings). Undo stays on "You're in!" and as Cancel on
+    // My bookings and the rail for the whole window.
     toast.show({
       id: undoToastShown.current,
       message: `Booked. Undo within ${Math.max(1, Math.round(ms / 60_000))} min`,
       icon: CircleCheck,
-      duration: ms,
-      action: { label: 'Undo', onClick: () => void undo(booking) },
+      duration: Math.min(ms, UNDO_TOAST_MS),
+      // No returnFocus: undoFromToast moves focus itself, here and on the pages the toast follows
+      // the student to (round 5).
+      action: { label: 'Undo', onClick: () => undoFromToast(booking) },
     });
   }
 
@@ -332,7 +490,7 @@ export default function BookPage() {
         onError: (error) => {
           // SLOT_FULL & co.: close, explain above the grid, stay here (the grid is refetched by
           // useCreateBooking). Other errors stay in the sheet so the student can retry.
-          const why = bookingErrorNotice(error, court, slot);
+          const why = bookingErrorNotice(error, court, slot, when);
           if (!why) return;
           setSelection(null);
           setNotice(why);
@@ -346,13 +504,26 @@ export default function BookPage() {
   }
 
   if (success) {
+    const { booking } = success;
+    const undoMs = settings?.enable_self_cancellation ? undoWindowMs(booking) : 0;
     return (
       <BookingSuccess
-        booking={success.booking}
+        booking={booking}
         today={today}
         remainingToday={success.remaining}
         dailyLimit={success.limit}
-        onDone={() => setSuccess(null)}
+        undoUntil={undoMs > 0 ? Date.parse(booking.created_at) + undoMs : null}
+        onUndo={() => void undo(booking)}
+        undoing={cancelBooking.isPending}
+        onDone={() => {
+          // Back to the board with focus on the court just booked (now "Yours"), not <body>.
+          pendingFocus.current = {
+            field: 'done',
+            key: slotKey(booking.venue_id, booking.start_time),
+          };
+          setSuccess(null);
+          setFocusTick((tick) => tick + 1);
+        }}
       />
     );
   }
@@ -365,21 +536,23 @@ export default function BookPage() {
   const gridSport = grid ? (sports.find((s) => s.id === grid.sport_id) ?? sport) : undefined;
 
   let body: ReactNode;
-  if (sportsQuery.isPending) {
-    body = <GridSkeleton />;
-  } else if (sportsQuery.isError) {
+  // Only when there are none to show: a failed refresh (offline, on focus) keeps the board. The
+  // error stays while they are asked for again (TanStack goes back to pending with no data).
+  if (sportsTry.failed) {
     body = (
       <Banner
         tone="danger"
-        title="We couldn't load the sports."
-        text={getErrorMessage(sportsQuery.error)}
-        action={
-          <Button size="sm" variant="secondary" onClick={() => void sportsQuery.refetch()}>
-            Try again
-          </Button>
+        title={
+          sportsTry.failedAgain
+            ? "We still couldn't load the sports."
+            : "We couldn't load the sports."
         }
+        text={getErrorMessage(sportsTry.error)}
+        action={<TryAgainButton retry={sportsTry} fallback={headingRef} />}
       />
     );
+  } else if (sportsQuery.isPending) {
+    body = <GridSkeleton />;
   } else if (!sport) {
     body = (
       <EmptyState
@@ -388,17 +561,15 @@ export default function BookPage() {
         text="Please check again later."
       />
     );
-  } else if (!grid && slotsQuery.isError) {
+  } else if (slotsTry.failed) {
     body = (
       <Banner
         tone="danger"
-        title="We couldn't load the times."
-        text={getErrorMessage(slotsQuery.error)}
-        action={
-          <Button size="sm" variant="secondary" onClick={() => void slotsQuery.refetch()}>
-            Try again
-          </Button>
+        title={
+          slotsTry.failedAgain ? "We still couldn't load the times." : "We couldn't load the times."
         }
+        text={getErrorMessage(slotsTry.error)}
+        action={<TryAgainButton retry={slotsTry} fallback={headingRef} />}
       />
     );
   } else if (!grid) {
@@ -424,7 +595,7 @@ export default function BookPage() {
           onPick={pickSlot}
           now={serverNow}
         />
-        <BoardNote courts={courts} readOnly={readOnly} desktop={isDesktop} now={serverNow} />
+        <BoardNote courts={courts} readOnly={readOnly} now={serverNow} />
       </div>
     );
   }
@@ -451,12 +622,7 @@ export default function BookPage() {
         <Banner
           tone="info"
           className="mt-4 mb-1"
-          title={
-            stage === 'pending'
-              ? "Your ID check isn't finished yet"
-              : "You can't book until your ID check is sorted"
-          }
-          text="You can look at the times, but booking opens once your ID is approved."
+          {...readOnlyCopy(stage, me)}
           action={
             <ButtonLink to={STAGE_HOME[stage]} size="sm" variant="secondary">
               See my status
@@ -469,23 +635,35 @@ export default function BookPage() {
           key={notice.id}
           notice={notice}
           text={closedText(notice, grid)}
+          focusAfterDismiss={headingRef}
           onDismiss={() => {
             setNotice(null);
             clearLinkParams();
           }}
         />
       )}
-      {couldntRefresh(slotsQuery) && grid && (
-        <div
-          role="status"
-          className="mt-3 flex flex-wrap items-center gap-x-3 text-[0.9375rem] text-amber"
-        >
-          <span>Couldn&apos;t refresh — showing times from {formatTime(grid.server_time)}</span>
-          <Button size="sm" variant="secondary" onClick={() => void slotsQuery.refetch()}>
-            Try again
-          </Button>
-        </div>
-      )}
+      {/* One live region that stays on the page, empty when all is well: a region that mounts
+          with its text is often not read out (review of #354). */}
+      <div role="status">
+        {!online && grid && (
+          <p className="mt-3 flex items-start gap-1.5 text-[0.9375rem] leading-snug text-amber">
+            <WifiOff aria-hidden="true" size={18} strokeWidth={2} className="mt-0.5 shrink-0" />
+            <span>
+              You&apos;re offline — showing times from {formatTime(grid.server_time)}. They update
+              when you&apos;re back online.
+            </span>
+          </p>
+        )}
+        {online && couldntRefresh(slotsQuery) && grid && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 text-[0.9375rem] text-amber">
+            <span>
+              {slotsTry.failedAgain ? "Still couldn't refresh" : "Couldn't refresh"} — showing times
+              from {formatTime(grid.server_time)}
+            </span>
+            <TryAgainButton retry={slotsTry} fallback={headingRef} />
+          </div>
+        )}
+      </div>
       {gridSport && courts.length > 0 && <VenueLine sportName={gridSport.name} courts={courts} />}
       <div className={grid && courts.length > 0 ? 'mt-1' : 'mt-4'}>{body}</div>
     </>
@@ -494,8 +672,11 @@ export default function BookPage() {
   const todaysBookings =
     myBookingsQuery.data?.upcoming.filter((booking) => booking.booking_date === gridDate) ?? [];
 
+  // While the booking is being sent, a poll (or the refetch when the network comes back) can show
+  // the court as "Yours" before the answer arrives: that is the booking going through, not a
+  // court that can't be booked (raters, 22 Dec 2026). Say nothing until the answer comes.
   const unavailableText =
-    selected && !isBookable(selected.slot.state)
+    selected && !createBooking.isPending && !isBookable(selected.slot.state)
       ? selected.slot.state === 'full'
         ? 'Someone just booked that court. Pick another time.'
         : "This time can't be booked any more. Pick another time."
@@ -503,21 +684,29 @@ export default function BookPage() {
 
   return (
     <SlotsReadOnlyContext.Provider value={readOnly}>
-      {/* Tablets: the phone layout in a centred column instead of stretched to the edges. */}
+      {/* The column My bookings and Profile use below 1024px, so the title does not jump sideways
+          between the tabs (review of #354); on a desktop Book uses all of StudentLayout's. */}
       <div
-        aria-busy={slotsQuery.isPlaceholderData || undefined}
-        className="md:mx-auto md:max-w-2xl lg:max-w-none"
+        aria-busy={(slotsQuery.isPlaceholderData && !slotsTry.failed) || undefined}
+        className="mx-auto max-w-2xl lg:mx-0 lg:max-w-none"
       >
         <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 lg:justify-start lg:gap-x-6">
-          <h1 className="font-display text-[2rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink lg:text-[2.5rem]">
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className="font-display text-[2rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink lg:text-[2.5rem]"
+          >
             Book a court
           </h1>
-          <QuotaLine
-            summary={quota}
-            when={when}
-            loading={quotaQuery.isPending}
-            className="whitespace-nowrap"
-          />
+          {/* Nothing to count for a student who can't book yet (raters, 22 Dec 2026). */}
+          {!readOnly && (
+            <QuotaLine
+              summary={quota}
+              when={when}
+              sportName={gridSport?.name ?? sport?.name}
+              loading={quotaQuery.isPending}
+            />
+          )}
         </header>
         {isDesktop ? (
           <div className="grid grid-cols-[minmax(0,1fr)_20rem] items-start gap-8">
@@ -528,11 +717,31 @@ export default function BookPage() {
                 loading={myBookingsQuery.isPending}
                 settings={settings}
                 serverNow={serverNow}
+                when={when}
+                readOnly={readOnly}
+                className="lg:mt-4"
               />
             )}
           </div>
         ) : (
-          controls
+          <>
+            {controls}
+            {/* Tablets (640-1023 px): the day's bookings and the key under the board instead of
+                an empty half screen (raters, 22 Dec 2026). Phones keep the words in the cells. */}
+            {settings && isTabletUp && (
+              <div className="mt-8">
+                <BookingRail
+                  bookings={todaysBookings}
+                  loading={myBookingsQuery.isPending}
+                  settings={settings}
+                  serverNow={serverNow}
+                  when={when}
+                  readOnly={readOnly}
+                  className="sm:grid sm:grid-cols-2 sm:items-start sm:gap-6"
+                />
+              </div>
+            )}
+          </>
         )}
 
         {selected && settings && serverNow !== undefined && sport && (
@@ -557,6 +766,40 @@ export default function BookPage() {
       </div>
     </SlotsReadOnlyContext.Provider>
   );
+}
+
+/**
+ * The banner over a read-only board, in the words of the student's own stage (raters, 22 Dec
+ * 2026: rejected, expired and "visit the office" students were all told "booking opens once your
+ * ID is approved").
+ */
+function readOnlyCopy(stage: ReturnType<typeof studentStage>, me: Me | null | undefined) {
+  const look = 'You can look at the times.';
+  switch (stage) {
+    case 'pending':
+      return {
+        title: "Your ID check isn't finished yet",
+        text: `${look} Booking opens once the Sports Office approves your ID.`,
+      };
+    case 'expired':
+      return {
+        title: 'Your ID check has ended',
+        text: `${look} Renew your ID check to book again.`,
+      };
+    case 'needs_onboarding':
+      return {
+        title: "You can't book yet",
+        text: `${look} Send photos of your ID card to book.`,
+      };
+    default:
+      return {
+        title: "You can't book until your ID check is sorted",
+        text:
+          me?.rejection?.allow_reupload === false
+            ? `${look} Please visit the Sports Office to book again.`
+            : `${look} Send new photos of your ID card to book.`,
+      };
+  }
 }
 
 function GridSkeleton() {

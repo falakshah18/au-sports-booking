@@ -1,10 +1,12 @@
 import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Avatar, Button, Card, IconButton, useToast } from '@/components/ui';
+import { Avatar, Button, IconButton, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
+import { getAdminStudent } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent, IdCardSide, RejectionCode } from '@/lib/api/types';
 import { ExpiryLine } from './ExpiryLine';
+import { focusWasLost } from './focus';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
 import { PreviousRejectionNote } from './PreviousRejectionNote';
 import { useUpdateUserStatus } from './queries';
@@ -13,6 +15,8 @@ import {
   studentName,
   firstName,
   sentLine,
+  shortcutUndo,
+  PHOTOS_DELETED_MESSAGE,
   SOMEONE_ELSE_MESSAGE,
   EXPIRY_OUT_OF_RANGE_MESSAGE,
   verifiedUntilOutOfRange,
@@ -35,6 +39,13 @@ export interface ReviewPanelProps {
   onDecided: () => void;
   /** The student sent new photos meanwhile: keep this student open (they move in the queue). */
   onKeep: () => void;
+  /**
+   * Move focus to the student's name when the panel opens: after a decision the old panel (and the
+   * focused button) is gone, and focus would fall to the page (WCAG 2.4.3; raters, 22 Dec 2026).
+   */
+  focusOnMount?: boolean;
+  /** Focus was moved there: the request is used up (a later panel must not take focus too). */
+  onFocused?: () => void;
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -47,10 +58,15 @@ function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
+/** The student's name: wraps anywhere, so a long unbroken name never widens the page. */
+const NAME_CLASSES =
+  'font-display text-[1.5rem] leading-tight font-normal text-ink [overflow-wrap:anywhere]';
+
 /**
  * Review one waiting student (AD03 desktop, AM04 mobile): name, email, both ID photos, the date
  * the approval will last until, "Reject…" and the green "Approve ID".
- * Desktop shortcuts: A approve · R reject · → next (← previous).
+ * Desktop shortcuts, only while focus is inside the panel (WCAG 2.1.4): A approve (after 5 s, with
+ * Undo) · R reject · → next (← previous).
  */
 export function ReviewPanel({
   student,
@@ -64,6 +80,8 @@ export function ReviewPanel({
   onDeciding,
   onDecided,
   onKeep,
+  focusOnMount = false,
+  onFocused,
 }: ReviewPanelProps) {
   const toast = useToast();
   const status = useUpdateUserStatus();
@@ -73,11 +91,21 @@ export function ReviewPanel({
   const [rejectOpen, setRejectOpen] = useState(false);
   const [zoomSide, setZoomSide] = useState<IdCardSide | null>(null);
   const expiryRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   // Bumped to move focus to the date field once it is on screen.
   const [focusExpiry, setFocusExpiry] = useState(0);
   useEffect(() => {
     if (focusExpiry > 0) expiryRef.current?.focus();
   }, [focusExpiry]);
+  const focusTaken = useEffectEvent(() => onFocused?.());
+  useEffect(() => {
+    if (!focusOnMount) return;
+    // Only if focus went with the panel that closed: the admin may have moved to the search box
+    // during the A wait or a slow approve, and must keep it there (round 3, staff-r2-1).
+    if (focusWasLost()) headingRef.current?.focus();
+    focusTaken();
+  }, [focusOnMount]);
   const desktop = layout === 'desktop';
   const name = studentName(student);
   const first = firstName(name);
@@ -89,6 +117,31 @@ export function ReviewPanel({
     onDecided();
   }
 
+  /** A failed request's toast. A 401 is already said once by the session handler (raters 22 Dec). */
+  function showError(error: unknown) {
+    if (isApiError(error, 'UNAUTHENTICATED')) return;
+    toast.show({ message: getErrorMessage(error), tone: 'danger' });
+  }
+
+  /**
+   * `409 ID_PHOTOS_CHANGED`: the student sent new photos (stay and look again), or a staff member
+   * deleted them (nothing to approve: say so and move on).
+   */
+  async function handlePhotosChanged(error: unknown, moveOn: boolean) {
+    const deleted = await getAdminStudent(student.id).then(
+      (fresh) => !fresh.id_card_uploaded_at || fresh.verification_status !== 'PENDING',
+      () => false,
+    );
+    if (deleted) {
+      toast.show({ message: PHOTOS_DELETED_MESSAGE, tone: 'danger' });
+      if (moveOn) onDecided();
+    } else {
+      // Stay on this student: the list refetches, so the new photos show here.
+      toast.show({ message: getErrorMessage(error), tone: 'danger' });
+      if (moveOn) onKeep();
+    }
+  }
+
   /**
    * Set from the first A / Approve / Reject until the request settles. `status.isPending` only
    * arrives with a later render, so a quick second press would send a second PATCH, get a 409 and
@@ -96,7 +149,8 @@ export function ReviewPanel({
    */
   const deciding = useRef(false);
 
-  async function approve() {
+  /** `moveOn: false` when the panel is closing anyway (an A shortcut sent as the panel left). */
+  async function approve({ moveOn = true }: { moveOn?: boolean } = {}) {
     if (deciding.current) return;
     if (expiry && verifiedUntilOutOfRange(expiry, today)) {
       // Before today or more than 60 months ahead (#88): the server would refuse it, so say it at
@@ -124,33 +178,103 @@ export function ReviewPanel({
         icon: Check,
         tone: 'success',
       });
-      onDecided();
+      if (moveOn) onDecided();
     } catch (error) {
       if (isApiError(error, 'INVALID_STATUS_TRANSITION')) {
-        handleStale();
+        if (moveOn) handleStale();
+        else toast.show({ message: SOMEONE_ELSE_MESSAGE, tone: 'danger' });
       } else if (isApiError(error, 'VERIFICATION_EXPIRY_REQUIRED')) {
         // The server refused the picked end date (before today or over 60 months ahead).
         setExpiryError(getErrorMessage(error));
         setEditingExpiry(true);
         setFocusExpiry((n) => n + 1);
       } else if (isApiError(error, 'ID_PHOTOS_CHANGED')) {
-        // Stay on this student: the list refetches, so the new photos show here.
-        toast.show({ message: getErrorMessage(error), tone: 'danger' });
-        onKeep();
+        await handlePhotosChanged(error, moveOn);
       } else if (isApiError(error, 'INVALID_ONBOARDING') && error.message) {
         // Staff-facing reasons the generic student copy would hide: the student hasn't sent their
         // details and photos yet, or hasn't agreed to newly published rules (#86, 16 Dec 2026).
         toast.show({ message: error.message, tone: 'danger' });
       } else {
-        toast.show({ message: getErrorMessage(error), tone: 'danger' });
+        showError(error);
       }
     } finally {
       deciding.current = false;
     }
   }
 
+  /** The A shortcut's approval, waiting `shortcutUndo.ms` with an Undo toast. */
+  const pendingShortcut = useRef<{ timer: number; toastId: string } | null>(null);
+  const [shortcutWaiting, setShortcutWaiting] = useState(false);
+
+  function cancelShortcut({ dismiss = false }: { dismiss?: boolean } = {}) {
+    const pending = pendingShortcut.current;
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    pendingShortcut.current = null;
+    setShortcutWaiting(false);
+    if (dismiss) toast.dismiss(pending.toastId);
+  }
+
+  // The wait sends the approval as it stands when the wait ends: an end date picked meanwhile
+  // goes with it (it used to send the date from when A was pressed).
+  const latestApprove = useRef(approve);
+  useEffect(() => {
+    latestApprove.current = approve;
+  });
+
+  function approveFromShortcut() {
+    if (deciding.current || pendingShortcut.current) return;
+    if (shortcutUndo.ms <= 0 || (expiry && verifiedUntilOutOfRange(expiry, today))) {
+      void approve();
+      return;
+    }
+    const toastId = toast.show({
+      message: `Approving ${first}…`,
+      icon: Check,
+      duration: shortcutUndo.ms,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          cancelShortcut();
+          toast.show({ message: `Not approved. ${first} is still waiting.` });
+          headingRef.current?.focus();
+        },
+      },
+    });
+    const timer = window.setTimeout(() => {
+      pendingShortcut.current = null;
+      setShortcutWaiting(false);
+      toast.dismiss(toastId);
+      void latestApprove.current();
+    }, shortcutUndo.ms);
+    pendingShortcut.current = { timer, toastId };
+    setShortcutWaiting(true);
+  }
+
+  // The panel closes (another student, another page) while an A is waiting: the approver pressed
+  // A on purpose and did not undo, so it is sent now rather than lost.
+  const flushShortcut = useEffectEvent(() => {
+    const pending = pendingShortcut.current;
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    pendingShortcut.current = null;
+    toast.dismiss(pending.toastId);
+    void approve({ moveOn: false });
+  });
+  useEffect(() => () => flushShortcut(), []);
+
+  /**
+   * "Reject…" while an A is waiting: the approver changed their mind, so the waiting approval is
+   * cancelled before the sheet opens (it used to go through while they picked a reason).
+   */
+  function openReject() {
+    cancelShortcut({ dismiss: true });
+    setRejectOpen(true);
+  }
+
   async function reject(reasonCode: RejectionCode, message: string, allowReupload: boolean) {
     if (deciding.current) return;
+    cancelShortcut();
     deciding.current = true;
     onDeciding(student.id);
     try {
@@ -171,7 +295,7 @@ export function ReviewPanel({
       if (isApiError(error, 'INVALID_STATUS_TRANSITION')) {
         handleStale();
       } else {
-        toast.show({ message: getErrorMessage(error), tone: 'danger' });
+        showError(error);
       }
     } finally {
       deciding.current = false;
@@ -184,10 +308,10 @@ export function ReviewPanel({
     const key = event.key.toLowerCase();
     if (key === 'a') {
       event.preventDefault();
-      void approve();
+      approveFromShortcut();
     } else if (key === 'r') {
       event.preventDefault();
-      setRejectOpen(true);
+      if (!pendingShortcut.current) setRejectOpen(true);
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
       onNext();
@@ -197,11 +321,15 @@ export function ReviewPanel({
     }
   });
 
+  // Listened to on the panel itself, not the window: the keys work only while focus is inside the
+  // review panel (WCAG 2.1.4), never from the list, the filters or a button elsewhere. A native
+  // listener, so keys typed in a sheet (portalled to <body>) never reach it.
   useEffect(() => {
-    if (!desktop) return;
+    const panel = panelRef.current;
+    if (!desktop || !panel) return;
     const handler = (event: KeyboardEvent) => onShortcut(event);
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
+    panel.addEventListener('keydown', handler);
+    return () => panel.removeEventListener('keydown', handler);
   }, [desktop]);
 
   const expiryLine = (
@@ -246,16 +374,23 @@ export function ReviewPanel({
     student.id_card_uploaded_at && nowMs !== null
       ? waitedShort(student.id_card_uploaded_at, nowMs)
       : null;
+  const approving = (status.isPending && !rejectOpen) || shortcutWaiting;
 
   if (!desktop) {
     return (
-      <div className="flex flex-col gap-4 pb-28">
+      <div className="flex flex-col gap-4 pb-28 [@media(max-height:500px)]:pb-0">
         <div className="flex items-center justify-between">
           <p className="font-semibold text-slate">
             Student {index + 1} of {total}
           </p>
           {total > 1 && (
-            <Button variant="ghost" size="sm" trailingIcon={ChevronRight} onClick={onNext}>
+            <Button
+              variant="ghost"
+              size="sm"
+              trailingIcon={ChevronRight}
+              className="-mr-4"
+              onClick={onNext}
+            >
               Skip
             </Button>
           )}
@@ -263,17 +398,23 @@ export function ReviewPanel({
         <div className="flex items-center gap-3">
           <Avatar name={name} tone="gold" size="lg" />
           <div className="min-w-0">
-            <h2 className="font-display text-[1.5rem] leading-tight font-normal text-ink">
+            <h2 id="review-student-name" ref={headingRef} tabIndex={-1} className={NAME_CLASSES}>
               {name}
             </h2>
-            <p className="text-[0.9375rem] break-all text-slate">
-              {student.email}
-              {waited && ` · sent ${waited} ago`}
+            {/* The address may break anywhere; "sent 53 min ago" never splits (raters 22 Dec). */}
+            <p className="text-[0.9375rem] text-slate">
+              <span className="[overflow-wrap:anywhere]">{student.email}</span>
+              {waited && (
+                <>
+                  {' · '}
+                  <span className="whitespace-nowrap">sent {waited} ago</span>
+                </>
+              )}
             </p>
           </div>
         </div>
         <PreviousRejectionNote student={student} />
-        {/* Both sides side by side, portrait like the card itself (as on the upload step). */}
+        {/* Both sides side by side, in the shape of each photo (portrait card or landscape shot). */}
         <div className="grid grid-cols-2 gap-3">
           {(['front', 'back'] as const).map((side) => (
             <IdPhoto
@@ -287,19 +428,32 @@ export function ReviewPanel({
           ))}
         </div>
         {expiryLine}
-        <div className="fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20 flex gap-6 border-t border-line bg-white px-4 py-3 lg:hidden">
+        {/* Fixed above the bottom tabs, with the page's 20 px gutter. On a short screen (a phone on
+            its side, 400% zoom) it joins the page instead, so it never hides the photos; toasts
+            rise above it while it is fixed (index.css, [data-action-bar]). Joined, it pulls out by
+            the page's own gutter (StaffLayout's main: 20 px, or the notch side's safe area), so its
+            rules reach the screen edges and the buttons line up with the photos. */}
+        <div
+          data-action-bar=""
+          className={
+            'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20 flex gap-3 border-t border-line bg-white py-3 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:hidden ' +
+            '[@media(max-height:500px)]:static [@media(max-height:500px)]:-mr-[max(1.25rem,env(safe-area-inset-right))] [@media(max-height:500px)]:-ml-[max(1.25rem,env(safe-area-inset-left))] [@media(max-height:500px)]:border-b'
+          }
+        >
+          {/* min-w-0 and no icons below 360 px: with 130% text "Approve" ran past a 320 px
+              screen (super admin raters, 22 Dec 2026). */}
           <Button
             variant="dangerOutline"
             leadingIcon={X}
-            className="flex-1"
-            onClick={() => setRejectOpen(true)}
+            className="min-w-0 flex-1 px-3 max-[359px]:[&>svg]:hidden"
+            onClick={openReject}
           >
             Reject…
           </Button>
           <Button
             variant="success"
             leadingIcon={Check}
-            className="flex-[1.6]"
+            className="min-w-0 flex-[1.4] px-3 max-[359px]:[&>svg]:hidden"
             loading={status.isPending && !rejectOpen}
             onClick={() => void approve()}
           >
@@ -312,25 +466,26 @@ export function ReviewPanel({
   }
 
   return (
-    <Card
-      as="section"
-      padding="lg"
+    // A Card's look (white, hairline border, lg padding) on a <section> the keys listen on.
+    <section
+      ref={panelRef}
       aria-labelledby="review-student-name"
-      className="flex flex-col gap-5"
+      className="flex flex-col gap-5 rounded-au border border-line bg-white p-5 md:p-6"
     >
       {/* Wraps when the panel is narrow (a 1280px laptop with the sidebar and the list beside it),
           so "Student 1 of 7" and the arrows move under the name instead of squeezing it. */}
       <div className="flex flex-wrap items-start gap-3">
         <Avatar name={name} tone="gold" size="lg" />
         <div className="min-w-0 flex-1 basis-48">
-          <h2
-            id="review-student-name"
-            className="font-display text-[1.5rem] leading-tight font-normal text-ink"
-          >
+          <h2 id="review-student-name" ref={headingRef} tabIndex={-1} className={NAME_CLASSES}>
             {name}
           </h2>
           <p className="text-sm text-slate">
-            {student.email} · {sentLine(student.id_card_uploaded_at, nowMs)}
+            <span className="[overflow-wrap:anywhere]">{student.email}</span>
+            {' · '}
+            <span className="whitespace-nowrap">
+              {sentLine(student.id_card_uploaded_at, nowMs)}
+            </span>
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -371,24 +526,32 @@ export function ReviewPanel({
 
       {expiryLine}
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-        <Button variant="dangerOutline" leadingIcon={X} onClick={() => setRejectOpen(true)}>
-          Reject…
-        </Button>
-        <p className="ml-auto text-sm text-slate" aria-hidden="true">
-          Keys: A approve · R reject · → next
+      {/* Sticky at the bottom of the window while the panel is taller than it (a 1366 x 768 laptop,
+          a tablet on its side), so Approve is always in view without a scroll. Two equal buttons
+          on one row; the keys hint has its own line and is hidden on touch screens. */}
+      <div
+        data-action-bar=""
+        className="sticky bottom-0 z-10 -mx-5 -mb-5 flex flex-col gap-2 rounded-b-au border-t border-line bg-white px-5 pt-4 pb-5 md:-mx-6 md:-mb-6 md:px-6 md:pb-6"
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <Button variant="dangerOutline" leadingIcon={X} onClick={openReject}>
+            Reject…
+          </Button>
+          <Button
+            variant="success"
+            leadingIcon={Check}
+            loading={approving}
+            aria-keyshortcuts="A"
+            onClick={() => void approve()}
+          >
+            Approve ID
+          </Button>
+        </div>
+        <p className="text-sm text-slate [@media(pointer:coarse)]:hidden" aria-hidden="true">
+          Keys while you're in this panel: A approve (5 seconds to undo) · R reject · → next
         </p>
-        <Button
-          variant="success"
-          leadingIcon={Check}
-          loading={status.isPending && !rejectOpen}
-          aria-keyshortcuts="A"
-          onClick={() => void approve()}
-        >
-          Approve ID
-        </Button>
       </div>
       {sheets}
-    </Card>
+    </section>
   );
 }

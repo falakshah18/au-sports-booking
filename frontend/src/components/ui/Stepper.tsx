@@ -18,7 +18,15 @@ export interface StepperProps {
   className?: string;
 }
 
-/** − value + control for small numbers (court capacity, minutes, daily limit). */
+// At a limit a button is aria-disabled, not disabled: a disabled button loses the keyboard focus
+// on it, which then falls to <body> (review of #354, round 3). It keeps the disabled look.
+const unavailable = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+
+/**
+ * − value + control for small numbers (court capacity, minutes, daily limit). At the minimum or
+ * maximum (or while `disabled`) a button stays focusable, is announced as unavailable and does
+ * nothing when pressed.
+ */
 export function Stepper({
   value,
   onChange,
@@ -33,6 +41,8 @@ export function Stepper({
 }: StepperProps) {
   const labelId = useId();
   const clamp = (next: number) => Math.min(max, Math.max(min, next));
+  const atMin = disabled || value <= min;
+  const atMax = disabled || value >= max;
   return (
     <div
       role="group"
@@ -49,8 +59,11 @@ export function Stepper({
         <IconButton
           icon={Minus}
           label={`Decrease ${label}`}
-          disabled={disabled || value <= min}
-          onClick={() => onChange(clamp(value - step))}
+          aria-disabled={atMin}
+          className={unavailable}
+          onClick={() => {
+            if (!atMin) onChange(clamp(value - step));
+          }}
         />
         <output
           aria-live="polite"
@@ -61,8 +74,11 @@ export function Stepper({
         <IconButton
           icon={Plus}
           label={`Increase ${label}`}
-          disabled={disabled || value >= max}
-          onClick={() => onChange(clamp(value + step))}
+          aria-disabled={atMax}
+          className={unavailable}
+          onClick={() => {
+            if (!atMax) onChange(clamp(value + step));
+          }}
         />
       </div>
     </div>

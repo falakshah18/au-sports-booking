@@ -775,8 +775,9 @@ def test_a_sport_renamed_and_reopened() -> None:
         "after": {"name": "Squash Courts", "is_active": True},
     }
 
+    # SAD-09 (22 Dec 2026): the name the row was written with, not today's ("Badminton" here).
     assert _summary(AuditAction.SPORT_UPDATED, details) == (
-        "Sonia Mehta renamed Squash to Squash Courts and reopened Badminton"
+        "Sonia Mehta renamed Squash to Squash Courts and reopened Squash Courts"
     )
 
 
@@ -841,3 +842,124 @@ def test_a_terms_acceptance_names_the_privacy_notice_when_it_was_agreed_to(
     details: dict[str, Any], sentence: str
 ) -> None:
     assert _summary(AuditAction.TERMS_ACCEPTED, details).endswith(" " + sentence)
+
+
+def test_a_sport_added_keeps_the_name_it_was_added_with_after_a_rename() -> None:
+    """SAD-09 (raters, 22 Dec 2026): renaming a sport rewrote its old "added the sport" line.
+
+    The row's own ``after.name`` is the name at the time; the live name is only a fallback for a
+    row without one.
+    """
+    renamed = TargetInfo(label="Squash Renamed")
+    ctx = _context(
+        AuditTarget.SPORT, renamed, {"after": {"name": "Squash", "court_count": 4}}, target_id="3"
+    )
+    assert summarize(AuditAction.SPORT_CREATED.value, ctx) == (
+        "Sonia Mehta added the sport Squash with 4 courts"
+    )
+    no_name = _context(AuditTarget.SPORT, renamed, {"after": {"court_count": 4}}, target_id="3")
+    assert summarize(AuditAction.SPORT_CREATED.value, no_name) == (
+        "Sonia Mehta added the sport Squash Renamed with 4 courts"
+    )
+
+
+def test_a_rename_with_a_court_change_names_the_sport_as_it_was_renamed_to() -> None:
+    later = TargetInfo(label="Squash (old courts)")
+    ctx = _context(
+        AuditTarget.SPORT,
+        later,
+        {
+            "before": {"name": "Squash", "court_count": 4},
+            "after": {"name": "Squash Club", "court_count": 2},
+        },
+        target_id="3",
+    )
+    sentence = summarize(AuditAction.SPORT_UPDATED.value, ctx)
+    assert "renamed Squash to Squash Club" in sentence
+    assert "changed Squash Club from 4 to 2 courts" in sentence
+    assert "Squash (old courts)" not in sentence
+
+
+# SAD-09, second half (review of #354, 23 Dec 2026): a close-only or court-count-only row has no
+# ``after.name``, so after a rename it said "closed <new name>". Every SPORT_UPDATED row now
+# stores the sport's name when it was written (``details.sport_name``), and the line uses it.
+SHUTTLE = TargetInfo(label="Shuttle Badminton", name="Shuttle Badminton")  # today's name
+
+
+def _sport_update(details: Mapping[str, Any]) -> str:
+    ctx = _context(AuditTarget.SPORT, SHUTTLE, details, target_id="3")
+    return summarize(AuditAction.SPORT_UPDATED.value, ctx)
+
+
+def test_a_sport_closed_before_a_rename_keeps_the_name_it_had() -> None:
+    details = {
+        "before": {"is_active": True},
+        "after": {"is_active": False},
+        "sport_name": "Badminton",
+        "affected_bookings_count": 0,
+    }
+
+    assert _sport_update(details) == "Sonia Mehta closed Badminton (no bookings cancelled)"
+
+
+def test_a_sport_reopened_before_a_rename_keeps_the_name_it_had() -> None:
+    details = {"before": {"is_active": False}, "after": {"is_active": True}}
+
+    assert _sport_update({**details, "sport_name": "Badminton"}) == (
+        "Sonia Mehta reopened Badminton"
+    )
+
+
+def test_a_court_change_before_a_rename_keeps_the_name_it_had() -> None:
+    details = {
+        "before": {"court_count": 4},
+        "after": {"court_count": 2},
+        "sport_name": "Badminton",
+        "affected_bookings_count": 3,
+    }
+
+    assert _sport_update(details) == (
+        "Sonia Mehta changed Badminton from 4 to 2 courts (3 bookings cancelled)"
+    )
+    unset = {"after": {"court_count": 2}, "sport_name": "Badminton"}
+    assert _sport_update(unset) == "Sonia Mehta set Badminton to 2 courts"
+
+
+def test_other_sport_fields_and_the_default_line_keep_the_name_it_had() -> None:
+    limit = {
+        "before": {"daily_quota_override": 1},
+        "after": {"daily_quota_override": 2},
+        "sport_name": "Badminton",
+    }
+    assert _sport_update(limit) == "Sonia Mehta changed Badminton's daily limit"
+    # Nothing it can name changed: the default line still names the sport as it was.
+    assert _sport_update({"sport_name": "Badminton"}) == "Sonia Mehta changed the sport Badminton"
+
+
+def test_a_rename_row_names_the_new_name_even_beside_a_stored_name() -> None:
+    details = {
+        "before": {"name": "Badminton", "is_active": True},
+        "after": {"name": "Shuttle", "is_active": False},
+        "sport_name": "Shuttle",
+        "affected_bookings_count": 2,
+    }
+
+    assert _sport_update(details) == (
+        "Sonia Mehta renamed Badminton to Shuttle and closed Shuttle (2 bookings cancelled)"
+    )
+
+
+@pytest.mark.parametrize("stored", [None, "", "   ", 7, True, ["Badminton"], {"x": 1}])
+def test_a_missing_or_odd_stored_name_falls_back_to_todays_name(stored: object) -> None:
+    """Rows written before the name was stored (or an odd value) never raise: today's name."""
+    details: dict[str, Any] = {"before": {"is_active": True}, "after": {"is_active": False}}
+    if stored is not None:
+        details["sport_name"] = stored
+
+    assert _sport_update(details) == "Sonia Mehta closed Shuttle Badminton"
+
+
+def test_a_stored_name_is_trimmed() -> None:
+    details = {"after": {"is_active": False}, "sport_name": "  Badminton  "}
+
+    assert _sport_update(details) == "Sonia Mehta closed Badminton"

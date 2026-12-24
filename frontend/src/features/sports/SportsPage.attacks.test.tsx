@@ -222,13 +222,16 @@ describe('the confirm sheet and its preview', () => {
     const dialog = await screen.findByRole('alertdialog');
     expect(await within(dialog).findByText('The preview broke.')).toBeVisible();
     const confirm = within(dialog).getByRole('button', { name: /^Close sport/ });
-    expect(confirm).toBeDisabled();
+    // Off, but focusable (round 3: a disabled button that has focus drops it to <body>).
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
     await user.click(confirm);
     expect(seen.changes).toBe(0);
 
     fail = false;
     await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
     await within(dialog).findByText(/cancels 1 booking/);
+    // The banner and its button are gone: focus is on the sheet's title, not <body>.
+    await waitFor(() => expect(within(dialog).getByRole('heading', { level: 2 })).toHaveFocus());
     await user.click(
       within(dialog).getByRole('button', { name: 'Close sport & cancel 1 booking' }),
     );
@@ -256,6 +259,8 @@ describe('the confirm sheet and its preview', () => {
     expect(await within(dialog).findByText('Not now.')).toBeVisible();
     expect(seen.changes).toBe(0);
     expect(screen.getByRole('alertdialog')).toBeVisible();
+    // Turned off while it had focus: focus stays on it, not <body> (round 3).
+    expect(within(dialog).getByRole('button', { name: 'Close sport' })).toHaveFocus();
   });
 
   it('closing the last open sport works and the page says so (students then see no sport)', async () => {
@@ -381,11 +386,11 @@ describe('the sheets, by keyboard and when the server says no', () => {
       await within(dialog).findByText(/cancels 25 bookings and emails that student/),
     ).toBeVisible();
     expect(within(dialog).getByText('…and 5 more (the first 20 are listed).')).toBeVisible();
-    expect(
-      within(
-        within(dialog).getByRole('list', { name: 'Bookings that will be cancelled' }),
-      ).getAllByRole('listitem'),
-    ).toHaveLength(21);
+    const list = within(dialog).getByRole('list', { name: 'Bookings that will be cancelled' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(21);
+    // It scrolls on its own, so a keyboard must reach it (raters, 22 Dec 2026; axe
+    // scrollable-region-focusable).
+    expect(list).toHaveAttribute('tabindex', '0');
   });
 
   it('raising by several says how many are added; Reopen sport sends one request on a double tap', async () => {
@@ -431,6 +436,9 @@ describe('names nobody should sneak in', () => {
     ['Latin mixed with Greek lookalikes', 'Squ\u03b1sh'],
     ['a lone surrogate', 'Squash\ud800'],
     ['51 characters', 'S'.repeat(51)],
+    // Raters, 22 Dec 2026: at least one letter (any script).
+    ['only emoji', '\u{1f3be}\u{1f3be}'],
+    ['only digits', '2026'],
   ])('%s is refused on the field and nothing is sent', async (_label, text) => {
     const { dialog, seen } = await tryName(text);
     expect(await within(dialog).findAllByRole('alert')).not.toHaveLength(0);
@@ -478,10 +486,15 @@ describe('the number of courts', () => {
     const down = within(dialog).getByRole('button', { name: 'Decrease Number of courts' });
     for (let i = 0; i < 16; i++) await user.click(up);
     expect(within(dialog).getByRole('group', { name: 'Number of courts' })).toHaveTextContent('20');
-    expect(up).toBeDisabled();
+    // Off at the limit but focusable (aria-disabled; Stepper, round 3): a press does nothing.
+    expect(up).toHaveAttribute('aria-disabled', 'true');
+    await user.click(up);
+    expect(within(dialog).getByRole('group', { name: 'Number of courts' })).toHaveTextContent('20');
     for (let i = 0; i < 19; i++) await user.click(down);
     expect(within(dialog).getByRole('group', { name: 'Number of courts' })).toHaveTextContent('1');
-    expect(down).toBeDisabled();
+    expect(down).toHaveAttribute('aria-disabled', 'true');
+    await user.click(down);
+    expect(within(dialog).getByRole('group', { name: 'Number of courts' })).toHaveTextContent('1');
     expect(within(dialog).getByText(/Makes Court 1\. /)).toBeVisible();
   });
 
@@ -502,11 +515,11 @@ describe('the number of courts', () => {
     const badminton = await card('Badminton');
     expect(
       within(badminton).getByRole('button', { name: 'Increase Courts for Badminton' }),
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
     const tennis = await card('Lawn tennis');
     expect(
       within(tennis).getByRole('button', { name: 'Decrease Courts for Lawn tennis' }),
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('a second tap on Save sends one change', async () => {

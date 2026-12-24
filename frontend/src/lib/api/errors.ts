@@ -31,6 +31,8 @@ const MESSAGES: Record<KnownApiErrorCode, string> = {
   CANCELLATION_WINDOW_CLOSED:
     "You can't cancel this booking yourself any more. It may have started, or the sports office has already changed it.",
   // Also returned when a student's cancel or another staff member's change won the race.
+  // A second tab, or staff, cancelled it first (409; #raters 22 Dec 2026).
+  BOOKING_ALREADY_CANCELLED: 'This booking is already cancelled.',
   INVALID_OVERRIDE:
     'This booking has already changed — the student or another staff member may have just acted. Refresh to see the latest.',
   INVALID_SETTINGS: 'Some of these values are not valid. Check them and try again.',
@@ -38,7 +40,7 @@ const MESSAGES: Record<KnownApiErrorCode, string> = {
   // #148: only a typed verified_until before today or more than 60 months ahead (ADR-012).
   VERIFICATION_EXPIRY_REQUIRED: 'Pick an expiry date from today to 5 years ahead.',
   INVALID_BLOCK_RANGE: 'That repeat range is too long or matches no days.',
-  INVALID_ID_CARD_FILE: 'Please upload a JPEG, PNG or WebP photo under 5 MB.',
+  INVALID_ID_CARD_FILE: 'Please send a JPEG, PNG, WebP or HEIC photo under 5 MB.',
   QUOTA_EXCEEDED: "You've used all your bookings for today.",
   ALREADY_BOOKED_THIS_SLOT: 'You already booked a court at this time.',
   SLOT_FULL: 'Sorry, someone just booked that court.',
@@ -53,6 +55,8 @@ const MESSAGES: Record<KnownApiErrorCode, string> = {
     'Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor.',
   PRIVACY_VERSION_CHANGED:
     'Someone else published a new privacy notice since you opened this page. Reload to see it; your changes stay in the editor.',
+  SETTINGS_CHANGED:
+    'Someone else changed the booking rules since you opened this page. Reload to see their changes; yours stay on the page.',
   DUPLICATE_RESOURCE: 'That name is already used. Pick a different name.',
   RATE_LIMITED: 'Too many tries. Please wait a few seconds and try again.',
   METHOD_NOT_ALLOWED: 'That action is not available. Please reload the page and try again.',
@@ -64,6 +68,14 @@ const MESSAGES: Record<KnownApiErrorCode, string> = {
   NETWORK_ERROR: "We couldn't reach the server. Check your connection and try again.",
   UNKNOWN_ERROR: 'Something went wrong. Please try again.',
 };
+
+/**
+ * `NETWORK_ERROR` while the device reports no network (`navigator.onLine` false): say so, rather
+ * than "We couldn't reach the server", which sounds like the server is down (error-handling.md).
+ */
+export const OFFLINE_MESSAGE = "You're offline. Connect to the internet and try again.";
+
+const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
 /** Context variants where error-handling.md words the same code differently. */
 export interface ErrorContext {
@@ -98,6 +110,7 @@ export function messageForCode(code: KnownApiErrorCode, ctx: ErrorContext = {}):
  */
 export function getErrorMessage(error: unknown, ctx?: ErrorContext): string {
   if (!(error instanceof ApiError)) return MESSAGES.UNKNOWN_ERROR;
+  if (error.code === 'NETWORK_ERROR' && isOffline()) return OFFLINE_MESSAGE;
   const known = isKnown(error.code);
   let message = known ? messageForCode(error.code, ctx) : error.message || MESSAGES.UNKNOWN_ERROR;
   if (error.requestId && (REFERENCE_CODES.has(error.code) || (!known && error.status >= 500))) {

@@ -1,10 +1,11 @@
 import { CalendarDays, Check, ChevronRight, Eye, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Banner, Button, IconButton, useToast } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatShortDate } from '@/lib/time';
+import { focusWasLost } from './focus';
 import { IdThumb, IdZoomSheet } from './IdPhoto';
 import { useBulkApprove } from './queries';
 import { studentName, renewalLabel } from './verificationModel';
@@ -124,12 +125,23 @@ export function BulkDecisionPanel({
     }
   }
 
+  // "Select several" goes away when tapped (review of #354, round 3): focus moves to this title.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusWasLost()) titleRef.current?.focus();
+  }, []);
+
   return (
-    <section aria-labelledby="bulk-title" className="flex flex-col gap-4 pb-28 lg:pb-0">
+    <section
+      aria-labelledby="bulk-title"
+      className="flex flex-col gap-4 pb-28 lg:pb-0 [@media(max-height:500px)]:pb-0"
+    >
       <div className="flex items-center gap-2">
         <IconButton icon={X} label="Stop selecting" onClick={onClose} className="-ml-2" />
         <h2
           id="bulk-title"
+          ref={titleRef}
+          tabIndex={-1}
           className="flex-1 font-display text-[1.5rem] leading-tight font-normal text-ink"
         >
           Select students
@@ -212,11 +224,17 @@ export function BulkDecisionPanel({
       )}
 
       <div
+        // index.css lifts toasts above a bar marked like this (raters, 22 Dec 2026).
+        data-action-bar=""
         className={cn(
-          'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line bg-white px-4 py-3',
+          'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line bg-white py-3',
           layout === 'mobile'
-            ? 'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20'
-            : 'sticky bottom-0 rounded-au border',
+            ? // 20 px like the page content (it was 16), more in a notched phone held sideways.
+              // On a short screen the tabs scroll with the page, so the bar joins the page too
+              // (as the review bar does) instead of floating 64 px up over the list, edge to edge.
+              'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] ' +
+                '[@media(max-height:500px)]:static [@media(max-height:500px)]:-mr-[max(1.25rem,env(safe-area-inset-right))] [@media(max-height:500px)]:-ml-[max(1.25rem,env(safe-area-inset-left))] [@media(max-height:500px)]:border-b'
+            : 'sticky bottom-0 rounded-au border px-5',
         )}
       >
         <p className="font-semibold whitespace-nowrap text-ink" aria-live="polite">

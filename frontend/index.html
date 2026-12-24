@@ -13,12 +13,16 @@
     />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- The sign-in page sets the bar to its own near-black below lg (LoginPage.tsx). -->
     <meta name="theme-color" content="#801214" />
+    <!-- No dark theme: keeps Chrome's "Darken websites" and Samsung Internet's dark mode from
+         turning the brand red salmon and hiding selected states. -->
+    <meta name="color-scheme" content="only light" />
     <!-- nginx writes the per-response CSP nonce here (src/lib/cspNonce.ts, #31). -->
     <meta name="csp-nonce" content="__CSP_NONCE__" />
     <meta
       name="description"
-      content="Book badminton, table tennis and tennis courts at Ahmedabad University."
+      content="Book sports courts and facilities on the Ahmedabad University campus."
     />
     <link
       rel="preload"
@@ -33,6 +37,33 @@
       type="font/woff2"
       crossorigin
       href="/node_modules/@fontsource/source-sans-3/files/source-sans-3-latin-600-normal.woff2"
+    />
+    <!-- Page titles (Playfair), the sign-in headline among them: otherwise found only from the CSS. -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/node_modules/@fontsource/playfair-display/files/playfair-display-latin-700-normal.woff2"
+    />
+    <!-- The sign-in photo, the page's largest paint, found here rather than after three script
+         files. LoginPage's <source> media query, so each screen fetches one photo; the service
+         worker does not keep these on install (precacheList). -->
+    <link
+      rel="preload"
+      as="image"
+      type="image/webp"
+      fetchpriority="high"
+      media="(max-width: 1023px) and (max-aspect-ratio: 4/5)"
+      href="/src/assets/sports/university-centre-aerial-portrait.webp"
+    />
+    <link
+      rel="preload"
+      as="image"
+      type="image/webp"
+      fetchpriority="high"
+      media="not all and (max-width: 1023px) and (max-aspect-ratio: 4/5)"
+      href="/src/assets/sports/university-centre-aerial.webp"
     />
     <!-- The full name everywhere; the short one under the home-screen icon (never "AU"). -->
     <meta name="application-name" content="Ahmedabad University Sports Booking" />

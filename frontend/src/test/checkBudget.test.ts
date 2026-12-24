@@ -199,8 +199,9 @@ describe('check-budget', () => {
     );
     expect(code).toBe(1);
     expect(err).toMatch(/CSS is \d+\.\d KB gzipped, over the 35\.0 KB budget/);
-    // Six since Roboto 400 joined for the terms and privacy pages (21 Dec 2026).
-    expect(err).toContain('7 woff2 files, over the limit of 6');
+    // Five again since the reading pages dropped Roboto 400 for the app's body font (23 Dec 2026;
+    // six from 21 Dec).
+    expect(err).toContain('7 woff2 files, over the limit of 5');
     expect(err).toContain('non-latin font subsets in dist: b-cyrillic-400-normal-f9.woff2');
   });
 

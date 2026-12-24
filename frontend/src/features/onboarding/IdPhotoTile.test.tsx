@@ -15,6 +15,12 @@ beforeEach(() => {
 
 const base = { side: 'front' as const, processing: false, onSelectFile: () => {} };
 
+/** What the browser does when a file is chosen in the picker. */
+const pick = (input: HTMLElement) =>
+  fireEvent.change(input, {
+    target: { files: [new File(['a'], 'f.jpg', { type: 'image/jpeg' })] },
+  });
+
 describe('IdPhotoTile', () => {
   it.each(['front', 'back'] as const)(
     'names the empty %s slot with its visible words first (WCAG 2.5.3)',
@@ -88,7 +94,7 @@ describe('IdPhotoTile', () => {
 
   it('shows the processing state', () => {
     render(<IdPhotoTile {...base} photo={undefined} processing />);
-    expect(screen.getByRole('status')).toHaveTextContent('Getting your photo ready…');
+    expect(screen.getByRole('status')).toHaveTextContent('Getting your front photo ready…');
     expect(screen.getByText('Photo side')).toBeInTheDocument();
   });
 
@@ -144,5 +150,198 @@ describe('IdPhotoTile', () => {
       <IdPhotoTile {...base} photo={new Blob(['a'], { type: 'image/jpeg' })} error={message} />,
     );
     expect(screen.getByRole('button', { name: /Retake/ })).toHaveAccessibleDescription(message);
+    // A refused photo is not "Added" (raters, 22 Dec 2026: green badge and red border together).
+    expect(screen.queryByText('Added')).not.toBeInTheDocument();
+  });
+});
+
+/*
+ * Raters, 22 Dec 2026 (a11y, desktop): after picking a photo with the keyboard the button swapped
+ * (Add front -> spinner -> Retake), focus fell to <body> and nothing said the photo was added; the
+ * two tiles' labels and camera buttons sat at different heights.
+ */
+describe('IdPhotoTile: keyboard and screen reader', () => {
+  function Harness({
+    photo,
+    processing = false,
+    error,
+  }: {
+    photo?: Blob;
+    processing?: boolean;
+    error?: string;
+  }) {
+    return <IdPhotoTile {...base} photo={photo} processing={processing} error={error} />;
+  }
+
+  it('one live region stays mounted and says each change', () => {
+    const { rerender } = render(<Harness />);
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('');
+    rerender(<Harness processing />);
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveTextContent('Getting your front photo ready…');
+    rerender(<Harness photo={new Blob(['a'], { type: 'image/jpeg' })} />);
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveTextContent('Front photo added.');
+    rerender(<Harness error="This photo is too small to read." />);
+    expect(status).toHaveTextContent('Front photo: This photo is too small to read.');
+  });
+
+  it('after a pick from the keyboard, focus lands on the new Retake button, not <body>', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness />);
+    const add = screen.getByRole('button', { name: 'Add front side of your ID card' });
+    add.focus();
+    const input = screen.getByLabelText('Front photo of your ID card');
+    vi.spyOn(input, 'click').mockImplementation(() => {});
+    await user.keyboard('{Enter}');
+    pick(input);
+    rerender(<Harness processing />);
+    expect(document.activeElement).toBe(document.body);
+    rerender(<Harness photo={new Blob(['a'], { type: 'image/jpeg' })} />);
+    expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toHaveFocus();
+  });
+
+  it('a file that could not be read keeps focus on the slot, described by the error', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness />);
+    screen.getByRole('button', { name: 'Add front side of your ID card' }).focus();
+    const input = screen.getByLabelText('Front photo of your ID card');
+    vi.spyOn(input, 'click').mockImplementation(() => {});
+    await user.keyboard('{Enter}');
+    pick(input);
+    rerender(<Harness processing />);
+    rerender(<Harness error="This photo couldn't be read." />);
+    const slot = screen.getByRole('button', { name: 'Add front side of your ID card' });
+    expect(slot).toHaveFocus();
+    expect(slot).toHaveAccessibleDescription("This photo couldn't be read.");
+  });
+
+  it('does not steal focus from wherever the student went meanwhile', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <>
+        <Harness />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    screen.getByRole('button', { name: 'Add front side of your ID card' }).focus();
+    const input = screen.getByLabelText('Front photo of your ID card');
+    vi.spyOn(input, 'click').mockImplementation(() => {});
+    await user.keyboard('{Enter}');
+    pick(input);
+    rerender(
+      <>
+        <Harness processing />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    screen.getByRole('button', { name: 'Elsewhere' }).focus();
+    rerender(
+      <>
+        <Harness photo={new Blob(['a'], { type: 'image/jpeg' })} />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
+  });
+
+  /*
+   * Review of #354: the tile kept a "give focus back" flag from the moment the picker opened, and
+   * nothing cleared it when the picker was cancelled; if focus later fell to <body>, the next
+   * change (an error on submit, a photo restored) pulled focus back to the tile.
+   */
+  it('a cancelled picker (the cancel event) never pulls focus back later', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness />);
+    const input = screen.getByLabelText('Front photo of your ID card');
+    vi.spyOn(input, 'click').mockImplementation(() => {});
+    screen.getByRole('button', { name: 'Add front side of your ID card' }).focus();
+    await user.keyboard('{Enter}');
+    fireEvent(input, new Event('cancel', { bubbles: true }));
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+
+    rerender(<Harness error="Add the front of your ID card." />);
+    expect(document.activeElement).toBe(document.body);
+    rerender(<Harness photo={new Blob(['a'], { type: 'image/jpeg' })} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('a picker closed with no file and no cancel event (older browsers) never pulls focus later', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness />);
+    vi.spyOn(screen.getByLabelText('Front photo of your ID card'), 'click').mockImplementation(
+      () => {},
+    );
+    screen.getByRole('button', { name: 'Add front side of your ID card' }).focus();
+    await user.keyboard('{Enter}');
+    // The picker closes: the window gets focus back, no file arrives.
+    fireEvent.focus(window);
+    (document.activeElement as HTMLElement).blur();
+
+    rerender(<Harness error="Add the front of your ID card." />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('after a cancel, picking a file the next time still brings focus to Retake', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness />);
+    const input = screen.getByLabelText('Front photo of your ID card');
+    vi.spyOn(input, 'click').mockImplementation(() => {});
+    const add = screen.getByRole('button', { name: 'Add front side of your ID card' });
+    add.focus();
+    await user.keyboard('{Enter}');
+    fireEvent(input, new Event('cancel', { bubbles: true }));
+    add.focus();
+    await user.keyboard('{Enter}');
+    pick(input);
+    rerender(<Harness processing />);
+    expect(document.activeElement).toBe(document.body);
+    rerender(<Harness photo={new Blob(['a'], { type: 'image/jpeg' })} />);
+    expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toHaveFocus();
+  });
+
+  it('a file that arrives without the picker (dropped, or a test upload) moves focus only from <body>', () => {
+    const { rerender } = render(
+      <>
+        <Harness />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    screen.getByRole('button', { name: 'Elsewhere' }).focus();
+    fireEvent.change(screen.getByLabelText('Front photo of your ID card'), {
+      target: { files: [new File(['a'], 'f.jpg', { type: 'image/jpeg' })] },
+    });
+    rerender(
+      <>
+        <Harness photo={new Blob(['a'], { type: 'image/jpeg' })} />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
+  });
+
+  it('the cancel listener is removed when the tile goes away', () => {
+    const remove = vi.spyOn(HTMLInputElement.prototype, 'removeEventListener');
+    const { unmount } = render(<Harness />);
+    unmount();
+    expect(remove).toHaveBeenCalledWith('cancel', expect.any(Function));
+  });
+
+  it('both caption rows are 44px and the camera button sits at the same place on both sides', () => {
+    const { container } = render(
+      <>
+        <IdPhotoTile {...base} side="front" photo={new Blob(['a'], { type: 'image/jpeg' })} />
+        <IdPhotoTile {...base} side="back" photo={undefined} />
+      </>,
+    );
+    const rows = [...container.querySelectorAll('p:not([role="status"])')].filter((p) =>
+      /^(Front|Back)/.test(p.textContent ?? ''),
+    );
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).toHaveClass('min-h-11', 'items-center');
+    const back = screen.getByRole('button', { name: 'Add back side of your ID card' });
+    expect(back.querySelector('.bottom-\\[6\\%\\]')).not.toBeNull();
   });
 });

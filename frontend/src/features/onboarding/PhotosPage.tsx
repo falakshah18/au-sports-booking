@@ -1,5 +1,5 @@
 import { Clock, MessageCircle, Send, ShieldCheck } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { homePathFor, studentStage } from '@/auth/stage';
@@ -8,7 +8,13 @@ import { BackLink } from '@/components/BackLink';
 import { Banner, Button, Checkbox, PageHeader } from '@/components/ui';
 import type { IdCardSide, Me } from '@/lib/api/types';
 import { ActionBar } from './ActionBar';
-import { clearOnboardingDraft, loadPhotoDraft, savePhotoDraft, type PhotoSet } from './draft';
+import {
+  clearOnboardingDraft,
+  loadPhotoDraft,
+  restorePhotoDraft,
+  savePhotoDraft,
+  type PhotoSet,
+} from './draft';
 import { IdPhotoTile } from './IdPhotoTile';
 import { PhotoTipsRow } from './PhotoTips';
 import { PhotoError, prepareIdPhoto, UNREADABLE_MESSAGE } from './imagePipeline';
@@ -62,6 +68,19 @@ function PhotosForm({ me }: { me: Me }) {
    */
   const sending = useRef(false);
 
+  // After a reload (or a tab the browser discarded while the camera was open), bring back the
+  // photos already picked on this device. A pick made meanwhile wins.
+  useEffect(() => {
+    let active = true;
+    void restorePhotoDraft(me.id).then((restored) => {
+      if (!active || !(restored.front ?? restored.back)) return;
+      setPhotos((current) => ({ ...restored, ...current }));
+    });
+    return () => {
+      active = false;
+    };
+  }, [me.id]);
+
   function handleFile(side: IdCardSide, file: File) {
     const pick = ++picks.current[side];
     const isLatest = () => picks.current[side] === pick;
@@ -107,9 +126,13 @@ function PhotosForm({ me }: { me: Me }) {
           needsConsent ? 'Tick the box to agree before you send your photos.' : undefined,
         );
       });
-      if (missing.front) tileRefs.front.current?.focus();
-      else if (missing.back) tileRefs.back.current?.focus();
-      else consentRef.current?.focus();
+      const target = missing.front
+        ? tileRefs.front.current
+        : missing.back
+          ? tileRefs.back.current
+          : consentRef.current;
+      target?.focus();
+      revealError(target);
       return;
     }
 
@@ -132,7 +155,11 @@ function PhotosForm({ me }: { me: Me }) {
               ...current,
               ...Object.fromEntries(failure.sides.map((side) => [side, failure.message])),
             }));
-            requestAnimationFrame(() => tileRefs[failure.sides[0]].current?.focus());
+            requestAnimationFrame(() => {
+              const tile = tileRefs[failure.sides[0]].current;
+              tile?.focus();
+              revealError(tile);
+            });
           } else {
             requestAnimationFrame(() => submitErrorRef.current?.focus());
           }
@@ -142,6 +169,26 @@ function PhotosForm({ me }: { me: Me }) {
         },
       },
     );
+  }
+
+  /**
+   * Scroll the error line of the control just focused into view, clear of the sticky header and
+   * the fixed "Send for approval" bar (ActionBar sets the scroll padding). Focusing alone kept the
+   * page still when the control was visible but its error sat under the bar (raters, 22 Dec 2026).
+   */
+  function revealError(control: HTMLElement | null) {
+    if (!control) return;
+    const ids = control.getAttribute('aria-describedby')?.split(/\s+/) ?? [];
+    const error = ids
+      .map((id) => document.getElementById(id))
+      .find((element) => element?.textContent?.trim() && element.id.includes('error'));
+    const smooth =
+      typeof window.matchMedia === 'function' &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    (error ?? control).scrollIntoView?.({
+      block: 'nearest',
+      behavior: smooth ? 'smooth' : 'auto',
+    });
   }
 
   const rejectionReason =

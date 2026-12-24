@@ -128,7 +128,7 @@ describe('GET /admin/bookings/history mock = real API', () => {
     expect(line).toContain(`"'=HYPERLINK(""http://evil.example"",""x"")"`);
     expect(line).toMatch(/^[^,]+,\d{4}-\d{2}-\d{2},\d{4}-\d{2}-\d{2} \d{2}:\d{2},/);
     expect(response.headers.get('Content-Disposition')).toBe(
-      'attachment; filename="au-sports-history_2000-01-01_2100-12-31.csv"',
+      'attachment; filename="ahmedabad-university-sports-history_2000-01-01_2100-12-31.csv"',
     );
   });
 
