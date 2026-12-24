@@ -126,7 +126,7 @@ Use the browser's network throttle (Chrome DevTools "Slow 4G" on desktop, or a r
 
 ### S14 Back button with a sheet open
 
-Open any bottom sheet (cancel reason, booking details). Press the browser or system Back. Expected: the sheet closes and you stay on the page; a second Back leaves the page.
+As a student, open a sheet that closes on Back: "Book this court?" (tap a free time on Book a court), "Invite friends" (on "You're in!" or on a booking in My bookings) or "Cancel your … booking?" (from your bookings beside or under the board, on a tablet or desktop). Press the browser or system Back. Expected: the sheet closes and you stay on the page; a second Back leaves the page (on "You're in!", Back first returns to the board). Reload Book a court with a sheet open: the board shows, and the first Back leaves Book a court. Staff sheets are not changed: on Today, Back with a game's booking details or "Cancel {name}'s booking?" open leaves the page.
 
 ### S15 Polling in a background tab
 
