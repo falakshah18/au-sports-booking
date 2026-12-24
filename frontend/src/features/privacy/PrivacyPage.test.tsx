@@ -55,6 +55,28 @@ describe('Privacy notice (/privacy)', () => {
       screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
     ).toEqual(SECTIONS);
     expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/');
+    // Since 24 Dec 2026 the notice sits in the terms shell: the red app bar (University logo)
+    // above the layout's single <main>. Signed out there is no account menu, and the way back
+    // is the in-page Back link (the installed app has no browser chrome to go back with).
+    const banners = screen.getAllByRole('banner');
+    expect(banners.some((banner) => within(banner).queryByAltText('Ahmedabad University'))).toBe(
+      true,
+    );
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+  });
+
+  it('keeps the terms shell and account menu for a signed-in reader', async () => {
+    renderApp('/privacy', { persona: 'super_admin' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Privacy notice' })).toBeVisible();
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+    const banner = screen
+      .getAllByRole('banner')
+      .find((candidate) => within(candidate).queryByAltText('Ahmedabad University'));
+    expect(banner).toBeDefined();
+    const menu = await screen.findByRole('button', { name: /Account menu/ });
+    expect(banner).toContainElement(menu);
   });
 
   it('shows no version, no draft mark, no TO_CONFIRM gaps and no under-18 section', async () => {

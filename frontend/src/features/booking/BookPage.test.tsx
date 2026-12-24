@@ -305,6 +305,18 @@ describe('BookPage — the page column (review of #354, student-10)', () => {
     // A desktop uses the whole width for the board and the rail.
     expect(column).toHaveClass('lg:max-w-none');
   });
+
+  it('keeps the quota directly below the title on every screen width (24 Dec 2026)', async () => {
+    renderBook();
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Book a court' });
+    const header = heading.closest('header')!;
+    // No side-by-side title row: the quota is a second header line, left aligned below the title.
+    expect(header).not.toHaveClass('flex');
+    expect(header).not.toHaveClass('flex-wrap');
+    const quota = await within(header).findByText(byWholeText('1 Badminton booking left today'));
+    expect(quota).toHaveClass('mt-1', 'text-left');
+    expect(quota.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
 });
 
 describe('BookPage — phones need no colour key', () => {

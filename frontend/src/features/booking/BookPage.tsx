@@ -690,7 +690,7 @@ export default function BookPage() {
         aria-busy={(slotsQuery.isPlaceholderData && !slotsTry.failed) || undefined}
         className="mx-auto max-w-2xl lg:mx-0 lg:max-w-none"
       >
-        <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 lg:justify-start lg:gap-x-6">
+        <header>
           <h1
             ref={headingRef}
             tabIndex={-1}
@@ -705,6 +705,8 @@ export default function BookPage() {
               when={when}
               sportName={gridSport?.name ?? sport?.name}
               loading={quotaQuery.isPending}
+              // Directly below the title on every screen size (24 Dec 2026).
+              className="mt-1 text-[0.875rem] text-left"
             />
           )}
         </header>
