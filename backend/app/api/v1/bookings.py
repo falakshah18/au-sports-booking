@@ -89,6 +89,7 @@ async def create_booking(
         venue_id=body.venue_id,
         start=body.start_time,
         end=body.end_time,
+        companions=body.companions,
         now=now,
     )
 

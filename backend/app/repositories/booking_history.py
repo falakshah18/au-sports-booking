@@ -62,6 +62,7 @@ class HistoryRecord(NamedTuple):
     full_name: str | None
     email: str
     spot_no: int
+    player_count: int | None
     status: BookingStatus
     cancellation_reason: str | None
     created_at: datetime
@@ -134,6 +135,7 @@ def _rows_statement(f: HistoryFilters) -> Select[Any]:
             User.full_name,
             User.email,
             Booking.spot_no,
+            Booking.player_count,
             Booking.status,
             Booking.cancellation_reason,
             Booking.created_at,

@@ -32,6 +32,7 @@ function player(overrides: Partial<RosterPlayer> = {}): RosterPlayer {
     full_name: 'Ananya Rao',
     initials: 'AR',
     spot_no: 1,
+    player_count: null,
     email: 'ananya.rao@ahduni.edu.in',
     created_at: at('10:00'),
     booked_by_staff: false,
@@ -115,7 +116,7 @@ describe('cells (one booking is the whole court)', () => {
   it('names each cell in words for screen readers, without player counts', () => {
     const c = court([]);
     expect(cellAccessibleName(c, slot('14:00', '15:00'), true)).toBe(
-      'Badminton Court 1, 2 PM (now): Free',
+      'Badminton Court 1, 2 PM (now): Avl',
     );
     const booked = slot('14:00', '15:00', {
       booked_count: 1,

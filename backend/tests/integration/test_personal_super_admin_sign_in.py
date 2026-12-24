@@ -310,6 +310,7 @@ async def test_a_personal_super_admin_cannot_book_accept_rules_or_upload_photos(
             "venue_id": court.id,
             "start_time": "2030-01-01T10:00:00+05:30",
             "end_time": "2030-01-01T11:00:00+05:30",
+            "companions": 0,
         },
     )
     terms = await client.post(

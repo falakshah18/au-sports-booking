@@ -28,7 +28,7 @@ const FINAL_ERRORS = [
 
 /**
  * S10 in AU Native (handoff SPEC §4.8): an inline stone panel inside the booking's row instead of
- * a sheet. "Cancel this booking?" / "Court 3 at 7 PM goes back to Free and you get the booking
+ * a sheet. "Cancel this booking?" / "Court 3 at 7 PM goes back to Available and you get the booking
  * back." / "Cancel booking" | "Keep it". Focus starts on "Keep it", the safe choice.
  */
 export function CancelPanel({ booking, id, onKeep, onDone, className }: CancelPanelProps) {
@@ -110,8 +110,8 @@ export function CancelPanel({ booking, id, onKeep, onDone, className }: CancelPa
         Cancel this booking?
       </p>
       <p className="mt-0.5 text-[0.84375rem] leading-[1.4] text-charcoal">
-        {booking.venue_name} at {formatTimeShort(booking.start_time)} goes back to Free and you get
-        the booking back.
+        {booking.venue_name} at {formatTimeShort(booking.start_time)} goes back to Available and you
+        get the booking back.
       </p>
       {cancel.isError && (
         <Banner

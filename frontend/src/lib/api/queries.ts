@@ -120,7 +120,7 @@ export function useSlots(sportId: number | undefined, date?: IsoDate) {
 }
 
 /**
- * The free count of every sport for one day (`GET /slots/summary`), for the sport tiles: one
+ * The available count of every sport for one day (`GET /slots/summary`), for the sport tiles: one
  * request instead of one `GET /slots` per sport. Not polled (the selected sport's tile follows its
  * polled grid instead); refetched after a booking or cancellation (`invalidateBookingData`
  * invalidates every `slots` key) and on focus once a minute old.

@@ -69,6 +69,7 @@ async def book(client: httpx.AsyncClient, venue: Venue, start: datetime) -> http
             "venue_id": venue.id,
             "start_time": start.isoformat(),
             "end_time": (start + timedelta(hours=1)).isoformat(),
+            "companions": 0,
         },
     )
 

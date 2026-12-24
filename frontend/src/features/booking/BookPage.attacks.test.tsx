@@ -15,6 +15,7 @@ import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test
 import BookPage from './BookPage';
 import { formatLongDay } from './bookingUtils';
 import {
+  answerCompanions,
   bookButton,
   byWholeText,
   findBoard,
@@ -25,7 +26,7 @@ import {
 
 /*
  * Attacks on Book a court with the MSW mock backend (persona "Student – approved", mock clock
- * 2:20 PM IST; Badminton Court 1 at 4 PM is free): double submit, rate limits, error
+ * 2:20 PM IST; Badminton Court 1 at 4 PM is available): double submit, rate limits, error
  * bodies that are not JSON, polling in a hidden tab and the grid rolling over at IST midnight.
  */
 vi.setConfig({ testTimeout: 20_000 });
@@ -71,6 +72,7 @@ function renderBook(path = '/book') {
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await findSlotCell(FOUR_PM));
   const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+  await answerCompanions(user, dialog, '0');
   return { dialog, book: bookButton(dialog) };
 }
 
@@ -285,6 +287,7 @@ describe('hostile sport and court names', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     expect(within(dialog).getByText(evilSport)).toBeInTheDocument();
     expect(within(dialog).getByText(evilCourt)).toBeInTheDocument();
+    await answerCompanions(user, dialog, '0');
     await user.click(bookButton(dialog));
     await screen.findByRole('heading', { name: "You're in!" });
 
@@ -365,7 +368,7 @@ describe('switching sport while the next board is loading', () => {
 });
 
 describe('the daily limit', () => {
-  it('after booking, every other free court reads "Limit reached" and opens nothing', async () => {
+  it('after booking, every other available court reads "Limit reached" and opens nothing', async () => {
     const { user } = renderBook();
     const { book } = await openFourPm(user);
     await user.click(book);
@@ -375,7 +378,7 @@ describe('the daily limit', () => {
       await screen.findByText(byWholeText('Badminton: limit reached for today')),
     ).toBeInTheDocument();
     await waitFor(() =>
-      expect(within(board).queryAllByRole('button', { name: /, Free, / })).toHaveLength(0),
+      expect(within(board).queryAllByRole('button', { name: /, Avl, / })).toHaveLength(0),
     );
     const limited = within(board).getByRole('button', {
       name: "7:00 PM, Limit reached, Court 3, you've used your bookings for this sport on this day",
@@ -460,7 +463,7 @@ describe('screen reader names on the board', () => {
     renderBook();
     const board = await findBoard();
     expect(board).toHaveAccessibleName(
-      'Badminton: courts and times. Each cell says if the court is free.',
+      'Badminton: courts and times. Each cell says whether the slot is available or booked.',
     );
     const heads = within(board).getAllByRole('columnheader');
     // The first head is the court column ("Court", with the Earlier toggle in it).
@@ -474,7 +477,7 @@ describe('screen reader names on the board', () => {
     for (const cell of within(board).getAllByRole('button', { name: /^\d/ })) {
       const name = cell.getAttribute('aria-label') ?? '';
       expect(name).toMatch(
-        /^\d{1,2}:\d{2} [AP]M, (Free|Booked|Yours|Closed( · .+)?|Limit reached|Over), /,
+        /^\d{1,2}:\d{2} [AP]M, (Avl|Booked|Yours|Closed( · .+)?|Limit reached|Over), /,
       );
       expect(rows.some((court) => name.includes(`, ${court}`))).toBe(true);
     }

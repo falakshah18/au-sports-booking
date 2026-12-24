@@ -53,6 +53,7 @@ class HistoryItem(_ResponseModel):
     # A staff member's own booking (ADR-017, open item 35); the exports' "Booked by" column.
     booked_by_staff: bool
     spot_no: int
+    player_count: int | None
     status: BookingStatus
     outcome: Literal["played", "upcoming", "cancelled"]
     cancellation_reason: str | None

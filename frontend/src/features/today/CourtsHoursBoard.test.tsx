@@ -56,6 +56,7 @@ describe('CourtsHoursBoard: every cell says what it shows (WCAG 2.5.3, #92)', ()
     full_name: `Player ${n}`,
     initials: `P${n}`,
     spot_no: 1,
+    player_count: null,
     email: `player.${n}@ahduni.edu.in`,
     created_at: at('10:00'),
     booked_by_staff: false,
@@ -116,10 +117,10 @@ describe('CourtsHoursBoard in the AU Native look (21 Dec): free cells are white'
     );
   }
 
-  it('a free cell is white with a firm border and says Free, never green', () => {
+  it('an available cell is white with a firm border and says Avl, never green', () => {
     renderBoard();
-    const free = screen.getByRole('button', { name: 'Badminton Court 3, 4 PM: Free' });
-    expect(free).toHaveTextContent(/^Free$/);
+    const free = screen.getByRole('button', { name: 'Badminton Court 3, 4 PM: Avl' });
+    expect(free).toHaveTextContent(/^Avl$/);
     expect(free).toHaveClass('bg-white', 'text-ink');
     expect(free.className).not.toMatch(/green/);
   });
@@ -135,15 +136,15 @@ describe('CourtsHoursBoard in the AU Native look (21 Dec): free cells are white'
 
   it('the selected cell gets the AU Red border and says so to screen readers', () => {
     renderBoard({ venueId: 3, start: at('16:00') });
-    const free = screen.getByRole('button', { name: 'Badminton Court 3, 4 PM: Free' });
+    const free = screen.getByRole('button', { name: 'Badminton Court 3, 4 PM: Avl' });
     expect(free).toHaveAttribute('aria-pressed', 'true');
     expect(free).toHaveClass('border-au-red');
   });
 
-  it('the colour key matches: Free is a white swatch', () => {
+  it('the colour key matches: Available is a white swatch', () => {
     render(<BoardKey />);
     const key = screen.getByRole('list', { name: 'Key' });
-    const free = within(key).getByText('Free — students can book').closest('li')!;
+    const free = within(key).getByText('Available — students can book').closest('li')!;
     expect(free.querySelector('[class*="bg-white"]')).not.toBeNull();
     expect(key.innerHTML).not.toMatch(/green/);
   });
@@ -157,6 +158,7 @@ describe('CourtsHoursBoard — rater fixes', () => {
     full_name: 'Venkatanarasimharajuvaripeta Subrahmanyam',
     initials: 'VS',
     spot_no: 1,
+    player_count: 1,
     email: `long.${n}@ahduni.edu.in`,
     created_at: at('10:00'),
     booked_by_staff: false,

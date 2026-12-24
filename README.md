@@ -11,7 +11,7 @@ Students sign in with their `@ahduni.edu.in` Google account, accept the terms an
 - Google OAuth restricted to Ahmedabad University accounts
 - Manual student verification with front and back University ID card uploads, a 6-month renewal, and approve several students at once (every rejection is one student at a time, with its own reason)
 - Terms and conditions accepted before the ID photos, every time, renewals included (text edited by a Super admin)
-- Auto-refreshing (15–30 s polling, paused in hidden tabs and while offline), BookMyShow-style courts × hours board with sport photo tiles and their free counts (one request for all sports)
+- Auto-refreshing (15–30 s polling, paused in hidden tabs and while offline), BookMyShow-style courts × hours board with sport photo tiles and their available counts (one request for all sports)
 - Same-day booking with configurable advance-window and operating hours
 - Configurable daily quota per sport or court
 - Whole-court bookings: one student books the court for their group, and shares a picture invite card with friends

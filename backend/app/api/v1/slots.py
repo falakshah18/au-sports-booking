@@ -70,7 +70,7 @@ async def read_slots(
     response_model=SlotSummaryOut,
     responses=UNAUTHENTICATED_RESPONSE
     | {400: {"description": "`INVALID_WINDOW`: `date` is outside the booking window."}},
-    summary="Free slots of every active sport for one date (the Book page's sport tiles)",
+    summary="Available slots of every active sport for one date (the Book page's sport tiles)",
 )
 async def read_slot_summary(
     user: CurrentUser,

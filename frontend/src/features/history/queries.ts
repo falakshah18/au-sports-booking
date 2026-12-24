@@ -1,5 +1,10 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { downloadHistoryExport, getAnalytics, getHistory } from '@/lib/api/endpoints';
+import {
+  downloadAnalyticsExport,
+  downloadHistoryExport,
+  getAnalytics,
+  getHistory,
+} from '@/lib/api/endpoints';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { ExportFormat, HistoryParams, IsoDate } from '@/lib/api/types';
 import { saveFile } from '@/lib/saveFile';
@@ -38,4 +43,11 @@ export function useAnalytics(range: { from_date: IsoDate; to_date: IsoDate }) {
  */
 export async function downloadHistory(params: HistoryParams, format: ExportFormat): Promise<void> {
   saveFile(await downloadHistoryExport(params, format));
+}
+
+export async function downloadAnalytics(
+  params: { from_date: IsoDate; to_date: IsoDate },
+  format: ExportFormat,
+): Promise<void> {
+  saveFile(await downloadAnalyticsExport(params, format));
 }

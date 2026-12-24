@@ -23,9 +23,15 @@ END = "2026-12-14T10:00:00+05:30"
 
 def test_valid_body_keeps_the_offset_given() -> None:
     body = BookingCreate.model_validate(
-        {"venue_id": 3, "start_time": "2026-12-14T03:30:00Z", "end_time": END}
+        {
+            "venue_id": 3,
+            "start_time": "2026-12-14T03:30:00Z",
+            "end_time": END,
+            "companions": 2,
+        }
     )
     assert body.venue_id == 3
+    assert body.companions == 2
     assert body.start_time == datetime(2026, 12, 14, 3, 30, tzinfo=UTC)
     assert body.start_time.utcoffset() == timedelta(0)
     assert body.end_time.utcoffset() == timedelta(hours=5, minutes=30)
@@ -35,25 +41,59 @@ def test_valid_body_keeps_the_offset_given() -> None:
 def test_server_derived_fields_are_forbidden(extra: str) -> None:
     with pytest.raises(ValidationError) as info:
         BookingCreate.model_validate(
-            {"venue_id": 3, "start_time": START, "end_time": END, extra: 1}
+            {
+                "venue_id": 3,
+                "start_time": START,
+                "end_time": END,
+                "companions": 0,
+                extra: 1,
+            }
         )
     assert info.value.errors()[0]["type"] == "extra_forbidden"
 
 
 @pytest.mark.parametrize("field", ["start_time", "end_time"])
 def test_naive_timestamps_are_refused(field: str) -> None:
-    body = {"venue_id": 3, "start_time": START, "end_time": END, field: "2026-12-14T09:00:00"}
+    body = {
+        "venue_id": 3,
+        "start_time": START,
+        "end_time": END,
+        "companions": 0,
+        field: "2026-12-14T09:00:00",
+    }
     with pytest.raises(ValidationError) as info:
         BookingCreate.model_validate(body)
     assert info.value.errors()[0]["type"] == "timezone_aware"
 
 
-@pytest.mark.parametrize("missing", ["venue_id", "start_time", "end_time"])
+@pytest.mark.parametrize("missing", ["venue_id", "start_time", "end_time", "companions"])
 def test_every_field_is_required(missing: str) -> None:
-    body = {"venue_id": 3, "start_time": START, "end_time": END}
+    body = {"venue_id": 3, "start_time": START, "end_time": END, "companions": 0}
     del body[missing]
     with pytest.raises(ValidationError):
         BookingCreate.model_validate(body)
+
+
+@pytest.mark.parametrize(
+    ("companions", "ok"),
+    [
+        (0, True),
+        (1, True),
+        (100, True),  # no sport-specific cap: any non-negative integer is accepted
+        (INT4_MAX - 1, True),
+        (-1, False),
+        (INT4_MAX, False),
+        (True, False),
+        ("2", False),
+    ],
+)
+def test_companions_accepts_any_non_negative_strict_int(companions: object, ok: bool) -> None:
+    body = {"venue_id": 3, "start_time": START, "end_time": END, "companions": companions}
+    if ok:
+        assert BookingCreate.model_validate(body).companions == companions
+    else:
+        with pytest.raises(ValidationError):
+            BookingCreate.model_validate(body)
 
 
 @pytest.mark.parametrize(
@@ -68,7 +108,7 @@ def test_every_field_is_required(missing: str) -> None:
     ],
 )
 def test_venue_id_fits_the_integer_column(venue_id: int, ok: bool) -> None:
-    body = {"venue_id": venue_id, "start_time": START, "end_time": END}
+    body = {"venue_id": venue_id, "start_time": START, "end_time": END, "companions": 0}
     if ok:
         assert BookingCreate.model_validate(body).venue_id == venue_id
     else:
@@ -89,6 +129,7 @@ def test_booking_out_has_exactly_the_documented_fields() -> None:
         "end_time",
         "status",
         "spot_no",
+        "player_count",
         "cancellation_reason",
         "cancelled_at",
         "created_at",
@@ -113,6 +154,7 @@ def test_booking_out_serialises_ist_times_with_their_offset() -> None:
         end_time=datetime(2026, 12, 14, 10, tzinfo=IST),
         status=BookingStatus.CONFIRMED,
         spot_no=1,
+        player_count=1,
         cancellation_reason=None,
         cancelled_at=None,
         created_at=datetime(2026, 12, 14, 7, tzinfo=timezone(timedelta(hours=5, minutes=30))),

@@ -46,6 +46,7 @@ function fakeBooking(overrides: Partial<Booking>): Booking {
     end_time: addMinutes(start, 60).toISOString(),
     status: 'CONFIRMED',
     spot_no: 1,
+    player_count: 1,
     cancellation_reason: null,
     cancelled_at: null,
     created_at: addMinutes(mockNow(), -120).toISOString(),
@@ -66,7 +67,7 @@ function greyedThumb(card: Element) {
 }
 
 describe('MyBookingsPage — Upcoming (S09)', () => {
-  it('lists the booking (no player counts), the free-cancel time and the office cancellation', async () => {
+  it('lists the booking (no player counts), the cancel time and the office cancellation', async () => {
     renderPage();
     const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
     const group = screen.getByRole('group', { name: 'Show bookings' });
@@ -75,7 +76,7 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     expect(within(list).getByRole('heading', { name: '5:00 – 6:00 PM' })).toBeInTheDocument();
     expect(within(list).getByText('Table tennis, Table 1')).toBeInTheDocument();
     expect(within(list).getByText('University Centre')).toBeInTheDocument();
-    expect(within(list).getByText('Free cancellation until 4:30 PM')).toBeInTheDocument();
+    expect(within(list).getByText('Cancellation until 4:30 PM')).toBeInTheDocument();
     expect(within(list).getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
     expect(within(list).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(list.textContent).not.toMatch(/spots?\b|Just you|You \+|\d+ of \d+|players?/i);
@@ -249,7 +250,7 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     const me = makeMe();
     renderPage({ ...me, settings: { ...me.settings, self_cancel_cutoff_mins: 0 } });
     expect(
-      await screen.findByText('Free cancellation any time before it starts at 5:00 PM'),
+      await screen.findByText('Cancellation any time before it starts at 5:00 PM'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
@@ -571,7 +572,9 @@ describe('MyBookingsPage — cancel your booking (S10)', () => {
 
     const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
     expect(
-      within(panel).getByText('Table 1 at 5 PM goes back to Free and you get the booking back.'),
+      within(panel).getByText(
+        'Table 1 at 5 PM goes back to Available and you get the booking back.',
+      ),
     ).toBeInTheDocument();
     expect(panel.textContent).not.toMatch(/spot/i);
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();

@@ -57,6 +57,7 @@ TODAY_KEYS = {
     "cancellations_today",
     "free_times_today",
     "access_ending_soon",
+    "players_today",
 }
 
 
@@ -235,8 +236,8 @@ async def build_world(session: AsyncSession) -> World:
 def expected_home(world: World) -> dict[str, Any]:
     """What a staff member gets for ``build_world`` at 15:50, worked out by hand.
 
-    Free times (open, not blocked, not booked, not past; the 15:00 slot has 10 minutes left, under
-    the cutoff, so 16:00-20:00 count): Court 1 17:00, 18:00, 19:00 (16:00 is booked) = 3;
+    Available slots (open, not blocked, not booked, not past; the 15:00 slot has 10 minutes left,
+    under the cutoff, so 16:00-20:00 count): Court 1 17:00, 18:00, 19:00 (16:00 is booked) = 3;
     Court 2 18:00, 19:00 (16:00-18:00 blocked) = 2; Court 3 4; Table 1 17:00, 18:00, 19:00 = 3;
     12 in all.
     """
@@ -328,6 +329,7 @@ def expected_home(world: World) -> dict[str, Any]:
             "cancellations_today": 4,
             "free_times_today": 12,
             "access_ending_soon": 2,
+            "players_today": 0,
         },
     }
 

@@ -131,6 +131,7 @@ async def test_walk_in_undo_frees_spot_and_restores_quota(
             "venue_id": venue.id,
             "start_time": at(17).isoformat(),
             "end_time": at(18).isoformat(),
+            "companions": 0,
         },
     )
     assert again.status_code == 201, again.text
@@ -175,6 +176,7 @@ async def test_cancel_window_fields_in_booking_response(
             "venue_id": venue.id,
             "start_time": at(9).isoformat(),
             "end_time": at(10).isoformat(),
+            "companions": 0,
         },
     )
     body = resp.json()
@@ -190,6 +192,7 @@ async def test_cancel_window_fields_in_booking_response(
             "venue_id": venue.id,
             "start_time": at(11).isoformat(),
             "end_time": at(12).isoformat(),
+            "companions": 0,
         },
     )
     body = resp.json()
@@ -492,6 +495,7 @@ async def test_a_repeat_after_another_student_took_the_spot_changes_nothing(
             "venue_id": venue.id,
             "start_time": at(17).isoformat(),
             "end_time": at(18).isoformat(),
+            "companions": 0,
         },
     )
     assert taken.status_code == 201, taken.text
@@ -536,6 +540,7 @@ async def test_freed_spot_number_goes_to_another_student(
             "venue_id": venue.id,
             "start_time": at(17).isoformat(),
             "end_time": at(18).isoformat(),
+            "companions": 0,
         },
     )
     assert resp.status_code == 201, resp.text

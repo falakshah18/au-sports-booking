@@ -11,7 +11,7 @@ import { setPersonaId } from '@/mocks/personas';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { routes } from '@/router';
 import { createTestQueryClient } from '@/test/utils';
-import { bookButton, findSlotCell, freeCell } from './board.testUtils';
+import { answerCompanions, bookButton, findSlotCell, freeCell } from './board.testUtils';
 
 /*
  * Booking through the whole app (real routes, SessionProvider, guards, useSessionEvents) with the
@@ -44,7 +44,9 @@ function renderApp(path: string) {
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await findSlotCell(freeCell('4:00 PM', 'Court 1')));
-  return screen.findByRole('dialog', { name: 'Book this court?' });
+  const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+  await answerCompanions(user, dialog, '0');
+  return dialog;
 }
 
 describe('booking when the session ended in the meantime (401 mid-flow)', () => {

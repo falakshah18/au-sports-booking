@@ -88,7 +88,7 @@ SETTING_WORDS: Final[Mapping[str, str]] = {
     "max_courts_per_day": "different courts per day",
     "walk_in_cutoff_mins": "late booking cutoff",
     "enable_self_cancellation": "student cancellations",
-    "self_cancel_cutoff_mins": "free cancellation cutoff",
+    "self_cancel_cutoff_mins": "cancellation cutoff",
     "advance_booking_days": "days ahead students can book",
     "verification_validity_months": "how long approval lasts",
     "expiry_reminder_days": "expiry reminder",

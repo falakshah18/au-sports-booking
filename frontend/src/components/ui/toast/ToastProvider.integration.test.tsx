@@ -1,6 +1,7 @@
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  answerCompanions,
   bookButton,
   byWholeText,
   findSlotCell,
@@ -42,6 +43,7 @@ beforeEach(() => {
 async function book(user: ReturnType<typeof renderApp>['user']) {
   await user.click(await findSlotCell(freeCell('4:00 PM', 'Court 1')));
   const sheet = await screen.findByRole('dialog', { name: 'Book this court?' });
+  await answerCompanions(user, sheet, '0');
   const heard = watchReadOuts({ eachTask: true });
   await user.click(bookButton(sheet));
   await screen.findByRole('heading', { name: "You're in!" });

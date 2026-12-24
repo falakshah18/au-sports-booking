@@ -131,6 +131,7 @@ class Race:
                     "venue_id": venue_id,
                     "start_time": start.isoformat(),
                     "end_time": (start + timedelta(hours=1)).isoformat(),
+                    "companions": 0,
                 },
             )
 

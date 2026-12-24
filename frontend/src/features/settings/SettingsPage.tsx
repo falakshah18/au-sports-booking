@@ -748,9 +748,9 @@ export default function SettingsPage() {
 
           {value.enable_self_cancellation && (
             <RuleSentence help="They can always undo a new booking within 3 minutes of making it.">
-              <span>Students can cancel for free until</span>
+              <span>Students can cancel until</span>
               <PillSelect
-                label="Free cancelling ends this long before the start"
+                label="Self-cancelling ends this long before the start"
                 value={String(value.self_cancel_cutoff_mins)}
                 options={numberOptions(
                   [0, 15, 30, 45, 60, 120, 180],

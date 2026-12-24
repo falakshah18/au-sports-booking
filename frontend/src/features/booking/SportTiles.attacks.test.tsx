@@ -14,7 +14,7 @@ import BookPage from './BookPage';
 import { sportTile } from './board.testUtils';
 
 /*
- * Break-it tests for the sport tiles' free counts (`GET /slots/summary`, 22 Dec 2026). The summary
+ * Break-it tests for the sport tiles' Avl counts (`GET /slots/summary`, 22 Dec 2026). The summary
  * is not polled: only the selected sport's grid is, every 15 s. When that poll brings the next day
  * (IST midnight while the page is open), the tiles of the other sports must not keep yesterday's
  * counts beside today's board.
@@ -49,7 +49,7 @@ describe('picking another day', () => {
       session: makeSession({ ...me, settings: { ...me.settings, advance_booking_days: 3 } }),
       queryClient,
     });
-    await waitFor(() => expect(sportTile('Basketball')).toHaveTextContent(/free/));
+    await waitFor(() => expect(sportTile('Basketball')).toHaveTextContent(/Avl/));
     await screen.findByRole('table', { name: /^Badminton: courts and times/ });
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 
@@ -94,7 +94,7 @@ describe('IST midnight with the Book page open', () => {
         const grid = buildSlotGrid(ananya(), sportId, day) as SlotGrid;
         return HttpResponse.json({ ...grid, server_time: serverTime() });
       }),
-      // Just before midnight every hour of the day is over; just after it, a new day is free.
+      // Just before midnight every hour of the day is over; just after it, a new day is available.
       http.get(api('/slots/summary'), () =>
         HttpResponse.json<SlotSummary>({
           date: day,
@@ -113,7 +113,7 @@ describe('IST midnight with the Book page open', () => {
     });
     const selectedDay = () =>
       within(screen.getByRole('group', { name: 'Day' })).getByRole('button', { pressed: true });
-    await waitFor(() => expect(sportTile('Basketball')).toHaveTextContent('None free'));
+    await waitFor(() => expect(sportTile('Basketball')).toHaveTextContent('0 Avl'));
     await waitFor(() => expect(selectedDay()).toHaveAttribute('data-date', today));
 
     day = tomorrow;
@@ -124,6 +124,6 @@ describe('IST midnight with the Book page open', () => {
       }),
     );
     await waitFor(() => expect(selectedDay()).toHaveAttribute('data-date', tomorrow));
-    await waitFor(() => expect(sportTile('Basketball')).toHaveTextContent('7 free'));
+    await waitFor(() => expect(sportTile('Basketball')).toHaveTextContent('7 Avl'));
   });
 });

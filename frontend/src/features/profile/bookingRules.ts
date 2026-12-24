@@ -62,8 +62,8 @@ function hoursRule(settings: PublicSettings): BookingRule {
 function cancelRule(settings: PublicSettings): BookingRule {
   let text: string;
   if (!settings.enable_self_cancellation) text = 'To cancel a booking, ask the sports office';
-  else if (settings.self_cancel_cutoff_mins === 0) text = 'Cancel free any time before the start';
-  else text = `Cancel free up to ${settings.self_cancel_cutoff_mins} min before`;
+  else if (settings.self_cancel_cutoff_mins === 0) text = 'Cancel any time before the start';
+  else text = `Cancel up to ${settings.self_cancel_cutoff_mins} min before`;
   return { key: 'cancel', id: 'cancel', text };
 }
 

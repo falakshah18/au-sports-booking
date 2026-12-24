@@ -75,7 +75,7 @@ Done on `feat/au-native-final` to keep the redesigned pages fast on phones and t
 
 **Fewer API requests on the Book page.**
 
-- New endpoint `GET /api/v1/slots/summary?date=` returns every sport's free count for one day in one request (three SQL queries), for the "N free" under each sport tile. It replaces one `GET /slots` per sport (ten in all) on every visit and every change of day. Any signed-in user may call it (`401` when signed out); a date outside the booking window is `400 INVALID_WINDOW` and a malformed date `422`; `Cache-Control: no-store`. Body: `{ "date", "server_time", "sports": [{ "sport_id", "free_slots" }] }`. The route itself is listed in [api-design.md](../03-architecture/api-design.md).
+- New endpoint `GET /api/v1/slots/summary?date=` returns every sport's available count for one day in one request (three SQL queries), for the "N Avl" under each sport tile. It replaces one `GET /slots` per sport (ten in all) on every visit and every change of day. Any signed-in user may call it (`401` when signed out); a date outside the booking window is `400 INVALID_WINDOW` and a malformed date `422`; `Cache-Control: no-store`. Body: `{ "date", "server_time", "sports": [{ "sport_id", "free_slots" }] }`. The route itself is listed in [api-design.md](../03-architecture/api-design.md).
 - The client keeps the summary for 60 s and never polls it; the selected sport's tile reads that sport's own board instead, which is polled every 15 s, so the tile and the board below it always agree.
 - Result: opening the Book page makes about **5 API requests instead of about 13**, and changing the day about **2 instead of about 10**.
 

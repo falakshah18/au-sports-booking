@@ -296,6 +296,7 @@ async def get_staff_home(
             cancellations_today=counts.cancellations_today,
             free_times_today=free_times_today(court_days, now, snapshot),
             access_ending_soon=access_ending,
+            players_today=counts.players_today,
         ),
     )
 

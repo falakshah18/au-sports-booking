@@ -82,7 +82,7 @@ export function rush() {
     if (open.length === 0) return;
     const t = open[Math.floor(Math.random() * open.length)];
     const res = call(user, 'POST', '/api/v1/bookings', 'POST /bookings',
-      { venue_id: t.venue_id, start_time: t.start, end_time: t.end }, [201, 409]);
+      { venue_id: t.venue_id, start_time: t.start, end_time: t.end, companions: 0 }, [201, 409]);
     if (res.status === 201) {
       created.add(1);
       if (CANCEL && Math.random() < 0.1) {

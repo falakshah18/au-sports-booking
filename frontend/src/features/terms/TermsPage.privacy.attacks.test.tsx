@@ -56,6 +56,7 @@ const lateSlot = () => ({
   venue_id: 1,
   start_time: istDateTime(mockToday(), '16:00'),
   end_time: istDateTime(mockToday(), '17:00'),
+  companions: 0,
 });
 
 describe('the gate cannot be skipped', () => {

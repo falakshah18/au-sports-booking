@@ -1,7 +1,8 @@
+import { Download } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
-import { Banner, Button, Skeleton } from '@/components/ui';
+import { Banner, Button, Skeleton, useToast } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
-import type { IsoDate } from '@/lib/api/types';
+import type { ExportFormat, IsoDate } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatLongDate } from '@/lib/time';
 import { useLoadError } from '@/lib/useLoadError';
@@ -16,7 +17,7 @@ import {
   monthSeries,
   peakHours,
 } from './chartData';
-import { useAnalytics } from './queries';
+import { downloadAnalytics, useAnalytics } from './queries';
 
 const plural = (n: number, one: string, many: string) =>
   `${formatCount(n)} ${n === 1 ? one : many}`;
@@ -118,7 +119,21 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
   const analytics = useAnalytics({ from_date: range.from, to_date: range.to });
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
   const analyticsError = useLoadError(analytics, `${range.from}|${range.to}`);
+  const toast = useToast();
+  const [downloading, setDownloading] = useState<ExportFormat | null>(null);
   const headingId = useId();
+
+  async function downloadStats(format: ExportFormat) {
+    setDownloading(format);
+    try {
+      await downloadAnalytics({ from_date: range.from, to_date: range.to }, format);
+      toast.show({ tone: 'success', icon: Download, message: 'Usage stats downloaded.' });
+    } catch (error) {
+      toast.show({ tone: 'danger', message: getErrorMessage(error) });
+    } finally {
+      setDownloading(null);
+    }
+  }
 
   let body: ReactNode;
   if (analytics.isPending && !analyticsError) {
@@ -161,12 +176,52 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
     const hours = hourSeries(data.by_hour ?? []);
     const hourMax = Math.max(0, ...hours.map((h) => h.bookings));
     const peak = peakHours(hours);
+    const monthPlayers = new Map((data.monthly ?? []).map((m) => [m.month, m.total_players]));
+    const courtStats = new Map((data.by_court ?? []).map((c) => [c.venue_id, c]));
+    const hourPlayers = new Map((data.by_hour ?? []).map((h) => [h.hour, h.total_players]));
+    const sports = data.by_sport ?? [];
+    const totalPlayers = data.totals?.total_players ?? 0;
+    const reportedBookings = data.totals?.reported_bookings ?? 0;
+    const avgPartySize = data.totals?.avg_party_size ?? null;
+    const headcountNote =
+      reportedBookings === 0
+        ? 'No group size data yet'
+        : reportedBookings < monthTotal
+          ? `Avg ${avgPartySize} across ${formatCount(reportedBookings)} of ${formatCount(monthTotal)} bookings`
+          : `Avg ${avgPartySize} per booking`;
 
     body = (
       <>
         {monthTotal === 0 && (
           <p className="mb-3 text-[0.9375rem] text-charcoal">No bookings in these 12 months yet.</p>
         )}
+        <ul className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <li className="rounded-au border border-line bg-white p-3.5">
+            <p className="text-xs font-semibold text-slate">Bookings</p>
+            <p className="mt-1 font-display text-2xl text-ink tabular-nums">
+              {formatCount(monthTotal)}
+            </p>
+          </li>
+          <li className="rounded-au border border-line bg-white p-3.5">
+            <p className="text-xs font-semibold text-slate">Total people</p>
+            <p className="mt-1 font-display text-2xl text-ink tabular-nums">
+              {reportedBookings === 0 ? '—' : formatCount(totalPlayers)}
+            </p>
+            <p className="mt-0.5 text-xs text-slate">{headcountNote}</p>
+          </li>
+          <li className="rounded-au border border-line bg-white p-3.5">
+            <p className="text-xs font-semibold text-slate">Court utilisation</p>
+            <p className="mt-1 font-display text-2xl text-ink tabular-nums">
+              {data.utilization_pct}%
+            </p>
+          </li>
+          <li className="rounded-au border border-line bg-white p-3.5">
+            <p className="text-xs font-semibold text-slate">Active users</p>
+            <p className="mt-1 font-display text-2xl text-ink tabular-nums">
+              {formatCount(data.active_users ?? 0)}
+            </p>
+          </li>
+        </ul>
         <div className="grid gap-4 xl:grid-cols-2">
           <ChartFigure
             title="Bookings per month"
@@ -207,6 +262,9 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
                     <th scope="col" className={th}>
                       Bookings
                     </th>
+                    <th scope="col" className={th}>
+                      People
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -216,6 +274,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
                         {m.long}
                       </th>
                       <td className={td}>{formatCount(m.bookings)}</td>
+                      <td className={td}>{formatCount(monthPlayers.get(m.month) ?? 0)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -258,6 +317,9 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
                       Bookings
                     </th>
                     <th scope="col" className={th}>
+                      People
+                    </th>
+                    <th scope="col" className={th}>
                       Time booked
                     </th>
                   </tr>
@@ -265,7 +327,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
                 <tbody>
                   {courts.length === 0 ? (
                     <tr>
-                      <td colSpan={3} className={td}>
+                      <td colSpan={4} className={td}>
                         No courts to show.
                       </td>
                     </tr>
@@ -276,6 +338,11 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
                           {c.name}
                         </th>
                         <td className={td}>{formatCount(c.bookings)}</td>
+                        <td className={td}>
+                          {courtStats.get(c.venueId)?.avg_party_size != null
+                            ? formatCount(courtStats.get(c.venueId)?.total_players ?? 0)
+                            : '—'}
+                        </td>
                         <td className={td}>{c.useLabel}</td>
                       </tr>
                     ))
@@ -320,12 +387,15 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
                     <th scope="col" className={th}>
                       Bookings
                     </th>
+                    <th scope="col" className={th}>
+                      People
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {hours.length === 0 ? (
                     <tr>
-                      <td colSpan={2} className={td}>
+                      <td colSpan={3} className={td}>
                         No bookings yet.
                       </td>
                     </tr>
@@ -336,6 +406,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
                           {hourRangeLabel(h.hour)}
                         </th>
                         <td className={td}>{formatCount(h.bookings)}</td>
+                        <td className={td}>{formatCount(hourPlayers.get(h.hour) ?? 0)}</td>
                       </tr>
                     ))
                   )}
@@ -344,19 +415,91 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
             )}
           />
         </div>
+        {sports.length > 0 && (
+          <div className="mt-4 rounded-au border border-line bg-white p-4 md:p-5">
+            <h3 className="font-semibold text-ink">People &amp; usage by sport</h3>
+            <p className="mt-0.5 text-[0.9375rem] text-slate">
+              Total bookings, expected headcount, average group size and court utilisation.
+            </p>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[0.9375rem]">
+                <thead>
+                  <tr>
+                    <th scope="col" className={th}>
+                      Sport
+                    </th>
+                    <th scope="col" className={th}>
+                      Bookings
+                    </th>
+                    <th scope="col" className={th}>
+                      People
+                    </th>
+                    <th scope="col" className={th}>
+                      Avg group size
+                    </th>
+                    <th scope="col" className={th}>
+                      Utilisation
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sports.map((s) => (
+                    <tr key={s.sport_id}>
+                      <th scope="row" className={cn(td, 'font-normal')}>
+                        {s.sport_name}
+                      </th>
+                      <td className={td}>{formatCount(s.bookings)}</td>
+                      <td className={td}>
+                        {s.avg_party_size != null ? formatCount(s.total_players) : '—'}
+                      </td>
+                      <td className={td}>{s.avg_party_size != null ? s.avg_party_size : '—'}</td>
+                      <td className={td}>{s.utilization_pct}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </>
     );
   }
 
   return (
     <section aria-labelledby={headingId} className="mt-10">
-      <h2 id={headingId} className="text-[1.0625rem] font-semibold text-ink">
-        Bookings over the last 12 months
-      </h2>
-      <p className="mb-3 text-[0.9375rem] text-slate">
-        {formatLongDate(range.from)} to {formatLongDate(range.to)}. Games played count;
-        cancellations don't.
-      </p>
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id={headingId} className="text-[1.0625rem] font-semibold text-ink">
+            Bookings over the last 12 months
+          </h2>
+          <p className="text-[0.9375rem] text-slate">
+            {formatLongDate(range.from)} to {formatLongDate(range.to)}. Games played count;
+            cancellations don&apos;t.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            leadingIcon={Download}
+            loading={downloading === 'csv'}
+            disabled={downloading !== null}
+            onClick={() => void downloadStats('csv')}
+          >
+            Download stats CSV
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            leadingIcon={Download}
+            loading={downloading === 'xlsx'}
+            disabled={downloading !== null}
+            onClick={() => void downloadStats('xlsx')}
+          >
+            Download stats Excel
+          </Button>
+        </div>
+      </div>
       {body}
     </section>
   );

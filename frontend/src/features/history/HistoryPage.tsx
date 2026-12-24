@@ -453,20 +453,21 @@ export default function HistoryPage() {
           >
             <caption className="sr-only">Bookings {RANGE_LABEL[preset]}</caption>
             <colgroup className="max-md:hidden">
+              <col className="w-[20%]" />
               <col className="w-[22%]" />
-              <col className="w-[25%]" />
-              <col className="w-[27%]" />
-              <col className="w-[26%]" />
+              <col className="w-[24%]" />
+              <col className="w-[10%]" />
+              <col className="w-[24%]" />
             </colgroup>
             <thead className="max-md:sr-only">
               <tr className="text-sm font-semibold text-charcoal">
-                {['When', 'Court', 'Student', 'What happened'].map((h, i) => (
+                {['When', 'Court', 'Student', 'People', 'What happened'].map((h, i) => (
                   <th
                     key={h}
                     scope="col"
                     // Sticky under the app bar, so a long list keeps its column names. On a short
                     // screen (a phone on its side) the app bar scrolls away, so it sticks at the top.
-                    className={`z-10 border-y border-line bg-paper px-4 py-2.5 whitespace-nowrap md:sticky md:top-[calc(var(--spacing-appbar)+env(safe-area-inset-top))] max-lg:[@media(max-height:500px)]:top-[env(safe-area-inset-top)] lg:top-16 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 3 ? 'rounded-tr-xl border-r' : ''}`}
+                    className={`z-10 border-y border-line bg-paper px-4 py-2.5 whitespace-nowrap md:sticky md:top-[calc(var(--spacing-appbar)+env(safe-area-inset-top))] max-lg:[@media(max-height:500px)]:top-[env(safe-area-inset-top)] lg:top-16 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 4 ? 'rounded-tr-xl border-r' : ''}`}
                   >
                     {h}
                   </th>
@@ -508,6 +509,10 @@ export default function HistoryPage() {
                           <StaffBookingTag className="ml-1 align-middle" />
                         </>
                       )}
+                    </td>
+                    <td className={`${cell} tabular-nums max-md:p-0 max-md:text-slate`}>
+                      <span className="md:hidden">People: </span>
+                      {row.player_count != null ? row.player_count : '—'}
                     </td>
                     <td
                       className={`${cell} wrap-anywhere md:border-r max-md:p-0 max-md:pt-1 ${last ? 'md:rounded-br-xl' : ''}`}

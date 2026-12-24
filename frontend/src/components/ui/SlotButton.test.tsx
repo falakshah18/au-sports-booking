@@ -20,16 +20,16 @@ type Case = {
 const CASES: Case[] = [
   {
     state: 'open',
-    text: 'Free',
-    name: '4:00 PM, Free, Court 1, book the whole court',
+    text: 'Avl',
+    name: '4:00 PM, Avl, Court 1, book the whole court',
     display: 'open',
     disabled: false,
   },
   // `last` can still come from the API type but renders exactly like `open`.
   {
     state: 'last',
-    text: 'Free',
-    name: '4:00 PM, Free, Court 1, book the whole court',
+    text: 'Avl',
+    name: '4:00 PM, Avl, Court 1, book the whole court',
     display: 'open',
     disabled: false,
   },
@@ -130,7 +130,7 @@ describe('SlotButton', () => {
     );
     const button = screen.getByRole('button');
     const words = `${button.textContent ?? ''} ${button.getAttribute('aria-label') ?? ''}`;
-    expect(words).not.toMatch(/spot|left|of \d|last|player|\d+ (booked|free)/i);
+    expect(words).not.toMatch(/spot|left|of \d|last|player|\d+ (booked|Avl)/i);
   });
 
   it('renders `last` exactly like `open`', () => {
@@ -177,16 +177,16 @@ describe('SlotButton', () => {
   it('a board cell (hideTime) shows only the state; the column head and row head say the rest', () => {
     render(<SlotButton state="open" time="7:00 PM" hideTime contextLabel="Court 3" />);
     const button = screen.getByRole('button', {
-      name: '7:00 PM, Free, Court 3, book the whole court',
+      name: '7:00 PM, Avl, Court 3, book the whole court',
     });
-    expect(button).toHaveTextContent(/^Free$/);
+    expect(button).toHaveTextContent(/^Avl$/);
     expect(labelInNameMismatch(button)).toBeNull();
   });
 
   it('hides the time line when hideTime is set but keeps it in the accessible name', () => {
     render(<SlotButton state="open" time="6:00 PM" hideTime />);
     expect(screen.queryByText('6:00 PM')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^6:00 PM, Free/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^6:00 PM, Avl/ })).toBeInTheDocument();
   });
 
   it('marks selection with aria-pressed and calls onClick for bookable slots', async () => {

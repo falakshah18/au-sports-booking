@@ -88,7 +88,9 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
       within(dialog).getByText('This is your second booking today, so it uses the last one.'),
     ).toBeInTheDocument();
     // No cancel-window line in the sheet (the prototype has none; My bookings shows it).
-    expect(within(dialog).queryByText(/Cancel free|Changed your mind|undo it within/)).toBeNull();
+    expect(
+      within(dialog).queryByText(/Cancel until|Cancel any time|Changed your mind|undo it within/),
+    ).toBeNull();
     expect(within(dialog).queryByText(/Cancelling is turned off/)).toBeNull();
   });
 
@@ -120,8 +122,9 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     expect(within(dialog).queryByRole('button', { name: /Change/ })).not.toBeInTheDocument();
   });
 
-  it('a sport with no photo and no known place: no picture and no Where row', () => {
+  it('a sport with no photo and no known place: no picture and no Where row', async () => {
     const { dialog } = renderSheet({ sportName: 'Archery' });
+    const user = userEvent.setup();
     expect(dialog.querySelector('img')).toBeNull();
     expect(detailRows(dialog).map(([label]) => label)).toEqual([
       'Sport',
@@ -131,7 +134,10 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
       'Booking',
     ]);
     expect(within(dialog).getByText('Archery')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' })).toBeEnabled();
+    const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
+    expect(book).toBeDisabled();
+    await user.type(within(dialog).getByLabelText('How many people are coming with you?'), '0');
+    expect(book).toBeEnabled();
   });
 
   it('writes another day without "Today"', () => {
@@ -154,12 +160,55 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
     // Named by its own text, so the name is exactly what is drawn.
     expect(book).not.toHaveAttribute('aria-label');
+    expect(book).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'More people' }));
+    await user.click(within(dialog).getByRole('button', { name: 'More people' }));
+    expect(within(dialog).getByText('Total party size: 3 (you + 2).')).toBeInTheDocument();
     await user.click(book);
+    expect(onConfirm).toHaveBeenCalledWith(2);
     expect(onConfirm).toHaveBeenCalledTimes(1);
     // One action: no "Not now" (Close and Escape do that).
     expect(within(dialog).queryByRole('button', { name: 'Not now' })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports + / - stepper and any non-negative number for any sport (#348)', async () => {
+    const { dialog, onConfirm } = renderSheet();
+    const user = userEvent.setup();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
+    const minus = within(dialog).getByRole('button', { name: 'Fewer people' });
+    const plus = within(dialog).getByRole('button', { name: 'More people' });
+    await user.click(minus);
+    expect(input).toHaveValue(0);
+    expect(minus).toBeDisabled();
+    expect(within(dialog).getByText('Total party size: 1 (just you).')).toBeInTheDocument();
+    await user.click(plus);
+    expect(input).toHaveValue(1);
+    expect(minus).toBeEnabled();
+    await user.clear(input);
+    await user.type(input, '25');
+    expect(within(dialog).getByText('Total party size: 26 (you + 25).')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' }));
+    expect(onConfirm).toHaveBeenCalledWith(25);
+  });
+
+  it('rejects a count that would overflow the stored party size (#348)', async () => {
+    const { dialog } = renderSheet();
+    const user = userEvent.setup();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
+    const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
+    await user.type(input, '2147483647');
+    expect(
+      within(dialog).getByText('Enter a whole number from 0 to 2,14,74,83,646.'),
+    ).toBeInTheDocument();
+    expect(book).toBeDisabled();
+    await user.clear(input);
+    await user.type(input, '2147483646');
+    expect(
+      within(dialog).getByText('Total party size: 2147483647 (you + 2147483646).'),
+    ).toBeInTheDocument();
+    expect(book).toBeEnabled();
   });
 
   it.each([
@@ -223,7 +272,7 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
         'Cancelling is turned off by the sports office right now, so only book if you can come.',
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).queryByText(/Cancel free/)).toBeNull();
+    expect(within(dialog).queryByText(/Cancel until/)).toBeNull();
   });
 
   it('has no axe violations, and every Change name starts with its visible word', async () => {

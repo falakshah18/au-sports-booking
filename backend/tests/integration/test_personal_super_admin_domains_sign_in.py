@@ -150,6 +150,7 @@ async def test_a_personal_super_admin_on_an_added_domain_cannot_book(
             "venue_id": court.id,
             "start_time": "2030-01-01T10:00:00+05:30",
             "end_time": "2030-01-01T11:00:00+05:30",
+            "companions": 0,
         },
     )
     assert (resp.status_code, resp.json()["error_code"]) == (403, "FORBIDDEN_ROLE")

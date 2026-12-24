@@ -147,7 +147,7 @@ SETTING_MESSAGES: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "enable_self_cancellation": "Cancelling by students must be turned on or off.",
         "self_cancel_cutoff_mins": (
-            f"The free cancel cutoff must be {_rule('self_cancel_cutoff_mins').low} to "
+            f"The cancel cutoff must be {_rule('self_cancel_cutoff_mins').low} to "
             f"{_rule('self_cancel_cutoff_mins').high} minutes before the start."
         ),
         "advance_booking_days": (

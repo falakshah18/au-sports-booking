@@ -73,6 +73,7 @@ function bookedByAisha(hhmm: string) {
     email: 'aisha.verma@ahduni.edu.in',
   });
   booking.user_id = 'u-aisha';
+  booking.player_count = 4;
   return booking;
 }
 
@@ -92,8 +93,8 @@ describe('Today — desktop board (AD02)', () => {
       name: 'Badminton Court 1, 2 PM (now): Aisha V., booked by Aisha Verma',
     });
     expect(now).toHaveTextContent(/^Aisha V\.$/);
-    expect(screen.getByRole('button', { name: 'Badminton Court 1, 4 PM: Free' })).toHaveTextContent(
-      /^Free$/,
+    expect(screen.getByRole('button', { name: 'Badminton Court 1, 4 PM: Avl' })).toHaveTextContent(
+      /^Avl$/,
     );
     const closed = screen.getByRole('button', {
       name: 'Badminton Court 1, 6 PM: Closed, Practice',
@@ -139,6 +140,7 @@ describe('Today — desktop board (AD02)', () => {
         "Zoom: Back of Aisha Verma's ID card",
         'Cancel this booking…',
       ]);
+      expect(within(panel).getByText(`Group size: ${4} people (1 + 3)`)).toBeInTheDocument();
       expect(panel).not.toHaveTextContent(/no-show|players?\b|spot/i);
     },
   );
@@ -146,7 +148,7 @@ describe('Today — desktop board (AD02)', () => {
   it('returns focus to the board cell when the desktop panel closes', async () => {
     setViewport(1440);
     const user = renderToday('super_admin');
-    const cell = await screen.findByRole('button', { name: 'Badminton Court 1, 4 PM: Free' });
+    const cell = await screen.findByRole('button', { name: 'Badminton Court 1, 4 PM: Avl' });
     await user.click(cell);
     await user.click(within(rosterPanel()).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('region', { name: 'Badminton · Court 1' })).not.toBeInTheDocument();
@@ -156,9 +158,9 @@ describe('Today — desktop board (AD02)', () => {
   it('a free court says students can still book it; a past booking has no cancel button', async () => {
     setViewport(1440);
     const user = renderToday('super_admin');
-    await user.click(await screen.findByRole('button', { name: 'Badminton Court 1, 4 PM: Free' }));
+    await user.click(await screen.findByRole('button', { name: 'Badminton Court 1, 4 PM: Avl' }));
     expect(
-      within(rosterPanel()).getByText('Free — students can still book this court.'),
+      within(rosterPanel()).getByText('Available — students can still book this court.'),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Show earlier times' }));
@@ -205,7 +207,7 @@ describe('Today — desktop board (AD02)', () => {
       cancellation_reason: 'Court needs repair',
     });
     expect(
-      await screen.findByRole('button', { name: 'Badminton Court 1, 3 PM: Free' }),
+      await screen.findByRole('button', { name: 'Badminton Court 1, 3 PM: Avl' }),
     ).toBeInTheDocument();
   });
 
@@ -233,7 +235,7 @@ describe('Today — desktop board (AD02)', () => {
     setViewport(1440);
     const { booking } = await loseRaceToStudent('admin');
     expect(
-      await within(rosterPanel()).findByText('Free — students can still book this court.'),
+      await within(rosterPanel()).findByText('Available — students can still book this court.'),
     ).toBeInTheDocument();
     expect(booking.status).toBe('CANCELLED_BY_USER');
     expect(db.bookings.some((b) => b.cancellation_reason === 'Court needs repair')).toBe(false);
@@ -268,12 +270,12 @@ describe('Today — mobile (AM02, AM03)', () => {
     expect(within(sheet).queryByRole('button', { name: /No-show/i })).not.toBeInTheDocument();
   });
 
-  it('shows free courts as Free and the closed court as Closed · practice', async () => {
+  it('shows available courts as Available and the closed court as Closed · practice', async () => {
     const user = renderToday('super_admin');
     await screen.findByRole('radio', { name: /Now · 2 PM/ });
     await user.click(screen.getByRole('radio', { name: /Next · 3 PM/ }));
     // Court 1 is free at 4 PM, not 3 PM; at 3 PM Badminton Court 2 is free.
-    await waitFor(() => expect(gameCard('Badminton · Court 2')).toHaveTextContent('Free'));
+    await waitFor(() => expect(gameCard('Badminton · Court 2')).toHaveTextContent('Available'));
     await user.click(screen.getByRole('radio', { name: 'Later' }));
     await waitFor(() => expect(screen.getAllByText('Closed · practice')).toHaveLength(2));
   });

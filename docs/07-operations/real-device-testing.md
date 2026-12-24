@@ -76,11 +76,11 @@ Same as S2 (the rules come first on a new account; use a second new account) but
 
 1. Sign in as the approved student. Open Book, pick a sport, a venue and a slot. Expected: the slot grid shows within 1 second on Wi-Fi and the buttons are large enough to tap without mis-taps.
 2. Book the slot. Expected: confirmation appears and the slot shows as yours.
-3. Tap Undo within the grace period. Expected: the booking is removed and the slot is free again.
+3. Tap Undo within the grace period. Expected: the booking is removed and the slot is available again.
 
 ### S5 SLOT_FULL (a court taken by someone else)
 
-1. On device A open a court and time that is free. Do not book yet.
+1. On device A open a court and time that is available. Do not book yet.
 2. On device B (second student) book that court and time.
 3. On device A book the same court and time. Expected: a clear "Sorry, someone just booked that court." message, the grid refreshes, no stuck spinner.
 

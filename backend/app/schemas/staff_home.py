@@ -78,6 +78,7 @@ class TodayNumbersOut(BaseModel):
     cancellations_today: int
     free_times_today: int
     access_ending_soon: int
+    players_today: int
 
 
 class StaffHomeOut(BaseModel):

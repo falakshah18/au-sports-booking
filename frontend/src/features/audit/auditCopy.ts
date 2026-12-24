@@ -89,7 +89,7 @@ const FIELD_LABELS: Record<string, string> = {
   max_courts_per_day: 'Different courts per day',
   walk_in_cutoff_mins: 'Late booking cutoff',
   enable_self_cancellation: 'Students can cancel',
-  self_cancel_cutoff_mins: 'Free cancel until',
+  self_cancel_cutoff_mins: 'Cancel until',
   advance_booking_days: 'Days ahead students can book',
   no_show_after_mins: 'No-show can be marked after',
   id_approver_roles: 'Who approves new students',

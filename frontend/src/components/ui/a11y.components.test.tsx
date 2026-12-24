@@ -206,9 +206,9 @@ describe('unavailable slots stay reachable and say why (issue #92: aria-disabled
     render(<SlotButton state="open" time="2:00 PM" contextLabel="Court 1" />);
     const button = screen.getByRole('button');
     const visible = (button.textContent ?? '').replace(/\s+/g, ' ').trim();
-    // Spoken and matched by axe as one phrase: "2:00 PM Free", not "2:00 PMFree".
-    expect(visible).toBe('2:00 PM Free');
-    expect(button).toHaveAccessibleName('2:00 PM, Free, Court 1, book the whole court');
+    // Spoken and matched by axe as one phrase: "2:00 PM Avl", not "2:00 PMAvl".
+    expect(visible).toBe('2:00 PM Avl');
+    expect(button).toHaveAccessibleName('2:00 PM, Avl, Court 1, book the whole court');
   });
 });
 

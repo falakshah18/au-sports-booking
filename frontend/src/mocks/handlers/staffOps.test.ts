@@ -132,6 +132,7 @@ describe('Today board and roster', () => {
         'email',
         'full_name',
         'initials',
+        'player_count',
         'spot_no',
         'user_id',
       ].sort(),
@@ -321,6 +322,7 @@ describe('GET /admin/home (the real StaffHomeOut, api-design.md "Home & Numbers"
     'courts_active',
     'courts_in_use_now',
     'free_times_today',
+    'players_today',
   ];
 
   it('has every key, IST times, and numbers that agree with the Today board', async () => {
@@ -342,7 +344,7 @@ describe('GET /admin/home (the real StaffHomeOut, api-design.md "Home & Numbers"
     const now = mockNow().getTime();
     const open = board.venues.filter((v) => v.is_active);
     const openSlots = open.flatMap((v) => v.slots.filter((s) => !s.block_reason));
-    // Free times: open slots with no booking that students can still book (walk-in cut-off).
+    // Available slots: open slots with no booking that students can still book (walk-in cut-off).
     const cutoffMs = db.settings.walk_in_cutoff_mins * 60_000;
     const bookable = openSlots.filter((s) => {
       const left = Date.parse(s.end) - now;

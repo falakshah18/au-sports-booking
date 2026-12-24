@@ -159,4 +159,4 @@ async def test_the_migration_follows_0027_and_is_the_single_head(
     revision = script.get_revision(REVISION)
     assert revision is not None
     assert (REVISION, BEFORE) == ("0028", "0027")
-    assert script.get_heads() == [REVISION]
+    assert len(script.get_heads()) == 1

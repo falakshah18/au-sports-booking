@@ -13,7 +13,7 @@ import { createTestQueryClient, makeMe, makeSession, renderWithProviders } from 
 import { SportTiles } from './SportTiles';
 
 /*
- * The "N free" under every sport tile comes from ONE `GET /slots/summary` (it was one `GET /slots`
+ * The "N Avl" under every sport tile comes from ONE `GET /slots/summary` (it was one `GET /slots`
  * per sport: ten requests on every visit and change of day). The selected sport's tile reads the
  * grid the Book page polls, so it always agrees with the board.
  */
@@ -70,17 +70,17 @@ function summaryOf(rows: Array<[number, number]>, date = mockToday()) {
   );
 }
 
-describe('SportTiles free counts', () => {
+describe('SportTiles Avl counts', () => {
   it('asks GET /slots/summary once for every tile and never GET /slots', async () => {
     const requests = watchRequests();
     const { list } = renderTiles();
 
-    await waitFor(() => expect(screen.getAllByText(/ free$/).length).toBe(list.length));
+    await waitFor(() => expect(screen.getAllByText(/ Avl$/).length).toBe(list.length));
     expect(requests.summary()).toEqual(['GET /slots/summary']);
     expect(requests.grids()).toEqual([]);
   });
 
-  it('writes "N free", "None free", and nothing for a sport the summary does not name', async () => {
+  it('writes "N Avl", "0 Avl", and nothing for a sport the summary does not name', async () => {
     const [first, second, third] = sports();
     server.use(
       summaryOf([
@@ -90,9 +90,9 @@ describe('SportTiles free counts', () => {
     );
     renderTiles({ selectedId: undefined });
 
-    expect(await within(tile(first.name)).findByText('12 free')).toBeInTheDocument();
-    expect(within(tile(second.name)).getByText('None free')).toBeInTheDocument();
-    expect(within(tile(third.name)).queryByText(/free/)).not.toBeInTheDocument();
+    expect(await within(tile(first.name)).findByText('12 Avl')).toBeInTheDocument();
+    expect(within(tile(second.name)).getByText('0 Avl')).toBeInTheDocument();
+    expect(within(tile(third.name)).queryByText(/Avl/)).not.toBeInTheDocument();
   });
 
   it('shows the selected sport from its polled grid, so the tile agrees with the board', async () => {
@@ -137,15 +137,15 @@ describe('SportTiles free counts', () => {
       { queryClient, session: makeSession(makeMe()) },
     );
 
-    expect(await within(tile(second.name)).findByText('7 free')).toBeInTheDocument();
-    expect(within(tile(first.name)).getByText('3 free')).toBeInTheDocument(); // open, limit, last
+    expect(await within(tile(second.name)).findByText('7 Avl')).toBeInTheDocument();
+    expect(within(tile(first.name)).getByText('3 Avl')).toBeInTheDocument(); // open, limit, last
 
     // Another sport picked, its grid not loaded yet: every tile reads the summary meanwhile.
     rerender(
       <SportTiles sports={list} selectedId={second.id} onSelect={() => {}} date={undefined} />,
     );
-    expect(await within(tile(first.name)).findByText('9 free')).toBeInTheDocument();
-    expect(within(tile(second.name)).getByText('7 free')).toBeInTheDocument();
+    expect(await within(tile(first.name)).findByText('9 Avl')).toBeInTheDocument();
+    expect(within(tile(second.name)).getByText('7 Avl')).toBeInTheDocument();
     // The tiles never fetch a grid themselves (the Book page's useSlots polls the selected one).
     expect(requests.grids()).toEqual([]);
     expect(requests.summary()).toHaveLength(1);
@@ -180,9 +180,9 @@ describe('SportTiles free counts', () => {
     const { list } = renderTiles();
 
     await waitFor(() => expect(requests.summary().length).toBeGreaterThanOrEqual(1));
-    // Every tile is still there and can be picked; only the "N free" line is empty.
+    // Every tile is still there and can be picked; only the "N Avl" line is empty.
     expect(screen.getAllByRole('button', { pressed: false })).toHaveLength(list.length - 1);
-    expect(screen.queryByText(/ free$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ Avl$/)).not.toBeInTheDocument();
     expect(requests.grids()).toEqual([]);
   });
 
@@ -196,14 +196,14 @@ describe('SportTiles free counts', () => {
     );
     renderTiles({ selectedId: undefined });
 
-    expect(await within(tile(first.name)).findByText('None free')).toBeInTheDocument();
-    expect(screen.queryByText('5 free')).not.toBeInTheDocument();
+    expect(await within(tile(first.name)).findByText('0 Avl')).toBeInTheDocument();
+    expect(screen.queryByText('5 Avl')).not.toBeInTheDocument();
   });
 
   it('refreshes with ONE request after a booking or cancellation', async () => {
     const requests = watchRequests();
     const { queryClient, list } = renderTiles();
-    await waitFor(() => expect(screen.getAllByText(/ free$/).length).toBe(list.length));
+    await waitFor(() => expect(screen.getAllByText(/ Avl$/).length).toBe(list.length));
 
     await act(() => invalidateBookingData(queryClient));
 

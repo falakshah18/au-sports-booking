@@ -48,6 +48,7 @@ const lateSlot = () => ({
   venue_id: 1,
   start_time: istDateTime(mockToday(), '16:00'),
   end_time: istDateTime(mockToday(), '17:00'),
+  companions: 0,
 });
 
 /** The staff-facing refusal of an approval or renewal before the student agreed (400). */

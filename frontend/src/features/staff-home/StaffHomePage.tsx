@@ -8,6 +8,7 @@ import {
   IdCard,
   RotateCw,
   LandPlot,
+  Users,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { Permission } from '@/auth/permissions';
@@ -135,9 +136,8 @@ export default function StaffHomePage() {
         <h2 id="home-right-now" className="mb-3 text-[1.0625rem] font-semibold text-ink">
           Right now
         </h2>
-        {/* Three tiles: three columns from a portrait tablet; on a phone the third takes the
-            whole row instead of leaving an empty cell (raters, 22 Dec 2026). */}
-        <ul className="grid grid-cols-2 gap-x-3 sm:grid-cols-3 md:gap-x-4">
+        {/* Four tiles: four columns from a portrait tablet, two by two on a phone. */}
+        <ul className="grid grid-cols-2 gap-x-3 sm:grid-cols-4 md:gap-x-4">
           <StatTile
             icon={LandPlot}
             label="Courts in use"
@@ -152,10 +152,15 @@ export default function StaffHomePage() {
           />
           <StatTile
             icon={CirclePlus}
-            label="Free times"
+            label="Available slots"
             value={summary.today.free_times_today}
-            subtitle="still free to book today"
-            className="max-sm:col-span-2 max-sm:mt-3"
+            subtitle="still open to book today"
+          />
+          <StatTile
+            icon={Users}
+            label="People booked today"
+            value={summary.today.players_today}
+            subtitle="tentative headcount"
           />
         </ul>
       </section>

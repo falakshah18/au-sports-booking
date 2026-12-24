@@ -65,7 +65,7 @@ export function SlotButton({
       }}
       {...props}
     >
-      {/* The space keeps "4:00 PM" and "Free" apart in the text a speech user reads (WCAG 2.5.3);
+      {/* The space keeps "4:00 PM" and "Avl" apart in the text a speech user reads (WCAG 2.5.3);
           a flex container does not draw it. */}
       {!hideTime && (
         <>

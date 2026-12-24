@@ -15,6 +15,7 @@ import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import BookPage from './BookPage';
 import {
+  answerCompanions,
   bookButton,
   bookedCell,
   byWholeText,
@@ -27,11 +28,11 @@ import {
 /*
  * Runs against the real mock backend (MSW): persona "Student – approved" (Ananya), mock clock
  * Fri 11 Dec, 2:20 PM IST. One booking takes the whole court. Badminton has 5 courts; today:
- *   Court 1  2 PM Booked · 3 PM Booked · 4 PM Free · 5 PM Booked · 6 PM Practice · 7 PM Booked · 8 PM Free
- *   Court 2  2 PM Booked · 3 PM Free   · 4 PM Free · 5 PM Booked · 6 PM Practice · 7 PM Free   · 8 PM Free
- *   Court 3  2 PM Booked · 3 PM Booked · 4 PM Booked · 5 PM Free · 6 PM Booked · 7 PM Free   · 8 PM Free
- *   Court 4  2 PM Free (a walk-in) · then Booked until 8 PM Free
- *   Court 5  2 PM Free · 3 PM Booked · 4 PM Free · 5 PM Booked · 6 PM Booked · 7 PM Free · 8 PM Free
+ *   Court 1  2 PM Booked · 3 PM Booked · 4 PM Avl · 5 PM Booked · 6 PM Practice · 7 PM Booked · 8 PM Avl
+ *   Court 2  2 PM Booked · 3 PM Avl   · 4 PM Avl · 5 PM Booked · 6 PM Practice · 7 PM Avl   · 8 PM Avl
+ *   Court 3  2 PM Booked · 3 PM Booked · 4 PM Booked · 5 PM Avl · 6 PM Booked · 7 PM Avl   · 8 PM Avl
+ *   Court 4  2 PM Avl (a walk-in) · then Booked until 8 PM Avl
+ *   Court 5  2 PM Avl · 3 PM Booked · 4 PM Avl · 5 PM Booked · 6 PM Booked · 7 PM Avl · 8 PM Avl
  * 8 AM to 1 PM are over. Ananya has Table tennis, Table 1 at 5 PM, her one booking there today.
  * Every screen shows the courts × times board (phones scroll it sideways).
  */
@@ -82,7 +83,9 @@ const pressedDay = () =>
 
 async function openSheet(user: ReturnType<typeof userEvent.setup>, name = FOUR_PM) {
   await user.click(await findSlotCell(name));
-  return screen.findByRole('dialog', { name: 'Book this court?' });
+  const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+  await answerCompanions(user, dialog, '0');
+  return dialog;
 }
 
 describe('BookPage — the board (S05)', () => {
@@ -102,11 +105,11 @@ describe('BookPage — the board (S05)', () => {
     expect(
       within(board).getByRole('button', { name: bookedCell('2:00 PM', 'Court 1') }),
     ).toHaveAttribute('aria-disabled', 'true');
-    // A walk-in time that has started but is still bookable reads plain "Free".
+    // A walk-in time that has started but is still bookable reads plain "Avl".
     expect(
       within(board).getByRole('button', { name: freeCell('2:00 PM', 'Court 4') }),
     ).not.toHaveAttribute('aria-disabled');
-    expect(within(board).getByRole('button', { name: FOUR_PM })).toHaveTextContent(/^Free$/);
+    expect(within(board).getByRole('button', { name: FOUR_PM })).toHaveTextContent(/^Avl$/);
     // Closed: the reason on a second line under "Closed".
     const practice = within(board).getByRole('button', {
       name: '6:00 PM, Closed · Practice, Court 1',
@@ -118,7 +121,7 @@ describe('BookPage — the board (S05)', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toBeInTheDocument();
     expect(screen.getByText(byWholeText('1 Badminton booking left today'))).toBeInTheDocument();
     expect(screen.getByText('University Centre, Level 1')).toBeInTheDocument();
-    expect(screen.getByText(byWholeText('5 courts · 15 free', 'SPAN'))).toBeInTheDocument();
+    expect(screen.getByText(byWholeText('5 courts · 15 Avl', 'SPAN'))).toBeInTheDocument();
     expect(pressedDay()).toHaveAccessibleName(/^Today \d+ \w+$/);
 
     // Whole-court bookings: never spots, players or "N left" on a slot.
@@ -161,7 +164,7 @@ describe('BookPage — the board (S05)', () => {
       screen.getByText(byWholeText('Table tennis: limit reached for today')),
     ).toBeInTheDocument();
     // The courts are called tables; limit cells are still free courts, so they count.
-    expect(screen.getByText(byWholeText('2 tables · 7 free', 'SPAN'))).toBeInTheDocument();
+    expect(screen.getByText(byWholeText('2 tables · 7 Avl', 'SPAN'))).toBeInTheDocument();
   });
 
   it('the note under the board merges closures, gives the slot length and says how to book', async () => {
@@ -172,7 +175,7 @@ describe('BookPage — the board (S05)', () => {
         (_text, element) =>
           element?.tagName === 'P' &&
           element.textContent ===
-            'Court 1 and Court 2 are closed 6:00 – 7:00 PM for practice. Each slot is one hour. Choose a free time to book it.',
+            'Court 1 and Court 2 are closed 6:00 – 7:00 PM for practice. Each slot is one hour. Choose an available time to book it.',
       ),
     ).toBeInTheDocument();
   });
@@ -312,7 +315,7 @@ describe('BookPage — phones need no colour key', () => {
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
     for (const cell of document.querySelectorAll('[data-state]')) {
       expect(cell.querySelector('[data-status]')?.textContent).toMatch(
-        /^(Free|Selected|Booked|Closed(\n.+)?|Yours|Limit reached|Over)$/,
+        /^(Avl|Selected|Booked|Closed(\n.+)?|Yours|Limit reached|Over)$/,
       );
     }
   });
@@ -422,7 +425,7 @@ describe('BookPage — booking (S06, S07)', () => {
     expect(within(dialog).queryByText(/already started/)).not.toBeInTheDocument();
     expect(dialog.textContent).not.toMatch(/spot|arrive|\d+ of \d+|\bAU\b/i);
     // The cancel window is on the My bookings row, not in the sheet.
-    expect(within(dialog).queryByText(/Cancel free until/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Cancel until/)).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Not now' })).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'Book Court 1, 4–5 PM' }));
@@ -459,8 +462,10 @@ describe('BookPage — booking (S06, S07)', () => {
     vi.mocked(console.error).mockRestore();
 
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
-    // "You're in!" makes way for the board, where the court is free again.
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
+    // "You're in!" makes way for the board, where the court is available again.
     expect(await findSlotCell(FOUR_PM)).not.toHaveAttribute('aria-disabled');
   });
 
@@ -476,7 +481,9 @@ describe('BookPage — booking (S06, S07)', () => {
     await screen.findByRole('heading', { name: "You're in!" });
     screen.getByRole('button', { name: 'Undo' }).focus();
     await user.keyboard('{Enter}');
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
     expect(document.activeElement).not.toBe(document.body);
   });
@@ -489,7 +496,9 @@ describe('BookPage — booking (S06, S07)', () => {
     await findSlotCell('4:00 PM, Yours, Court 1');
     screen.getByRole('button', { name: 'Undo' }).focus();
     await user.keyboard('{Enter}');
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
   });
 
@@ -770,8 +779,8 @@ describe('BookPage — states', () => {
     const slot = await findSlotCell(FOUR_PM);
     expect(slot).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('link', { name: 'See my status' })).toHaveAttribute('href', '/pending');
-    // No "Tap a free time" when nothing can be booked.
-    expect(screen.queryByText(/a free time to book it/)).not.toBeInTheDocument();
+    // No "Tap an available time" when nothing can be booked.
+    expect(screen.queryByText(/an available time to book it/)).not.toBeInTheDocument();
   });
 
   it('says no courts are open when there are none', async () => {
@@ -896,7 +905,7 @@ describe('BookPage — desktop (SD01)', () => {
       'aria-disabled',
     );
     // The same words on every screen: "Click" showed on touch iPads (raters, 22 Dec 2026).
-    expect(screen.getByText(/Choose a free time to book it\./)).toBeInTheDocument();
+    expect(screen.getByText(/Choose an available time to book it\./)).toBeInTheDocument();
 
     const rail = screen.getByRole('complementary', { name: 'Your day and the colour key' });
     expect(
@@ -949,7 +958,9 @@ describe('BookPage — desktop (SD01)', () => {
     screen.getByRole('button', { name: 'Undo' }).focus(); // Tab from the rail's Cancel
     await user.keyboard('{Enter}');
     expect(document.activeElement).not.toBe(document.body);
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
     await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
     expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus();
@@ -980,7 +991,9 @@ describe('BookPage — desktop (SD01)', () => {
     );
     const tile = sportTile('Squash');
     tile.focus();
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
     expect(tile).toHaveFocus();
   });
@@ -991,7 +1004,9 @@ describe('BookPage — desktop (SD01)', () => {
     const tile = sportTile('Squash');
     tile.focus();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
     expect(tile).toHaveFocus();
   });
@@ -1024,7 +1039,9 @@ describe('BookPage — controls that go away keep focus on the page (round 3)', 
     const undo = await within(dialog).findByRole('button', { name: 'Undo' });
     undo.focus();
     await user.keyboard('{Enter}');
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     // Nothing behind the sheet took focus, and the sheet is still for 8 PM.
     expect(screen.getByRole('button', { name: FOUR_PM })).not.toHaveFocus();
@@ -1055,7 +1072,9 @@ describe('BookPage — controls that go away keep focus on the page (round 3)', 
     const undo = await within(sheet).findByRole('button', { name: 'Undo' });
     undo.focus();
     await user.keyboard('{Enter}');
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     await waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
     expect(screen.getByRole('alertdialog', { name: /Cancel your 4/ })).toBe(sheet);
   });

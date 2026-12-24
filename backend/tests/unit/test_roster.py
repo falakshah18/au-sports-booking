@@ -41,6 +41,7 @@ PLAYER_KEYS = [
     "initials",
     "email",
     "spot_no",
+    "player_count",
     "created_at",
     # A staff member's own booking (ADR-017, open item 35).
     "booked_by_staff",
