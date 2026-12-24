@@ -226,8 +226,7 @@ export function CourtsTimesBoard({
             onFocus={keepClearOfCourtNames}
           >
             <caption className="sr-only">
-              {sportName}: courts and times. Each cell says whether the slot is available or
-              booked.
+              {sportName}: courts and times. Each cell says whether the slot is available or booked.
             </caption>
             <thead>
               <tr>
