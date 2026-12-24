@@ -421,7 +421,13 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
             <p className="mt-0.5 text-[0.9375rem] text-slate">
               Total bookings, expected headcount, average group size and court utilisation.
             </p>
-            <div className="mt-3 overflow-x-auto">
+            <div
+              className="mt-3 overflow-x-auto"
+              role="region"
+              aria-label="People and usage by sport, scrolls sideways"
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+              tabIndex={0}
+            >
               <table className="w-full border-collapse text-left text-[0.9375rem]">
                 <thead>
                   <tr>
