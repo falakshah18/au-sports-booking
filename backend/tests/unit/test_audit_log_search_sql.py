@@ -4,6 +4,8 @@ Sport rows are matched by the names their line shows (``_sport_condition``); the
 are in ``tests/integration/test_activity_log_sport_search.py``.
 """
 
+import re
+
 from sqlalchemy.dialects import postgresql
 
 from app.repositories import audit_logs
@@ -35,6 +37,21 @@ def test_sport_rows_are_matched_on_the_stored_names() -> None:
     assert {"sport_name", "after", "before", "name"} <= {k for k in keys if isinstance(k, str)}
     # A blank stored name counts as none, as on the line (audit_summaries._text).
     assert "btrim" in sql
+
+
+def test_stored_text_is_a_json_string_only() -> None:
+    """->> alone turns 123, true or an object into text the line never shows (round 5)."""
+    sql, _ = _sql("Squash")
+    assert "jsonb_typeof" in sql
+    # No ILIKE straight on ->> text: every stored value goes through _stored_text first.
+    assert re.search(r"->> %\(\w+\)s\)?(::\w+)? ILIKE", sql) is None, sql
+
+
+def test_the_whitespace_trimmed_is_exactly_what_python_strips() -> None:
+    """str.strip() removes str.isspace() characters, U+3000 and tabs included."""
+    everything = "".join(chr(code) for code in range(0x110000) if chr(code).isspace())
+    assert everything == audit_logs._PY_WHITESPACE
+    assert ("\u3000\t Squash \x85\xa0").strip(audit_logs._PY_WHITESPACE) == "Squash"
 
 
 def test_q_is_a_bound_parameter_matched_literally() -> None:

@@ -11,9 +11,21 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Final
 
-from sqlalchemy import ColumnElement, Select, String, and_, cast, func, not_, or_, select, tuple_
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    String,
+    and_,
+    case,
+    cast,
+    func,
+    not_,
+    or_,
+    select,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import QueryableAttribute, aliased
@@ -171,21 +183,25 @@ def _ids_as_text(column: Any) -> ColumnElement[str]:
     return cast(column, String)
 
 
-def _detail(*path: str) -> ColumnElement[str]:
-    """The text at ``details`` ``path`` (``details -> 'after' ->> 'name'``), NULL when missing."""
-    value: Any = AuditLog.details
-    for key in path[:-1]:
-        value = value[key]
-    return cast(value[path[-1]].astext, String)
+# Every character Python's ``str.strip()`` removes (``str.isspace()``; none is above U+3000).
+_PY_WHITESPACE: Final = "".join(char for char in map(chr, range(0x3001)) if char.isspace())
 
 
-def _blank(value: ColumnElement[str]) -> ColumnElement[bool]:
-    """Missing or blank, as ``audit_summaries._text`` reads it (checked once a name matched)."""
-    return or_(value.is_(None), func.btrim(value) == "")
+def _stored_text(details: Any, *path: str) -> ColumnElement[str | None]:
+    """The name or label stored at ``details`` ``path``, read exactly as the line reads it.
 
+    ``audit_summaries._text`` and ``activity_log._stored_label`` take a value only if it is a
+    string that is not blank once stripped, and show it stripped. So here: a JSON string only
+    (``->>`` alone would turn 123, ``true`` or an object into text), trimmed of the whitespace
+    Python strips (U+3000 and tabs too, not only spaces), and NULL when nothing is left. One
+    rule for every stored name and label (review of #354, round 5).
+    """
+    node: Any = details
+    for key in path:
+        node = node[key]
+    text = func.btrim(node.astext, _PY_WHITESPACE)
+    return case((func.jsonb_typeof(node) == "string", func.nullif(text, "")), else_=None)
 
-# Joins stored names for one quick ILIKE before each is checked on its own (never in a name).
-_UNIT_SEPARATOR = "\x1f"
 
 # Sport actions whose line names the sport as it was (SAD-09, audit_summaries._sport_name).
 _NAMED_SPORT_ACTIONS = (AuditAction.SPORT_CREATED.value, AuditAction.SPORT_UPDATED.value)
@@ -204,28 +220,30 @@ def _sport_condition(like: _Like) -> ColumnElement[bool]:
     round 4 of the #354 review search matched today's name alone, so after a rename it missed
     the lines that show the old name and returned lines that don't show the new one.
 
-    A row that matches nothing costs one ``ILIKE`` on its stored names joined (with a separator
-    no name contains) and one hashed id lookup; each name is checked on its own, blanks included,
-    only once the joined names matched.
+    Every stored value is read with ``_stored_text``, as the line reads it. Each name is
+    matched on its own; whether the others are missing is checked only once one matched.
     """
-    new_name, old_name = _detail("after", "name"), _detail("before", "name")
-    stored, label = _detail("sport_name"), _detail("target_label")
+    new_name = _stored_text(AuditLog.details, "after", "name")
+    old_name = _stored_text(AuditLog.details, "before", "name")
+    stored = _stored_text(AuditLog.details, "sport_name")
+    label = _stored_text(AuditLog.details, "target_label")
     today = AuditLog.target_id.in_(select(_ids_as_text(Sport.id)).where(like(Sport.name)))
     named = AuditLog.action_type.in_(_NAMED_SPORT_ACTIONS)
-    shown = or_(
-        # q is trimmed and never blank, so a match is a name the line shows.
-        like(new_name),
-        and_(like(stored), _blank(new_name)),
-        and_(like(old_name), not_(_blank(new_name))),
-    )
     return and_(
         AuditLog.target_type == AuditTarget.SPORT.value,
         or_(
             and_(
                 named,
                 or_(
-                    and_(like(func.concat_ws(_UNIT_SEPARATOR, new_name, stored, old_name)), shown),
-                    and_(today, _blank(new_name), _blank(stored), _blank(label)),
+                    like(new_name),
+                    and_(like(stored), new_name.is_(None)),
+                    # Only a changed sport's line has a rename clause (audit_summaries).
+                    and_(
+                        AuditLog.action_type == AuditAction.SPORT_UPDATED.value,
+                        like(old_name),
+                        new_name.is_not(None),
+                    ),
+                    and_(today, new_name.is_(None), stored.is_(None), label.is_(None)),
                 ),
             ),
             # Actions this code doesn't name the sport in (rows from newer code): as before.
@@ -255,7 +273,7 @@ def _q_condition(q: str, *, matches_settings: bool) -> ColumnElement[bool]:
     court_or_sport = or_(like(Venue.name), like(Sport.name))
     conditions = [
         AuditLog.actor_id.in_(select(people.c.id)),
-        AuditLog.details["target_label"].astext.ilike(pattern, escape=LIKE_ESCAPE),
+        like(_stored_text(AuditLog.details, "target_label")),
         target_in(AuditTarget.USER, select(_ids_as_text(people.c.id))),
         target_in(
             AuditTarget.BOOKING,
@@ -290,7 +308,7 @@ def _q_condition(q: str, *, matches_settings: bool) -> ColumnElement[bool]:
     conditions.append(
         tuple_(AuditLog.target_type, AuditLog.target_id).in_(
             select(stored_label_rows.target_type, stored_label_rows.target_id).where(
-                stored_label_rows.details["target_label"].astext.ilike(pattern, escape=LIKE_ESCAPE)
+                like(_stored_text(stored_label_rows.details, "target_label"))
             )
         )
     )
@@ -407,14 +425,13 @@ async def latest_stored_labels(
     """
     if not targets:
         return {}
-    label = AuditLog.details["target_label"].astext
+    # As the row's own label is read (a non-blank JSON string, stripped as Python strips).
+    label = _stored_text(AuditLog.details, "target_label")
     stmt = (
         select(AuditLog.target_type, AuditLog.target_id, label)
         .where(
             tuple_(AuditLog.target_type, AuditLog.target_id).in_(list(targets)),
-            # A JSON string only, as for the row's own label (->> would turn 123 into '123').
-            func.jsonb_typeof(AuditLog.details["target_label"]) == "string",
-            func.length(func.btrim(label)) > 0,
+            label.is_not(None),
         )
         .order_by(
             AuditLog.target_type,
@@ -424,7 +441,9 @@ async def latest_stored_labels(
         )
         .ext(distinct_on(AuditLog.target_type, AuditLog.target_id))
     )
+    # Already stripped, as Python strips, by _stored_text.
     return {
-        (target_type, target_id): text.strip()
+        (target_type, target_id): text
         for target_type, target_id, text in (await session.execute(stmt)).all()
+        if text
     }
