@@ -10,8 +10,8 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { usePollWhileOnline } from '@/lib/polling';
 import { useSingleFlight } from '@/lib/useSingleFlight';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import { delayedText, emailProblems, failedText, jobLine, templateLabel } from './emailCopy';
 
 /**
@@ -33,7 +33,7 @@ export function EmailProblems() {
     refetchInterval,
   });
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const summaryError = useLoadError(summary);
+  const summaryLoad = useLoadFailure(summary);
   const problems = summary.data ? emailProblems(summary.data, summary.dataUpdatedAt) : null;
   const failed = useQuery({
     queryKey: [...queryKeys.admin.emailOutbox, 'failed'],
@@ -42,7 +42,9 @@ export function EmailProblems() {
   });
 
   if (!canView) return null;
-  if (summary.isPending && !summaryError) return <Skeleton className="mb-5 h-14 rounded-au" />;
+  if (summary.isPending && !summaryLoad.failed) {
+    return <Skeleton className="mb-5 h-14 rounded-au" />;
+  }
   // Only with nothing to show: a failed refresh (offline, networkMode 'always') keeps what is here.
   if (!summary.data) {
     return (
@@ -50,8 +52,8 @@ export function EmailProblems() {
         className="mb-5"
         tone="danger"
         title="We couldn't check for email problems"
-        text={getErrorMessage(summaryError ?? summary.error)}
-        action={<RetryButton onRetry={() => summary.refetch()} />}
+        text={getErrorMessage(summaryLoad.error ?? summary.error)}
+        action={<TryAgainButton retry={summaryLoad} failedText="Still couldn't load." />}
       />
     );
   }

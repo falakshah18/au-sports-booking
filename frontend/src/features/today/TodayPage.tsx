@@ -16,8 +16,8 @@ import {
 import { POLL_STAFF_LIVE_MS } from '@/lib/constants';
 import { formatDayHeading, formatTime, formatTimeShort } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery, WIDE_QUERY } from '@/lib/useMediaQuery';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import {
   boardColumns,
   courtLabel,
@@ -64,9 +64,9 @@ export default function TodayPage() {
   const isTablet = useMediaQuery(TABLET_QUERY);
   const online = useOnline();
   const boardQuery = useTodayBoard();
-  const { data: board, isError, refetch, dataUpdatedAt, fetchStatus } = boardQuery;
+  const { data: board, isError, dataUpdatedAt, fetchStatus } = boardQuery;
   // Before the skeleton: the notice stays while its "Try again" runs.
-  const loadError = useLoadError(boardQuery);
+  const load = useLoadFailure(boardQuery);
   // Offline, polling pauses silently: say so, instead of "updates every 15 seconds" over old data
   // (raters, 22 Dec 2026).
   const offline = !online || fetchStatus === 'paused';
@@ -105,7 +105,7 @@ export default function TodayPage() {
     if (document.activeElement === document.body) rosterTrigger.current?.focus();
   }, [isWide, desktopRosterOpen]);
 
-  if (loadError) {
+  if (load.failed) {
     return (
       <>
         <PageHeader title="Today" />
@@ -113,7 +113,9 @@ export default function TodayPage() {
           tone="danger"
           title="We couldn't load today's games."
           text="Check your connection and try again."
-          action={<RetryButton leadingIcon={RotateCw} onRetry={() => refetch()} />}
+          action={
+            <TryAgainButton leadingIcon={RotateCw} retry={load} failedText="Still couldn't load." />
+          }
         />
       </>
     );
@@ -178,9 +180,9 @@ export default function TodayPage() {
         title="Couldn't refresh"
         text="Showing the last numbers we got."
         action={
-          <RetryButton
+          <TryAgainButton
             leadingIcon={RotateCw}
-            onRetry={() => refetch()}
+            retry={load}
             failedText="Still couldn't refresh."
           />
         }

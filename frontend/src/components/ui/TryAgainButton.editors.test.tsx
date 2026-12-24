@@ -2,13 +2,16 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Button } from '@/components/ui';
-import { keepFocusOnPage, useRetry } from './useRetry';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { keepFocusOnPage } from './focusHandOff';
+import { TryAgainButton } from './TryAgainButton';
 
 /*
  * Round 2 of the #354 review (editors-r2-2, -r2-3, -r2-4): a control that goes away when it works
  * left keyboard focus on <body>, and a Try again that failed looked exactly as before.
+ * (features/settings/useRetry.test.tsx before the three Try again helpers were merged.)
  */
+const offline = new Error('offline');
 afterEach(() => {
   document.body.innerHTML = '';
 });
@@ -46,22 +49,35 @@ describe('keepFocusOnPage', () => {
   });
 });
 
+/**
+ * A refetch answer held until the test lets it go. A 20 ms timer raced the clicks on a busy
+ * machine: the answer came before the test looked for "Trying again…", or before the second tap.
+ */
+function held() {
+  let release!: () => void;
+  const until = new Promise<void>((resolve) => (release = resolve));
+  return { until, release };
+}
+
 /** A notice with Try again, as the editors show it; `answers` are the refetch results in turn. */
-function Notice({ answers }: { answers: boolean[] }) {
+function Notice({ answers, hold }: { answers: boolean[]; hold?: Promise<void> }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [failures, setFailures] = useState(1);
   const [shown, setShown] = useState(true);
   const query = {
+    data: undefined,
+    error: offline,
     errorUpdatedAt: failures,
     refetch: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await (hold ?? new Promise((resolve) => setTimeout(resolve, 20)));
       const ok = answers.shift() ?? false;
       if (ok) setShown(false);
       else setFailures((n) => n + 1);
-      return { isSuccess: ok, errorUpdatedAt: ok ? failures : failures + 1 };
+      return { isError: !ok, errorUpdatedAt: ok ? failures : failures + 1 };
     },
   };
-  const { retry, retrying, failedAgain } = useRetry(query, heading);
+  const retry = useLoadFailure(query);
+  const { trying: retrying, failedAgain } = retry;
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>
@@ -70,9 +86,7 @@ function Notice({ answers }: { answers: boolean[] }) {
       {shown ? (
         <div role="status">
           <span>{retrying ? 'Trying again…' : failedAgain ? 'Still failing' : 'Failing'}</span>
-          <Button loading={retrying} onClick={(event) => void retry(event)}>
-            Try again
-          </Button>
+          <TryAgainButton retry={retry} focusTarget={() => heading.current} />
         </div>
       ) : null}
       <button onClick={() => setFailures((n) => n + 1)}>Fail some other way</button>
@@ -80,7 +94,7 @@ function Notice({ answers }: { answers: boolean[] }) {
   );
 }
 
-describe('useRetry', () => {
+describe('TryAgainButton (Super admin editors)', () => {
   it('works: the notice goes and focus moves to the heading', async () => {
     render(<Notice answers={[true]} />);
     const user = userEvent.setup();
@@ -90,12 +104,14 @@ describe('useRetry', () => {
   });
 
   it('fails: busy while it runs, then "still", and focus stays on the button', async () => {
-    render(<Notice answers={[false]} />);
+    const answer = held();
+    render(<Notice answers={[false]} hold={answer.until} />);
     const user = userEvent.setup();
     const again = screen.getByRole('button', { name: 'Try again' });
     await user.click(again);
     expect(screen.getByRole('status')).toHaveTextContent('Trying again…');
     expect(again).toHaveAttribute('aria-busy', 'true');
+    answer.release();
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Still failing'));
     expect(again).toHaveFocus();
   });
@@ -111,29 +127,25 @@ describe('useRetry', () => {
 
   it('a double tap sends one request', async () => {
     let calls = 0;
+    const answer = held();
     function Counted() {
-      const heading = useRef<HTMLHeadingElement>(null);
-      const { retry, retrying } = useRetry(
-        {
-          errorUpdatedAt: 1,
-          refetch: async () => {
-            calls++;
-            await new Promise((resolve) => setTimeout(resolve, 20));
-            return { isSuccess: false, errorUpdatedAt: 2 };
-          },
+      const retry = useLoadFailure({
+        data: undefined,
+        error: offline,
+        errorUpdatedAt: 1,
+        refetch: async () => {
+          calls++;
+          await answer.until;
+          return { isError: true, errorUpdatedAt: 2 };
         },
-        heading,
-      );
-      return (
-        <Button loading={retrying} onClick={(event) => void retry(event)}>
-          Try again
-        </Button>
-      );
+      });
+      return <TryAgainButton retry={retry} />;
     }
     render(<Counted />);
     const user = userEvent.setup();
     const again = screen.getByRole('button', { name: 'Try again' });
     await user.dblClick(again);
+    answer.release();
     await waitFor(() => expect(again).not.toHaveAttribute('aria-busy'));
     expect(calls).toBe(1);
   });

@@ -5,8 +5,8 @@ import { getErrorMessage } from '@/lib/api/errors';
 import type { ExportFormat, IsoDate } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatLongDate } from '@/lib/time';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import {
   barPercent,
   chartRange,
@@ -118,7 +118,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
   const range = chartRange(today);
   const analytics = useAnalytics({ from_date: range.from, to_date: range.to });
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const analyticsError = useLoadError(analytics, `${range.from}|${range.to}`);
+  const analyticsLoad = useLoadFailure(analytics, `${range.from}|${range.to}`);
   const toast = useToast();
   const [downloading, setDownloading] = useState<ExportFormat | null>(null);
   const headingId = useId();
@@ -136,7 +136,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
   }
 
   let body: ReactNode;
-  if (analytics.isPending && !analyticsError) {
+  if (analytics.isPending && !analyticsLoad.failed) {
     body = (
       <div className="grid gap-4 xl:grid-cols-2" aria-busy="true">
         <Skeleton className="h-56 rounded-au" />
@@ -149,10 +149,11 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
       <Banner
         tone="danger"
         title="We couldn't load the charts"
-        text={getErrorMessage(analyticsError ?? analytics.error)}
+        text={getErrorMessage(analyticsLoad.error ?? analytics.error)}
         action={
-          <RetryButton
-            onRetry={() => analytics.refetch()}
+          <TryAgainButton
+            retry={analyticsLoad}
+            failedText="Still couldn't load."
             // The charts' own heading: the page h1 is far above, past the table (round 4, r3-7).
             focusTarget={() => document.getElementById(headingId)}
           />

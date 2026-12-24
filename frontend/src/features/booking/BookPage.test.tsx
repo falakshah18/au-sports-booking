@@ -1291,7 +1291,8 @@ describe('BookPage — times that fail after a switch of sport (round 4)', () =>
   });
 
   // TanStack cancels the first sport's request as the sport changes, so this passed before too; the
-  // rule itself (Try again belongs to the sport it was pressed for) is in useTryAgain.test.tsx.
+  // rule itself (Try again belongs to the sport it was pressed for) is in
+  // lib/useLoadFailure.attacks.test.ts.
   it('Try again on one sport, then another sport picked while it runs: that one loads, with no notice (round 5)', async () => {
     const { user } = renderBook();
     const tryAgain = await switchToFailingSport(user);

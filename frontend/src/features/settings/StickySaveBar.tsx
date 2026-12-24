@@ -1,6 +1,6 @@
 import { Check, CircleAlert, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui';
-import { KeepFocus } from './KeepFocus';
+import { KeepFocus } from '@/components/ui/KeepFocus';
 
 export interface StickySaveBarProps {
   /** Shown only when > 0. */
@@ -43,7 +43,7 @@ export function StickySaveBar({
   if (count <= 0) return null;
   const blocked = Boolean(blockedReason);
   return (
-    <KeepFocus target={() => null}>
+    <KeepFocus focusTarget={() => null}>
       <div aria-hidden="true" className="h-32 sm:h-24 [@media(max-height:500px)]:hidden" />
       <div
         role="region"

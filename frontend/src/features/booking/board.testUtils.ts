@@ -46,7 +46,8 @@ export async function answerCompanions(
   const input = within(dialog).getByLabelText('How many people are coming with you?');
   await user.type(input, value);
   await waitFor(() => {
-    if ((bookButton(dialog) as HTMLButtonElement).disabled) throw new Error('Book is not enabled yet');
+    if ((bookButton(dialog) as HTMLButtonElement).disabled)
+      throw new Error('Book is not enabled yet');
   });
 }
 

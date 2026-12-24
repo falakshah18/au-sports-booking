@@ -14,8 +14,8 @@ import {
 import { lastActiveLabel } from '@/features/history/dates';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { StaffMember } from '@/lib/api/types';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import { AddStaffSheet } from './AddStaffSheet';
 import { ChangeRoleSheet } from './ChangeRoleSheet';
 import { useStaff } from './queries';
@@ -31,7 +31,7 @@ export default function StaffPage() {
   const { me } = useSession();
   const staff = useStaff();
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const staffError = useLoadError(staff);
+  const staffLoad = useLoadFailure(staff);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<StaffMember | null>(null);
   const isSuperAdmin = me?.role === 'super_admin';
@@ -49,15 +49,15 @@ export default function StaffPage() {
         }
       />
 
-      {staff.isPending && !staffError ? (
+      {staff.isPending && !staffLoad.failed ? (
         <Skeleton className="mb-6 h-64 rounded-au" />
-      ) : staffError ? (
+      ) : staffLoad.failed ? (
         <Banner
           tone="danger"
           className="mb-6"
           title="We couldn't load the staff list"
-          text={getErrorMessage(staffError)}
-          action={<RetryButton onRetry={() => staff.refetch()} />}
+          text={getErrorMessage(staffLoad.error)}
+          action={<TryAgainButton retry={staffLoad} failedText="Still couldn't load." />}
         />
       ) : list.length === 0 ? (
         <EmptyState

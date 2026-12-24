@@ -17,10 +17,11 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { couldntRefresh } from '@/lib/api/queries';
 import type { AdminTerms } from '@/lib/api/types';
 import { formatShortDate } from '@/lib/time';
-import { useLoadError } from '@/lib/useLoadError';
 import { useSessionDraft } from '@/lib/useSessionDraft';
-import { KeepFocus } from '@/features/settings/KeepFocus';
-import { keepFocusOnPage, useRetry } from '@/features/settings/useRetry';
+import { KeepFocus } from '@/components/ui/KeepFocus';
+import { keepFocusOnPage } from '@/components/ui/focusHandOff';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
 import { useAdminTerms, usePublishTerms } from './queries';
 import { rulesFromText, rulesProblem, sameRules, textFromRules, withoutLocked } from './rulesModel';
 
@@ -92,9 +93,11 @@ export default function RulesPage() {
   const [touchedOn, setTouchedOn] = useState<string | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const restoredRef = useRef<HTMLDivElement>(null);
-  const tryAgain = useRetry(terms, titleRef);
-  /** The load error, also while a refetch (Try again, reconnect, back to the tab) runs. */
-  const loadError = useLoadError(terms);
+  /**
+   * Try again on the load error and the "Couldn't refresh" line, and the load error itself,
+   * also while a refetch (Try again, reconnect, back to the tab) runs.
+   */
+  const load = useLoadFailure(terms);
   const heading = () => titleRef.current;
   /**
    * Set from the first tap until the request settles: `publish.isPending` (and the loading button)
@@ -146,7 +149,7 @@ export default function RulesPage() {
   // The error below stays while a refetch runs (Try again, the network coming back, back to the
   // tab) instead of the skeleton: with no data yet, TanStack puts the query back to pending, which
   // took the focused Try again away (review of #354, rounds 3 and 4).
-  if (terms.isPending && !loadError && !tryAgain.retrying) {
+  if (terms.isPending && !load.failed && !load.trying) {
     return (
       <div aria-busy="true">
         <PageHeader title="Rules & regulations" />
@@ -161,32 +164,22 @@ export default function RulesPage() {
       <div>
         {/* The same heading as the editor's: it keeps focus when Try again works. */}
         <PageHeader title="Rules & regulations" titleRef={titleRef} />
-        {/* Gone when it loads, by Try again or by itself: focus goes to the heading. */}
-        <KeepFocus target={heading}>
-          <Banner
-            tone="danger"
-            title={
-              tryAgain.failedAgain
-                ? "Still couldn't load the rules & regulations"
-                : "We couldn't load the rules & regulations"
-            }
-            text={
-              tryAgain.retrying || terms.isFetching
-                ? 'Trying again…'
-                : getErrorMessage(loadError ?? terms.error)
-            }
-            action={
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={tryAgain.retrying || terms.isFetching}
-                onClick={(event) => void tryAgain.retry(event)}
-              >
-                Try again
-              </Button>
-            }
-          />
-        </KeepFocus>
+        {/* Gone when it loads, by Try again or by itself: its Try again
+            hands focus to the heading. */}
+        <Banner
+          tone="danger"
+          title={
+            load.failedAgain
+              ? "Still couldn't load the rules & regulations"
+              : "We couldn't load the rules & regulations"
+          }
+          text={
+            load.trying || terms.isFetching
+              ? 'Trying again…'
+              : getErrorMessage(load.error ?? terms.error)
+          }
+          action={<TryAgainButton retry={load} focusTarget={heading} loading={terms.isFetching} />}
+        />
         {/* A kept draft waits in this tab's storage: closing the tab would lose it. */}
         <UnsavedChangesGuard
           when={typed !== null}
@@ -252,7 +245,7 @@ export default function RulesPage() {
     setReloading(false);
     // Offline or refused: the old rules are still all there is, so the message stays.
     if (!fresh.isSuccess) {
-      tryAgain.failed(fresh.errorUpdatedAt);
+      load.noteRetry(fresh);
       return;
     }
     publish.reset();
@@ -319,34 +312,26 @@ export default function RulesPage() {
           : ' (the first version)'}
         .
       </p>
-      {/* Gone when a refresh works, by Try again or by itself: focus goes to the heading. */}
+      {/* Gone when a refresh works, by Try again or by itself: its Try again hands focus to
+          the heading. */}
       {couldntRefresh(terms) ? (
-        <KeepFocus target={heading}>
-          <div
-            role="status"
-            className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
-          >
-            {/* Each try changes the words, so a screen reader reads every outcome. */}
-            <span>
-              {tryAgain.retrying || reloading
-                ? 'Trying again…'
-                : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the rules as last loaded.`}
-            </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={tryAgain.retrying}
-              onClick={(event) => void tryAgain.retry(event)}
-            >
-              Try again
-            </Button>
-          </div>
-        </KeepFocus>
+        <div
+          role="status"
+          className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
+        >
+          {/* Each try changes the words, so a screen reader reads every outcome. */}
+          <span>
+            {load.trying || reloading
+              ? 'Trying again…'
+              : `${load.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the rules as last loaded.`}
+          </span>
+          <TryAgainButton retry={load} focusTarget={heading} />
+        </div>
       ) : null}
       {/* These go away by their own button, or when a refetch makes them unnecessary: focus in
           them then goes to the heading, never <body> (review of #354, round 4). */}
       {showRestored && draft !== null && (
-        <KeepFocus target={heading}>
+        <KeepFocus focusTarget={heading}>
           <div ref={restoredRef}>
             <Banner
               tone="info"
@@ -362,7 +347,7 @@ export default function RulesPage() {
         </KeepFocus>
       )}
       {stale || failed ? (
-        <KeepFocus target={heading}>
+        <KeepFocus focusTarget={heading}>
           <div
             ref={problem}
             tabIndex={-1}
