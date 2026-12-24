@@ -98,7 +98,10 @@ export default function VerificationsPage() {
   // showed while the badge said 22).
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
   const listLoadError = useLoadError(listQuery);
-  const loading = (listQuery.isPending && !listLoadError) || (!queue && waitingQuery.isPending);
+  // Nothing to load while the list has a load error: the waiting queue is the same request on the
+  // default view, so it counted as loading during a retry or a poll and swapped the notice for
+  // the skeleton (phones: the whole page; round 4, staff-r3-1).
+  const loading = !listLoadError && (listQuery.isPending || (!queue && waitingQuery.isPending));
   // Once any list has arrived, a new search or filter loads inside the list (its own spinner)
   // instead of swapping the page for a skeleton, which unmounted the search box mid-typing.
   const [listSeen, setListSeen] = useState(false);
@@ -183,8 +186,30 @@ export default function VerificationsPage() {
     setFocusReviewId(students[next].id);
   }
 
-  /** After approve/reject the student leaves the queue: open the one after (or before) them. */
-  function openNextAfterDecision() {
+  // What the admin has open now, for a decision that settles later (round 4, staff-r3-4): its
+  // callbacks come from the render that sent it.
+  const selectionView = `${filter}|${deferredQuery}|${page}`;
+  const openNow = useRef({ selectedId, view: selectionView });
+  useEffect(() => {
+    openNow.current = { selectedId, view: selectionView };
+  });
+  /**
+   * Whether the decided student is still the one open: no other student picked (a row, Previous
+   * or Next) and no other filter, search or page since the decision was sent.
+   */
+  function stillOpen(decidedId: string) {
+    const now = openNow.current;
+    if (now.view !== selectionView) return false;
+    return now.selectedId === null || now.selectedId === decidedId;
+  }
+
+  /**
+   * After approve/reject the student leaves the queue: open the one after (or before) them. Not
+   * when the admin has opened another student meanwhile: the panel jumped to the decided student's
+   * neighbour, someone they never picked (round 4, staff-r3-4).
+   */
+  function openNextAfterDecision(decidedId: string) {
+    if (!stillOpen(decidedId)) return;
     if (!students || selectedIndex < 0) return;
     const next = students[selectedIndex + 1] ?? students[selectedIndex - 1] ?? null;
     setSelectedId(next?.id ?? null);
@@ -194,11 +219,14 @@ export default function VerificationsPage() {
 
   const subtitle = loading
     ? 'Loading students…'
-    : waitingCount === 0
-      ? 'No one is waiting right now'
-      : `${waitingCount} student${waitingCount === 1 ? '' : 's'} waiting${
-          oldest && nowMs !== null ? ` · oldest sent ${waitedLong(oldest, nowMs)} ago` : ''
-        }`;
+    : !queue
+      ? // The list failed to load: it is not known who is waiting (round 4).
+        "Couldn't check who is waiting"
+      : waitingCount === 0
+        ? 'No one is waiting right now'
+        : `${waitingCount} student${waitingCount === 1 ? '' : 's'} waiting${
+            oldest && nowMs !== null ? ` · oldest sent ${waitedLong(oldest, nowMs)} ago` : ''
+          }`;
 
   const bulkButton =
     waitingCount >= 2 && !selecting ? (
@@ -306,8 +334,10 @@ export default function VerificationsPage() {
         onPrevious={() => step(-1)}
         onNext={() => step(1, !isDesktop)}
         onDeciding={(id) => ownDecisions.current.add(id)}
-        onDecided={openNextAfterDecision}
-        onKeep={() => setSelectedId(selected.id)}
+        onDecided={() => openNextAfterDecision(selected.id)}
+        onKeep={() => {
+          if (stillOpen(selected.id)) setSelectedId(selected.id);
+        }}
         focusOnMount={focusReviewId === selected.id}
         onFocused={() => setFocusReviewId(null)}
       />

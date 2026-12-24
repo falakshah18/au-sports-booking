@@ -423,7 +423,14 @@ export default function HistoryPage() {
           tone="danger"
           title="We couldn't load the history"
           text={getErrorMessage(historyError)}
-          action={<RetryButton onRetry={() => history.refetch()} />}
+          action={
+            <RetryButton
+              onRetry={() => history.refetch()}
+              // The bookings it loaded, where the notice was: the h1 is above all the filters,
+              // and a phone scrolled to the top (round 4). Nothing found: the h1.
+              focusTarget={() => tbodyRef.current?.closest('table') ?? null}
+            />
+          }
         />
       ) : rows.length === 0 ? (
         <EmptyState

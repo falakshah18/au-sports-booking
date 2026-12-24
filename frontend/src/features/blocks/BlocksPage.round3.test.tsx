@@ -396,6 +396,112 @@ describe('the card of a series day moved on its own (staff-r2-5)', () => {
     expect(db.blocks.filter((b) => moved.includes(b.id))).toEqual([]);
   });
 
+  /** Round 4 (staff-r3-2): the next two days of "Practice" moved to 7-8 PM, each on its own. */
+  function moveTwoPracticeDays() {
+    const now = mockNow().getTime();
+    const series = db.blocks
+      .filter((b) => b.recurrence_group_id === 'rg-practice' && Date.parse(b.end_time) > now)
+      .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+    const days = [...new Set(series.map((b) => b.block_date))].slice(0, 2);
+    const moved = series.filter((b) => days.includes(b.block_date));
+    for (const b of moved) {
+      b.start_time = istDateTime(b.block_date, '19:00');
+      b.end_time = istDateTime(b.block_date, '20:00');
+    }
+    const rest = series.filter((b) => !days.includes(b.block_date));
+    return { moved: moved.map((b) => b.id), rest: rest.map((b) => b.id) };
+  }
+  const movedCard = (name: string) => /^.+: Every .*7:00 – 8:00 PM, Practice$/.test(name);
+
+  it('two days moved to the same time: "Every day" edits those two days only (round 4)', async () => {
+    const user = userEvent.setup();
+    const { moved, rest } = moveTwoPracticeDays();
+    const ends = new Map(db.blocks.map((b) => [b.id, b.end_time]));
+    renderPage();
+    const edits = await screen.findAllByRole('button', { name: /^Edit block: / });
+    await user.click(edits.find((b) => movedCard(b.getAttribute('aria-label') ?? ''))!);
+    const panel = await screen.findByRole('region', { name: 'Edit block' });
+    expect(
+      within(panel).getByRole('radio', { name: 'Every day on this card (2 days)' }),
+    ).toBeChecked();
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '20:30' } });
+    const save = await within(panel).findByRole('button', { name: /^Save/ });
+    await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled'), { timeout: 3000 });
+    await user.click(save);
+    expect(await screen.findByText(/^Block changed\./)).toBeInTheDocument();
+    for (const id of moved) {
+      expect(db.blocks.find((b) => b.id === id)!.end_time).toMatch(/T20:30/);
+    }
+    // The rest of the series keeps its own end, and nothing else was cancelled for it.
+    for (const id of rest) expect(db.blocks.find((b) => b.id === id)!.end_time).toBe(ends.get(id));
+  });
+
+  it('two days moved to the same time: "Every day" removes those two days only (round 4)', async () => {
+    const user = userEvent.setup();
+    const { moved, rest } = moveTwoPracticeDays();
+    renderPage();
+    const removes = await screen.findAllByRole('button', { name: /^Remove block: / });
+    await user.click(removes.find((b) => movedCard(b.getAttribute('aria-label') ?? ''))!);
+    const sheet = await screen.findByRole('alertdialog', { name: 'Remove this block?' });
+    await user.click(within(sheet).getByRole('radio', { name: 'Every day on this card (2 days)' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Remove 2 days' }));
+    expect(
+      await screen.findByText('Block removed. Students can book these times again.'),
+    ).toBeInTheDocument();
+    expect(db.blocks.filter((b) => moved.includes(b.id))).toEqual([]);
+    expect(db.blocks.filter((b) => rest.includes(b.id)).map((b) => b.id)).toEqual(rest);
+  });
+
+  it('two moved days, one refused: the message names each court by its day (round 4)', async () => {
+    const user = userEvent.setup();
+    const { moved } = moveTwoPracticeDays();
+    const second = db.blocks
+      .filter((b) => moved.includes(b.id))
+      .sort(
+        (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time) || a.venue_id - b.venue_id,
+      )
+      .at(-1)!;
+    server.use(
+      http.patch(api(`/admin/blocks/${second.id}`), async ({ request }) => {
+        const body = (await request.clone().json()) as { confirm?: boolean };
+        if (!body.confirm) return undefined;
+        return HttpResponse.json(
+          { error_code: 'SLOT_UNAVAILABLE', message: 'Already blocked.', request_id: 'r1' },
+          { status: 409 },
+        );
+      }),
+    );
+    renderPage();
+    const edits = await screen.findAllByRole('button', { name: /^Edit block: / });
+    await user.click(edits.find((b) => movedCard(b.getAttribute('aria-label') ?? ''))!);
+    const panel = await screen.findByRole('region', { name: 'Edit block' });
+    fireEvent.change(within(panel).getByLabelText('Reason students will see'), {
+      target: { value: 'Practice (late)' },
+    });
+    const save = within(panel).getByRole('button', { name: /^Save/ });
+    await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled'), { timeout: 3000 });
+    await user.click(save);
+    const alert = await within(panel).findByRole('alert');
+    expect(alert).toHaveTextContent('Only part of the block was changed');
+    // "Court 2 (Fri 1 Jan)", never "Changed on Court 1 … Not changed on Court 1".
+    expect(alert).toHaveTextContent(/Not changed on Court \d \(\w{3} \d{1,2} \w{3}\)/);
+  });
+
+  it('the series card names the two moved days as changed on their own (round 4)', async () => {
+    const user = userEvent.setup();
+    moveTwoPracticeDays();
+    const days = seriesDays();
+    renderPage();
+    const removes = await screen.findAllByRole('button', { name: /^Remove block: Every / });
+    await user.click(removes.find((b) => !movedCard(b.getAttribute('aria-label') ?? ''))!);
+    const sheet = await screen.findByRole('alertdialog', { name: 'Remove this block?' });
+    expect(
+      within(sheet).getByRole('radio', {
+        name: `Every day in this series (${days} days, including 2 changed on their own)`,
+      }),
+    ).toBeInTheDocument();
+  });
+
   it('a series with no day changed on its own keeps the plain count', async () => {
     const user = userEvent.setup();
     const days = seriesDays();
@@ -526,5 +632,182 @@ describe('New block while it overlaps another block (round 3b; pages.md, compone
     await user.click(save);
     expect(await screen.findByText(/^Court blocked\./)).toBeInTheDocument();
     expect(posts).toEqual(['POST']);
+  });
+});
+
+describe('Escape in a sheet over the desktop panel (round 4, staff-r3-5)', () => {
+  it('closes the Remove sheet only: the New block panel and its draft stay', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    await user.type(
+      within(panel).getByRole('textbox', { name: 'Reason students will see' }),
+      'Coaching camp',
+    );
+    await user.click(
+      (await screen.findAllByRole('button', { name: /^Remove block: .*Practice$/ }))[0],
+    );
+    await screen.findByRole('alertdialog', { name: 'Remove this block?' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    const still = screen.getByRole('region', { name: 'New block' });
+    expect(within(still).getByRole('textbox', { name: 'Reason students will see' })).toHaveValue(
+      'Coaching camp',
+    );
+  });
+
+  it('closes the Remove sheet only: the Edit panel and its change stay', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: /^Edit block: .*Inter-college practice$/ }),
+    );
+    const panel = await screen.findByRole('region', { name: 'Edit block' });
+    fireEvent.change(within(panel).getByLabelText('Reason students will see'), {
+      target: { value: 'Inter-college final' },
+    });
+    await user.click(
+      (await screen.findAllByRole('button', { name: /^Remove block: .*Practice$/ }))[0],
+    );
+    await screen.findByRole('alertdialog', { name: 'Remove this block?' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(
+      within(screen.getByRole('region', { name: 'Edit block' })).getByLabelText(
+        'Reason students will see',
+      ),
+    ).toHaveValue('Inter-college final');
+  });
+
+  it('Escape with no sheet open still closes the panel', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: /^Edit block: .*Inter-college practice$/ }),
+    );
+    await screen.findByRole('region', { name: 'Edit block' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Edit block' })).toBeNull());
+  });
+});
+
+describe('Edit on one block, then on another (round 4, staff-r3-9)', () => {
+  async function editAThenB(user: ReturnType<typeof userEvent.setup>) {
+    addThreeCourtBlock();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: /^Edit block: .*Inter-college practice$/ }),
+    );
+    await screen.findByRole('region', { name: 'Edit block' });
+    const b = await screen.findByRole('button', { name: /^Edit block: .*Court repairs$/ });
+    await user.click(b);
+    const panel = await screen.findByRole('region', { name: 'Edit block' });
+    await waitFor(() =>
+      expect(within(panel).getByLabelText('Reason students will see')).toHaveValue('Court repairs'),
+    );
+    return { panel, b };
+  }
+
+  it('Cancel on B puts focus back on B’s Edit, not A’s', async () => {
+    const user = userEvent.setup();
+    const { panel, b } = await editAThenB(user);
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Edit block' })).toBeNull());
+    expect(b).toHaveFocus();
+  });
+
+  it('Save on B (its card redrawn) puts focus on "Coming up", not A’s Edit', async () => {
+    const user = userEvent.setup();
+    const { panel } = await editAThenB(user);
+    fireEvent.change(within(panel).getByLabelText('Reason students will see'), {
+      target: { value: 'Court repairs and painting' },
+    });
+    const save = within(panel).getByRole('button', { name: /^Save/ });
+    await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled'), { timeout: 3000 });
+    await user.click(save);
+    expect(await screen.findByText(/^Block changed\./)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Edit block' })).toBeNull());
+    expect(screen.getByRole('heading', { name: 'Coming up' })).toHaveFocus();
+  });
+});
+
+describe('a clash check that failed, checked again on its own (round 4: automatic refetches)', () => {
+  it('New block: the failure stays while it runs, never the previous times’ check', async () => {
+    const user = userEvent.setup();
+    const queryClient = createTestQueryClient();
+    renderPage(queryClient);
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    await user.click(await within(panel).findByRole('button', { name: 'Badminton Court 1' }));
+    fireEvent.change(within(panel).getByLabelText('Starts'), { target: { value: '19:00' } });
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '20:00' } });
+    await user.type(
+      within(panel).getByRole('textbox', { name: 'Reason students will see' }),
+      'Coaching',
+    );
+    const save = await within(panel).findByRole(
+      'button',
+      { name: /^Block (court|& cancel)/ },
+      { timeout: 3000 },
+    );
+    await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled'), { timeout: 3000 });
+    server.use(
+      http.post(api('/admin/blocks/preview'), async () => {
+        await delay(200);
+        return HttpResponse.json(
+          { error_code: 'INTERNAL_ERROR', message: 'Something went wrong', request_id: 'r' },
+          { status: 500 },
+        );
+      }),
+    );
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '20:30' } });
+    const alert = await within(panel).findByRole('alert', undefined, { timeout: 3000 });
+    const text = alert.textContent ?? '';
+    // Back online / back to the tab: TanStack checks the failed times again on its own.
+    void queryClient.refetchQueries({ type: 'active' });
+    for (const at of [40, 120]) {
+      await wait(at === 40 ? 40 : 80);
+      expect(within(panel).getByRole('alert')).toHaveTextContent(text);
+      expect(within(panel).getByRole('button', { name: /^Block|^Save|^Overlaps/ })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    }
+    await wait(300);
+    expect(within(panel).getByRole('alert')).toHaveTextContent(text);
+  });
+
+  it('Edit block: the same', async () => {
+    const user = userEvent.setup();
+    const queryClient = createTestQueryClient();
+    renderPage(queryClient);
+    await user.click(
+      await screen.findByRole('button', { name: /^Edit block: .*Inter-college practice$/ }),
+    );
+    const panel = await screen.findByRole('region', { name: 'Edit block' });
+    fireEvent.change(within(panel).getByLabelText('Reason students will see'), {
+      target: { value: 'Inter-college final' },
+    });
+    const save = within(panel).getByRole('button', { name: /^Save/ });
+    await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled'), { timeout: 3000 });
+    server.use(
+      http.patch(api('/admin/blocks/:id'), async () => {
+        await delay(200);
+        return HttpResponse.json(
+          { error_code: 'INTERNAL_ERROR', message: 'Something went wrong', request_id: 'r' },
+          { status: 500 },
+        );
+      }),
+    );
+    const ends = within(panel).getByLabelText<HTMLInputElement>('Ends');
+    const [h, m] = ends.value.split(':').map(Number);
+    const later = `${String(h + (m === 30 ? 1 : 0)).padStart(2, '0')}:${m === 30 ? '00' : '30'}`;
+    fireEvent.change(ends, { target: { value: later } });
+    const alert = await within(panel).findByRole('alert', undefined, { timeout: 3000 });
+    const text = alert.textContent ?? '';
+    void queryClient.refetchQueries({ type: 'active' });
+    for (const ms of [40, 80]) {
+      await wait(ms);
+      expect(within(panel).getByRole('alert')).toHaveTextContent(text);
+    }
   });
 });

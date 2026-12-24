@@ -135,7 +135,13 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
         tone="danger"
         title="We couldn't load the charts"
         text={getErrorMessage(analyticsError ?? analytics.error)}
-        action={<RetryButton onRetry={() => analytics.refetch()} />}
+        action={
+          <RetryButton
+            onRetry={() => analytics.refetch()}
+            // The charts' own heading: the page h1 is far above, past the table (round 4, r3-7).
+            focusTarget={() => document.getElementById(headingId)}
+          />
+        }
       />
     );
   } else {

@@ -384,6 +384,14 @@ export interface BlockGroup {
   seriesDates: string[];
   /** The rows behind `seriesDates`, in date order (a one-off block: its own rows). */
   seriesIds: string[];
+  /**
+   * This card stands for its series: the card of the recurrence group with the most days (one
+   * card only, even on a tie). Only it sends "Every day" as `scope=series`. Another card of the
+   * group holds days moved on their own (two moved to the same new time are one card of two
+   * days): its "Every day" is its own days, sent one by one (round 4, staff-r3-2). False for a
+   * one-off block.
+   */
+  ownsSeries: boolean;
   weekdays: Weekday[];
   until: string;
   /** Undefined when the API doesn't send the count. */
@@ -436,8 +444,8 @@ export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
       add(key, block);
     }
   }
-  return [...groups.entries()]
-    .map(([key, rows]) => {
+  const cards: BlockGroup[] = [...groups.entries()]
+    .map(([key, rows]): BlockGroup => {
       const sorted = [...rows].sort(
         (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time) || a.venue_id - b.venue_id,
       );
@@ -461,12 +469,28 @@ export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
         groupId: sorted[0].recurrence_group_id,
         isSeries: dates.length > 1,
         ...seriesOf(sorted, ofSeries),
+        ownsSeries: false,
         weekdays: [...new Set(dates.map(weekdayOf))].sort(),
         until: dates[dates.length - 1],
         cancelledStudents: counts.length ? counts.reduce((a, b) => a + b, 0) : undefined,
       };
     })
     .sort((a, b) => Date.parse(a.rows[0].start_time) - Date.parse(b.rows[0].start_time));
+  // The series' own card: most days, then the latest last day, then the earliest start.
+  const owners = new Map<string, BlockGroup>();
+  for (const card of cards) {
+    if (!card.groupId) continue;
+    const best = owners.get(card.groupId);
+    if (
+      !best ||
+      card.dates.length > best.dates.length ||
+      (card.dates.length === best.dates.length && card.until > best.until)
+    ) {
+      owners.set(card.groupId, card);
+    }
+  }
+  for (const card of owners.values()) card.ownsSeries = true;
+  return cards;
 }
 
 /** `seriesDates` and `seriesIds` of a card: every row of its recurrence group in the list. */
@@ -532,9 +556,11 @@ export function editChanges(
 
 /**
  * "Every day in this series (13 days, including 1 changed on its own)": the days the API will
- * remove or change, the days moved on their own (other cards) named apart (round 3b).
+ * remove or change, the days moved on their own (other cards) named apart (round 3b). On a card of
+ * days moved on their own, "Every day on this card (2 days)": those are all it acts on (round 4).
  */
 export function everyDayLabel(group: BlockGroup): string {
+  if (!group.ownsSeries) return `Every day on this card (${group.dates.length} days)`;
   const days = group.seriesDates.length;
   const apart = group.seriesDates.filter((d) => !group.dates.includes(d)).length;
   const extra =
@@ -572,6 +598,11 @@ export function targetsFor(
   choice: 'day' | 'all',
 ): { ids: string[]; scope: BlockScope } {
   if (!group.isSeries) return { ids: group.rows.map((r) => r.id), scope: 'single' };
-  if (choice === 'all') return { ids: [group.rows[0].id], scope: 'series' };
+  if (choice === 'all') {
+    // Days moved on their own (not the series' own card): those days only (round 4).
+    return group.ownsSeries
+      ? { ids: [group.rows[0].id], scope: 'series' }
+      : { ids: group.rows.map((r) => r.id), scope: 'single' };
+  }
   return { ids: group.nextRows.map((r) => r.id), scope: 'single' };
 }

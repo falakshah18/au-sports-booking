@@ -23,7 +23,9 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
   const days = !group.isSeries
     ? group.dates.length
     : choice === 'all'
-      ? group.seriesDates.length
+      ? group.ownsSeries
+        ? group.seriesDates.length
+        : group.dates.length
       : 1;
 
   /**

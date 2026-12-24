@@ -92,7 +92,9 @@ function IdImage({ userId, name, side, imgClassName, boxClassName, onShape }: Id
               focusRetry.current = event.currentTarget === document.activeElement;
               setState((s) => ({ ...s, status: 'failed' }));
             }}
-            className={imgClassName}
+            // Inset ring: the frames clip anything outside the photo (overflow hidden or auto), so
+            // the global 2 px-outside ring was invisible after a retry focused it (round 4).
+            className={cn(imgClassName, 'focus-visible:outline-offset-[-3px]')}
           />
         </>
       )}

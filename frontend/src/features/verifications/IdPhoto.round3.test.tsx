@@ -59,4 +59,16 @@ describe('the ID photo "Try again"', () => {
     fireEvent.error(screen.getByAltText(ALT));
     expect(document.body).toHaveFocus();
   });
+
+  it('the reloaded photo draws its focus ring inside the frame, which clips anything outside (round 4)', async () => {
+    const user = userEvent.setup();
+    renderPhoto();
+    fireEvent.error(screen.getByAltText(ALT));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    const photo = screen.getByAltText(ALT);
+    expect(photo).toHaveFocus();
+    expect(photo.parentElement).toHaveClass('overflow-hidden');
+    // The global ring sits 2 px outside an element; this one is drawn 3 px inside its edge.
+    expect(photo).toHaveClass('focus-visible:outline-offset-[-3px]');
+  });
 });

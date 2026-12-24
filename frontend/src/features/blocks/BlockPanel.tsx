@@ -55,7 +55,11 @@ export function BlockPanel({
 
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key !== 'Escape') return;
+      // Not while a sheet is open over the page (Remove, a confirm): its Escape closes the sheet
+      // only, and this panel keeps what was typed (round 4, staff-r3-5). The sheet's own
+      // listener may run after this one, so the open sheet is looked for, not only the event.
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
       onClose();
     }

@@ -292,7 +292,13 @@ export default function AuditPage() {
         tone="danger"
         title="We couldn't load the activity log"
         text={getErrorMessage(logError)}
-        action={<RetryButton onRetry={() => log.refetch()} />}
+        action={
+          <RetryButton
+            onRetry={() => log.refetch()}
+            // The list it refreshes ("Changes"), below the filters (round 4).
+            focusTarget={() => headingRef.current}
+          />
+        }
       />
     );
   } else if (rows.length === 0) {

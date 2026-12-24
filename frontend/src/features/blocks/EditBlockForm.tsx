@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Banner, Button, Input, Radio, RadioGroup, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { formatDate, hhmmToMinutes } from '@/lib/time';
+import { useLoadError } from '@/lib/useLoadError';
 import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   blockErrorText,
@@ -48,7 +49,14 @@ const listOf = (names: string[]) =>
  * timeout) it may have been saved, and the text says that instead of guessing.
  */
 function partialEditText(error: PartialUpdateError, group: BlockGroup): string {
-  const name = (id: string) => group.rows.find((r) => r.id === id)?.venue_name ?? 'one court';
+  // A card of several days (days moved on their own, sent one by one): each court with its day.
+  const name = (id: string) => {
+    const row = group.rows.find((r) => r.id === id);
+    if (!row) return 'one court';
+    return group.dates.length > 1
+      ? `${row.venue_name} (${formatDate(row.block_date)})`
+      : row.venue_name;
+  };
   const saved = error.saved.flatMap((r) => r.block_ids);
   const cancelled = error.saved.reduce((n, r) => n + r.affected_bookings_count, 0);
   const reason = blockErrorText(error.reason);
@@ -92,12 +100,16 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   const liveTarget = timesError ? null : { ids, scope, input: timeChanges };
   const target = useDebouncedValue(liveTarget);
   const preview = useBlockUpdatePreview(target);
-  const count = preview.data?.affected_bookings_count ?? 0;
-  const refused = previewRefuses(preview.data);
+  // A failed check stays failed while it is checked again on its own (see useNewBlock, round 4).
+  const checkFailure = useLoadError(preview);
+  const previewError = preview.error ?? checkFailure;
+  const previewData = previewError ? undefined : preview.data;
+  const count = previewData?.affected_bookings_count ?? 0;
+  const refused = previewRefuses(previewData);
   const unchanged = Object.keys(changes).length === 0;
   // A failed clash check blocks the save too, as for a new block (useNewBlock): the server refused
   // these times, so saving would only add a second message under the first.
-  const previewFailed = Boolean(preview.error);
+  const previewFailed = Boolean(previewError);
   // The button is re-enabled by the next render, so a second click can arrive before it: this
   // stops the duplicate PATCH without waiting for the state to catch up (and frees itself when the
   // save settles, whatever happened to the per-call callbacks).
@@ -230,9 +242,9 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
 
       <ClashSummary
         idle={liveTarget === null}
-        preview={preview.data}
+        preview={previewData}
         loading={preview.isPending && liveTarget !== null}
-        error={preview.error}
+        error={previewError}
         variant="panel"
         venueName={venueName}
       />
@@ -264,8 +276,8 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
           // it off while it had focus, which drops focus to <body> (round 3).
           aria-disabled={blocked || previewFailed || undefined}
         >
-          {refused && preview.data
-            ? conflictButtonLabel(preview.data.block_conflicts)
+          {refused && previewData
+            ? conflictButtonLabel(previewData.block_conflicts)
             : count > 0
               ? `Save & cancel ${count} ${count === 1 ? 'booking' : 'bookings'}`
               : 'Save changes'}

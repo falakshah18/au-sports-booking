@@ -109,6 +109,9 @@ export default function BlocksPage() {
     mode.kind === 'edit' ? (
       isDesktop ? (
         <BlockPanel
+          // One panel per block: Edit on another block while one is open starts a new panel, so
+          // closing it returns focus to that block's Edit, not the first one (round 4, r3-9).
+          key={mode.group.key}
           title="Edit block"
           onClose={close}
           returnFocusTo={panelTrigger}
