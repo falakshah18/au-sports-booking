@@ -2,7 +2,7 @@ import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http } from 'msw';
 import { useState } from 'react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Booking } from '@/lib/api/types';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
@@ -93,5 +93,29 @@ describe('CancelSpotSheet and the Back button', () => {
     expect(page()).toBe('book');
     await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
     expect(page()).toBe('book');
+  });
+
+  /*
+   * Round 4 (student-r3-4): closed by Back, the sheet's entry stays as a Forward one. Forward
+   * landed on it with nothing open, so the next Back did nothing visible. The page now steps back
+   * off it: one Back then leaves.
+   */
+  it('closed by Back, then Forward: nothing opens, and one Back then leaves the page', async () => {
+    renderWithProviders(<Page />, { session: makeSession(makeMe()) });
+    screen.getByRole('alertdialog', { name: 'Cancel your 5:00 PM booking?' });
+    await pressBack();
+    expect(screen.getByText('Your day')).toBeInTheDocument();
+    await act(async () => {
+      const moved = new Promise((resolve) =>
+        window.addEventListener('popstate', resolve, { once: true }),
+      );
+      window.history.forward();
+      await moved;
+    });
+    await vi.waitFor(() => expect(mark()).toBeUndefined());
+    expect(page()).toBe('book');
+    expect(screen.getByText('Your day')).toBeInTheDocument();
+    await pressBack();
+    expect(page()).toBe('before');
   });
 });

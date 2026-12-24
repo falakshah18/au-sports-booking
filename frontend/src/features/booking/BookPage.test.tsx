@@ -1078,3 +1078,97 @@ describe('BookPage — controls that go away keep focus on the page (round 3)', 
     expect(await screen.findByText("We still couldn't load the sports.")).toBeInTheDocument();
   });
 });
+
+/*
+ * Review of #354, round 4 (student-r3-2, student-r3-5): the grid keeps the last sport's or day's
+ * board while the next one loads (`keepPreviousData`). After a switch whose times failed, Try
+ * again, a poll, the network coming back or a refocus put that old board back in place of the
+ * notice while it ran: the focused Try again went with it, and a second failure left focus on
+ * <body>. The notice now stays until the times are in, and focus never falls to <body>.
+ */
+describe('BookPage — times that fail after a switch of sport (round 4)', () => {
+  const ttFails = (ms = 150) =>
+    http.get(api('/slots'), async ({ request }) => {
+      if (new URL(request.url).searchParams.get('sport_id') === '1') return undefined;
+      await delay(ms);
+      return HttpResponse.error();
+    });
+  const ttTile = () =>
+    within(screen.getByRole('group', { name: 'Sport' })).getByRole('button', {
+      name: /Table tennis/,
+    });
+
+  async function switchToFailingSport(user: ReturnType<typeof userEvent.setup>) {
+    await findSlotCell(FOUR_PM);
+    server.use(ttFails());
+    await user.click(ttTile());
+    expect(await screen.findByText("We couldn't load the times.")).toBeInTheDocument();
+    return screen.getByRole('button', { name: 'Try again' });
+  }
+
+  it('Try again that fails: the notice stays while it runs (not the last board) and keeps focus', async () => {
+    const { user } = renderBook();
+    const tryAgain = await switchToFailingSport(user);
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    // While it runs: the notice and its (busy) button, not Badminton's board.
+    expect(screen.getByText("We couldn't load the times.")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: FOUR_PM })).not.toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+    expect(await screen.findByText("We still couldn't load the times.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+  });
+
+  it('Try again that works: the new sport’s board, focus on the page heading', async () => {
+    const { user } = renderBook();
+    const tryAgain = await switchToFailingSport(user);
+    server.resetHandlers();
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    expect(await findBoard('Table tennis')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus();
+  });
+
+  it('a refetch on its own (a poll, the network back, a refocus) keeps the notice while it runs', async () => {
+    const { user, queryClient } = renderBook();
+    const tryAgain = await switchToFailingSport(user);
+    tryAgain.focus();
+    const refetch = act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(screen.getByText("We couldn't load the times.")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: FOUR_PM })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+    await refetch;
+    expect(await screen.findByText("We couldn't load the times.")).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('a refetch on its own that works while Try again has focus: focus goes to the heading', async () => {
+    const { user, queryClient } = renderBook();
+    const tryAgain = await switchToFailingSport(user);
+    server.resetHandlers();
+    tryAgain.focus();
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+    expect(await findBoard('Table tennis')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus();
+  });
+
+  it('sports that never loaded: a refetch on its own keeps the notice, not a skeleton', async () => {
+    server.use(
+      http.get(api('/sports'), async () => {
+        await delay(150);
+        return HttpResponse.error();
+      }),
+    );
+    const { queryClient } = renderBook();
+    expect(await screen.findByText("We couldn't load the sports.")).toBeInTheDocument();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    const refetch = act(() => queryClient.refetchQueries({ queryKey: queryKeys.sports }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(screen.getByText("We couldn't load the sports.")).toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+    await refetch;
+    expect(tryAgain).toHaveFocus();
+  });
+});

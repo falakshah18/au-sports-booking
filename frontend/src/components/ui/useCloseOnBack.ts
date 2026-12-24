@@ -20,6 +20,17 @@ const live: string[] = [];
  */
 const closing = new Set<string>();
 let closingTimer: ReturnType<typeof setTimeout> | null = null;
+/** Entries a Back has just been asked to take off; cleared once the browser has moved. */
+const takingOff = new Set<string>();
+
+/**
+ * The page loads whose copy of this module is running: in the app, this one only. Tests load
+ * the module more than once (a page load each), and no copy may take another's entries for an
+ * earlier load's.
+ */
+const loads: string[] = ((globalThis as { __closeOnBackLoads?: string[] }).__closeOnBackLoads ??=
+  []);
+loads.push(LOAD);
 
 function currentToken(): unknown {
   const state: unknown = window.history.state;
@@ -50,45 +61,50 @@ function forget(token: string) {
  */
 function takeOffClosed() {
   closingTimer = null;
-  let steps = 0;
   let index = live.indexOf(String(currentToken()));
+  const off: string[] = [];
   while (index >= 0 && closing.has(live[index])) {
-    steps += 1;
+    off.push(live[index]);
     index -= 1;
   }
   for (const token of closing) forget(token);
   closing.clear();
-  if (steps === 1) window.history.back();
-  else if (steps > 1) window.history.go(-steps);
+  for (const token of off) takingOff.add(token);
+  if (off.length === 1) window.history.back();
+  else if (off.length > 1) window.history.go(-off.length);
 }
 
 /**
- * Entries an earlier page load added. history.state survives a reload, or a tab the phone
- * discarded and restored (after Share in the Invite sheet, say), while no sheet is open for them:
- * the board showed on "You're in!"'s entry, so the first Back went /book → /book and did nothing
- * (twice with the Invite sheet open; review of #354). The History API cannot delete an entry, so
- * the page steps back off each one as it starts, and off one Forward lands on later. Only tokens
- * stepped over then count, never another live copy's (tests load this module more than once).
+ * A marked entry that no open sheet holds and nothing is about to take off. One of this load's
+ * whose sheet has closed (by Back, Close or Done), landed on again by Forward; or one an earlier
+ * page load left (history.state survives a reload, or a tab the phone discarded and restored),
+ * never another running copy's.
  */
-const earlier = new Set<string>();
-
-function fromEarlierLoad(token: unknown, starting: boolean): token is string {
-  return typeof token === 'string' && order(token) === null && (starting || earlier.has(token));
+function deadEntry(token: unknown): token is string {
+  if (typeof token !== 'string' || live.includes(token) || closing.has(token)) return false;
+  if (order(token) !== null) return true;
+  const newest = loads[loads.length - 1] === LOAD;
+  return newest && !loads.includes(token.slice(0, token.indexOf(':')));
 }
 
-if (typeof window !== 'undefined' && fromEarlierLoad(currentToken(), true)) {
-  let starting = true;
-  const stepOff = () => {
-    const token = currentToken();
-    if (fromEarlierLoad(token, starting)) {
-      earlier.add(token);
-      window.history.back();
-    } else {
-      starting = false;
-    }
-  };
-  window.addEventListener('popstate', stepOff);
-  stepOff();
+/**
+ * The page is never left standing on a dead entry (review of #354). On one, the board showed
+ * with nothing open: Back went /book → /book and did nothing (after a reload on "You're in!",
+ * twice with the Invite sheet open), and links waited for a Back that never came. The History API
+ * cannot delete an entry, so the page steps back off it: as it starts, and whenever the browser
+ * lands on one (Forward). Forward onto a closed sheet's entry so changes nothing.
+ */
+function stepOffDeadEntry() {
+  takingOff.clear(); // the browser has moved
+  const token = currentToken();
+  if (!deadEntry(token)) return;
+  takingOff.add(token);
+  window.history.back();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', stepOffDeadEntry);
+  stepOffDeadEntry();
 }
 
 /** Is the current history entry one a sheet added (this page load's or a reloaded one)? */
@@ -97,14 +113,14 @@ export function isSheetEntry(): boolean {
 }
 
 /**
- * Is the current entry one whose sheet has closed, about to be taken off (or one of an earlier
- * page load's being stepped off)? A navigation from it now would be undone by that Back: wait
- * until it is off (BookPage).
+ * Is the current entry on its way off: its sheet has just closed, or a Back to take it off is on
+ * its way? A navigation from it now would be undone by that Back: wait until it is off
+ * (BookPage). Only while something will take it off: otherwise a link waited for ever (round 4).
  */
 export function sheetEntryGoingOff(): boolean {
   if (typeof window === 'undefined') return false;
   const token = currentToken();
-  return typeof token === 'string' && (closing.has(token) || !live.includes(token));
+  return typeof token === 'string' && (closing.has(token) || takingOff.has(token));
 }
 
 /**

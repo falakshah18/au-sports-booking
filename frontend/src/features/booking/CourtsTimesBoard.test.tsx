@@ -734,3 +734,21 @@ describe('CourtsTimesBoard: room for the focus rings at the edges', () => {
     expect(corner).not.toHaveClass('py-1');
   });
 });
+
+/*
+ * Round 4 (student-r3-3): the screen-reader words inside the cells ("The time from your link",
+ * "No time") are absolutely positioned. With no positioned box between them and the page's,
+ * the scroller did not clip them: a link to a later hour put them past the right edge and the
+ * page could be dragged sideways on a phone (measured in Chrome: see the report). The scroller is
+ * their containing block now; the cells are still never lifted over the court names.
+ */
+describe('CourtsTimesBoard: the words for screen readers stay inside the board', () => {
+  it('the scroller is positioned (it clips them), with no z-index of its own', () => {
+    const { table } = renderBoard();
+    const scroller = table.parentElement!;
+    expect(scroller).toHaveClass('relative', 'overflow-x-auto');
+    expect(scroller.className).not.toMatch(/(^|\s|:)z-/);
+    const cell = table.querySelector('[data-slot-key]')!;
+    expect(cell.className).not.toMatch(/(^|\s|:)z-/);
+  });
+});

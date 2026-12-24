@@ -284,4 +284,123 @@ describe('Book a court and the Back button (real browser history)', () => {
     await pressBack();
     await waitFor(() => expect(path()).toBe('/profile'));
   });
+
+  /*
+   * Round 4 (student-r3-1, student-r3-4, shared-r3-2): a sheet closed (Close, Back, Done) leaves
+   * its entry as a Forward one. Forward landed on it, and then every link on the page did nothing
+   * (held for a Back that never came), and the next Back opened the last link tapped.
+   */
+  async function forward() {
+    await act(async () => {
+      const moved = new Promise((resolve) =>
+        window.addEventListener('popstate', resolve, { once: true }),
+      );
+      window.history.forward();
+      await moved;
+    });
+  }
+  const sheetMark = () => (window.history.state as Record<string, unknown> | null)?.__sheet;
+
+  async function expectLinkThenBackTwice(path: () => string) {
+    expect(await screen.findByRole('heading', { level: 1, name: 'My bookings' })).toBeVisible();
+    expect(path()).toBe('/my-bookings');
+    await pressBack();
+    await waitFor(() => expect(path()).toBe('/book'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Book a court' })).toBeVisible();
+    await pressBack();
+    await waitFor(() => expect(path()).toBe('/profile'));
+  }
+
+  it.each([
+    ['Close', 'close'],
+    ['Back', 'back'],
+  ])(
+    'the sheet closed with %s, then Forward, then the My bookings tab: it opens',
+    async (_, how) => {
+      const { user, path } = renderAppInBrowser();
+      await goToBook(user);
+      await user.click(await findSlotCell(FOUR_PM));
+      const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+      if (how === 'close') await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+      else await pressBack();
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(sheetMark()).toBeUndefined());
+
+      await forward();
+      await waitFor(() => expect(sheetMark()).toBeUndefined());
+      expect(path()).toBe('/book');
+      await user.click(await findTab('My bookings'));
+      await expectLinkThenBackTwice(path);
+    },
+  );
+
+  it('Done on "You\'re in!", then Forward, then the My bookings tab: it opens', async () => {
+    const { user, path } = renderAppInBrowser();
+    await goToBook(user);
+    await bookFourPm(user);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(sheetMark()).toBeUndefined());
+
+    await forward();
+    await waitFor(() => expect(sheetMark()).toBeUndefined());
+    await user.click(await findTab('My bookings'));
+    await expectLinkThenBackTwice(path);
+  });
+
+  it('a tab tapped the moment Forward lands (before the page steps back off): it opens', async () => {
+    const { user, path } = renderAppInBrowser();
+    await goToBook(user);
+    await user.click(await findSlotCell(FOUR_PM));
+    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(sheetMark()).toBeUndefined());
+    const tab = await findTab('My bookings');
+    window.addEventListener('popstate', () => fireEvent.click(tab), { once: true });
+
+    await forward();
+    await expectLinkThenBackTwice(path);
+  });
+
+  it('Invite closed with Back on "You\'re in!", Forward, a tab at once: it opens, Back comes to the board', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {}); // jsdom has no canvas (invite card)
+    const { user, path } = renderAppInBrowser();
+    await goToBook(user);
+    await bookFourPm(user);
+    await user.click(screen.getByRole('button', { name: 'Invite friends' }));
+    await screen.findByRole('dialog', { name: 'Invite friends' });
+    await pressBack();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Invite friends' })).not.toBeInTheDocument(),
+    );
+    const tab = await findTab('My bookings');
+    window.addEventListener('popstate', () => fireEvent.click(tab), { once: true });
+
+    // Forward lands on the Invite sheet's entry; the page steps back onto "You're in!"'s.
+    await forward();
+    await expectLinkThenBackTwice(path);
+    vi.mocked(console.error).mockRestore();
+  });
+
+  /*
+   * Round 4 (student-r3-6): the Undo toast goes with the student to other pages. Undo there took
+   * the toast, and the focused button with it, away; Book a court, which moves focus after an
+   * Undo, was gone, so focus fell to <body>.
+   */
+  it('Undo in the booking toast on My bookings keeps focus on the page, not <body>', async () => {
+    const { user } = renderAppInBrowser();
+    await goToBook(user);
+    await bookFourPm(user);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(await findTab('My bookings'));
+    const heading = await screen.findByRole('heading', { level: 1, name: 'My bookings' });
+    // The page's own heading focus (RouteAnnouncer) has run.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    undo.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading).toHaveFocus();
+  });
 });

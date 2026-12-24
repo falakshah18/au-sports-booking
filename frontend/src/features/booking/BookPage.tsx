@@ -7,14 +7,13 @@ import {
   useBlocker,
   useLocation,
   useNavigate,
-  useNavigationType,
   useSearchParams,
   type Location,
 } from 'react-router';
 import { STAGE_HOME, studentStage } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { sportMeta } from '@/components/brand/sportMeta';
-import { Banner, Button, ButtonLink, EmptyState, Skeleton, useToast } from '@/components/ui';
+import { Banner, ButtonLink, EmptyState, Skeleton, useToast } from '@/components/ui';
 import { isSheetEntry, sheetEntryGoingOff } from '@/components/ui/useCloseOnBack';
 import {
   couldntRefresh,
@@ -64,6 +63,7 @@ import { NoticeBanner } from './NoticeBanner';
 import { SlotsReadOnlyContext } from './slotsReadOnly';
 import { QuotaLine } from './QuotaCard';
 import { SportTiles } from './SportTiles';
+import { TryAgainButton } from './TryAgainButton';
 import { useTryAgain } from './useTryAgain';
 
 /**
@@ -93,7 +93,6 @@ export default function BookPage() {
   const isDesktop = useIsDesktop();
   const isTabletUp = useIsTabletUp();
   const navigate = useNavigate();
-  const navigationType = useNavigationType();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const link = parseDeepLink(searchParams);
@@ -116,7 +115,14 @@ export default function BookPage() {
   const online = useOnline();
   const quotaQuery = useQuota(viewDate);
   const myBookingsQuery = useMyBookings();
-  const grid = slotsQuery.data;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Try again on the errors and the "Couldn't refresh" line: they go once it works, so focus moves
+  // to the heading instead of <body>; one that fails says "still" (review of #354).
+  const sportsTry = useTryAgain(sportsQuery, headingRef);
+  const slotsTry = useTryAgain(slotsQuery, headingRef);
+  // The times asked for failed: no board, not even the last sport's or day's (`keepPreviousData`),
+  // until they are in, also while they are asked for again (round 4 of the review).
+  const grid = slotsTry.failed ? undefined : slotsQuery.data;
   const courts = grid?.venues ?? [];
   const serverNow = useServerNow(grid?.server_time, slotsQuery.dataUpdatedAt);
   const today = grid ? toIstDateString(grid.server_time) : undefined;
@@ -145,11 +151,6 @@ export default function BookPage() {
     if (sportGone) void queryClient.invalidateQueries({ queryKey: queryKeys.sports });
   }, [sportGone, queryClient]);
   const when = whenPhrase(gridDate, today);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  // Try again on the errors and the "Couldn't refresh" line: they go once it works, so focus moves
-  // to the heading instead of <body>; one that fails says "still" (review of #354).
-  const sportsTry = useTryAgain(sportsQuery, headingRef);
-  const slotsTry = useTryAgain(slotsQuery, headingRef);
   const quota = quotaFor(
     quotaQuery.data,
     sportId,
@@ -187,8 +188,9 @@ export default function BookPage() {
   // - to another page: it takes that entry's place instead of adding a page on top (otherwise Back
   //   from My bookings came to the board and the next Back went /book → /book, nothing to see);
   // - to Book a court itself on "You're in!" (the Book tab, the wordmark): that is Done;
-  // - while the entry is coming off (its sheet just closed: Done and a tab at once, a double tap):
-  //   once it is off, from the board's entry, as the link meant to (if it goes anywhere else).
+  // - while the entry is coming off (its sheet just closed: Done and a tab at once, a double tap;
+  //   Forward onto a closed sheet's entry, which the page steps back off): once it is off, as the
+  //   link meant to (if it goes anywhere else).
   const location = useLocation();
   const ownNavigation = useRef(false);
   const blockedReplace = useRef(false);
@@ -238,10 +240,12 @@ export default function BookPage() {
   });
   useEffect(() => {
     const after = afterSheet.current;
-    if (!after || isSheetEntry()) return;
+    if (!after || sheetEntryGoingOff()) return;
     afterSheet.current = null;
-    // Straight after the entry came off (always by a Back: useCloseOnBack), never another change.
-    if (navigationType === NavigationType.Pop) goTo(after.to, after.replace);
+    // The entry is off (useCloseOnBack always takes it off, by a Back): follow the link from
+    // wherever that left the page, through the blocker again (it may have landed on a sheet's
+    // entry still open, "You're in!" under a closed Invite sheet).
+    void navigate(after.to, { replace: after.replace, state: after.to.state as unknown });
   });
   const [handledLink, setHandledLink] = useState<string | null>(null);
   // "Change" in the confirm sheet: the control to focus once the sheet has closed (and put focus
@@ -421,7 +425,9 @@ export default function BookPage() {
       message: `Booked. Undo within ${Math.max(1, Math.round(ms / 60_000))} min`,
       icon: CircleCheck,
       duration: Math.min(ms, UNDO_TOAST_MS),
-      action: { label: 'Undo', onClick: () => void undo(booking) },
+      // returnFocus: the toast follows the student to other pages, where nothing else moves focus
+      // off it as it goes (review of #354); here undo() then moves it on to the freed court.
+      action: { label: 'Undo', onClick: () => void undo(booking), returnFocus: true },
     });
   }
 
@@ -492,8 +498,8 @@ export default function BookPage() {
 
   let body: ReactNode;
   // Only when there are none to show: a failed refresh (offline, on focus) keeps the board. The
-  // error stays while Try again runs (TanStack goes back to pending with no data).
-  if (!sportsQuery.data && (sportsQuery.isError || sportsTry.trying)) {
+  // error stays while they are asked for again (TanStack goes back to pending with no data).
+  if (sportsTry.failed) {
     body = (
       <Banner
         tone="danger"
@@ -503,16 +509,7 @@ export default function BookPage() {
             : "We couldn't load the sports."
         }
         text={getErrorMessage(sportsTry.error)}
-        action={
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={sportsTry.trying}
-            onClick={sportsTry.tryAgain}
-          >
-            Try again
-          </Button>
-        }
+        action={<TryAgainButton retry={sportsTry} fallback={headingRef} />}
       />
     );
   } else if (sportsQuery.isPending) {
@@ -525,7 +522,7 @@ export default function BookPage() {
         text="Please check again later."
       />
     );
-  } else if (!grid && (slotsQuery.isError || slotsTry.trying)) {
+  } else if (slotsTry.failed) {
     body = (
       <Banner
         tone="danger"
@@ -533,16 +530,7 @@ export default function BookPage() {
           slotsTry.failedAgain ? "We still couldn't load the times." : "We couldn't load the times."
         }
         text={getErrorMessage(slotsTry.error)}
-        action={
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={slotsTry.trying}
-            onClick={slotsTry.tryAgain}
-          >
-            Try again
-          </Button>
-        }
+        action={<TryAgainButton retry={slotsTry} fallback={headingRef} />}
       />
     );
   } else if (!grid) {
@@ -633,14 +621,7 @@ export default function BookPage() {
               {slotsTry.failedAgain ? "Still couldn't refresh" : "Couldn't refresh"} — showing times
               from {formatTime(grid.server_time)}
             </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={slotsTry.trying}
-              onClick={slotsTry.tryAgain}
-            >
-              Try again
-            </Button>
+            <TryAgainButton retry={slotsTry} fallback={headingRef} />
           </div>
         )}
       </div>
@@ -667,7 +648,7 @@ export default function BookPage() {
       {/* The column My bookings and Profile use below 1024px, so the title does not jump sideways
           between the tabs (review of #354); on a desktop Book uses all of StudentLayout's. */}
       <div
-        aria-busy={slotsQuery.isPlaceholderData || undefined}
+        aria-busy={(slotsQuery.isPlaceholderData && !slotsTry.failed) || undefined}
         className="mx-auto max-w-2xl lg:mx-0 lg:max-w-none"
       >
         <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 lg:justify-start lg:gap-x-6">

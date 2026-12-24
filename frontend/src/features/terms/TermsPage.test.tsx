@@ -1,6 +1,6 @@
 import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { LATCH_MS } from '@/components/ui/Button';
 import { queryKeys } from '@/lib/api/queryKeys';
@@ -375,6 +375,25 @@ describe('Terms and conditions page — refreshes that fail', () => {
     expect(
       await screen.findByText("The terms and conditions still didn't load."),
     ).toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+  });
+
+  it('rules that never loaded: a refetch on its own keeps the notice, not a skeleton', async () => {
+    server.use(
+      http.get(api('/terms'), async () => {
+        await delay(150);
+        return HttpResponse.error();
+      }),
+    );
+    const { queryClient } = renderApp('/terms', { persona: 'student_new' });
+    expect(await screen.findByText("The terms and conditions didn't load.")).toBeInTheDocument();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    const refetch = act(() => queryClient.refetchQueries({ queryKey: queryKeys.terms }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(screen.getByText("The terms and conditions didn't load.")).toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+    await refetch;
     expect(tryAgain).toHaveFocus();
   });
 });

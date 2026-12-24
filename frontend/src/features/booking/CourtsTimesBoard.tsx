@@ -210,10 +210,12 @@ export function CourtsTimesBoard({
             className="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 bg-linear-to-l from-paper to-transparent"
           />
         )}
+        {/* relative: the screen-reader words inside the cells ("The time from your link", "No time")
+            are clipped by this scroller, so they never stretch the page sideways (review of #354). */}
         <div
           ref={scrollerRef}
           data-scrolled={track.progress > 0 || undefined}
-          className="group/board overflow-x-auto [scrollbar-width:none] pr-5 md:pr-1.5 lg:[scrollbar-width:thin]"
+          className="group/board relative overflow-x-auto [scrollbar-width:none] pr-5 md:pr-1.5 lg:[scrollbar-width:thin]"
         >
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the keys
             are handled for the buttons inside (roving tabindex); the table itself takes no focus */}

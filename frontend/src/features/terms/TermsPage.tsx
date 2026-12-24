@@ -18,6 +18,7 @@ import { useSession } from '@/auth/useSession';
 import { BackLink } from '@/components/BackLink';
 import { Banner, Button, Checkbox, Skeleton } from '@/components/ui';
 import { useTryAgain } from '@/features/booking/useTryAgain';
+import { TryAgainButton } from '@/features/booking/TryAgainButton';
 import { cn } from '@/lib/cn';
 import { ApiError } from '@/lib/api/client';
 import { acceptTerms } from '@/lib/api/endpoints';
@@ -113,8 +114,8 @@ export default function TermsPage() {
 
       {/* The error only when there are no rules to show: a refresh that fails (offline, on focus;
           `staleTime` 0) keeps the rules and the tick in the agree form (review of #354). It stays
-          while Try again runs (TanStack goes back to pending with no data). */}
-      {!terms.data && (terms.isError || retry.trying) ? (
+          while they are asked for again, by Try again or on their own (no skeleton in its place). */}
+      {retry.failed ? (
         <div className="mt-6">
           <Banner
             tone="danger"
@@ -124,11 +125,7 @@ export default function TermsPage() {
                 : "The terms and conditions didn't load."
             }
             text={getErrorMessage(retry.error)}
-            action={
-              <Button size="sm" variant="secondary" loading={retry.trying} onClick={retry.tryAgain}>
-                Try again
-              </Button>
-            }
+            action={<TryAgainButton retry={retry} fallback={headingRef} />}
           />
         </div>
       ) : !terms.data ? (

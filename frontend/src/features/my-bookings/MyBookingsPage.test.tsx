@@ -466,6 +466,38 @@ describe('MyBookingsPage — Try again keeps focus and says what happened', () =
     await waitFor(() => expect(status).toHaveTextContent(/^Couldn't refresh your bookings/));
   });
 
+  it('bookings that never loaded: a refetch on its own keeps the notice, not a skeleton', async () => {
+    server.use(
+      http.get(api('/me/bookings'), async () => {
+        await delay(150);
+        return HttpResponse.error();
+      }),
+    );
+    const { queryClient } = renderPage();
+    expect(await screen.findByText("We couldn't load your bookings.")).toBeInTheDocument();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    const refetch = act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(screen.getByText("We couldn't load your bookings.")).toBeInTheDocument();
+    expect(screen.queryByText('Loading your bookings')).not.toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+    await refetch;
+    expect(tryAgain).toHaveFocus();
+  });
+
+  it('"Couldn\'t refresh": a refetch on its own that works while Try again has focus: focus goes to the heading', async () => {
+    const { queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    server.resetHandlers();
+    within(status).getByRole('button', { name: 'Try again' }).focus();
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    await waitFor(() =>
+      expect(screen.queryByText(/^Couldn't refresh your bookings/)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'My bookings' })).toHaveFocus();
+  });
+
   it('bookings that never loaded: Try again that works puts focus on the page heading', async () => {
     let fail = true;
     server.use(http.get(api('/me/bookings'), () => (fail ? HttpResponse.error() : undefined)));

@@ -1,11 +1,12 @@
 import { CalendarCheck, CalendarPlus, History, type LucideIcon } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { useSession } from '@/auth/useSession';
-import { Banner, Button, ButtonLink, Segmented, Skeleton } from '@/components/ui';
+import { Banner, ButtonLink, Segmented, Skeleton } from '@/components/ui';
 import { couldntRefresh, getErrorMessage, useMyBookings } from '@/lib/api';
 import { addDays, toIstDateString } from '@/lib/time';
 import { cancelInfo } from '@/features/booking/bookingUtils';
 import { useServerNow } from '@/features/booking/hooks';
+import { TryAgainButton } from '@/features/booking/TryAgainButton';
 import { useTryAgain } from '@/features/booking/useTryAgain';
 import { CancelledBookingRow, DayGroup, PastBookingRow, UpcomingBookingRow } from './BookingCards';
 import { groupByDay, newestBookingFirst } from './bookingDays';
@@ -90,7 +91,7 @@ export default function MyBookingsPage() {
   }
 
   let body;
-  if (query.isPending && !retry.trying) {
+  if (query.isPending && !retry.failed) {
     body = (
       <div aria-busy="true" className="pt-4">
         <span className="sr-only" role="status">
@@ -113,9 +114,9 @@ export default function MyBookingsPage() {
         ))}
       </div>
     );
-  } else if (!data && (query.isError || retry.trying)) {
+  } else if (retry.failed) {
     // Only when there are none to show: a failed refresh (offline, on focus) keeps the list. The
-    // error stays while Try again runs (TanStack goes back to pending with no data).
+    // error stays while they are asked for again (TanStack goes back to pending with no data).
     body = (
       <Banner
         tone="danger"
@@ -126,11 +127,7 @@ export default function MyBookingsPage() {
             : "We couldn't load your bookings."
         }
         text={getErrorMessage(retry.error)}
-        action={
-          <Button size="sm" variant="secondary" loading={retry.trying} onClick={retry.tryAgain}>
-            Try again
-          </Button>
-        }
+        action={<TryAgainButton retry={retry} fallback={titleRef} />}
       />
     );
   } else if (tab === 'upcoming') {
@@ -226,9 +223,7 @@ export default function MyBookingsPage() {
               {retry.failedAgain ? "Still couldn't" : "Couldn't"} refresh your bookings. This list
               may be out of date.
             </span>
-            <Button size="sm" variant="secondary" loading={retry.trying} onClick={retry.tryAgain}>
-              Try again
-            </Button>
+            <TryAgainButton retry={retry} fallback={titleRef} />
           </div>
         )}
       </div>

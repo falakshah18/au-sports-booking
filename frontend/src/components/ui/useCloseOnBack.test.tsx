@@ -229,14 +229,9 @@ describe('useCloseOnBack', () => {
    * afresh. Simulated with a fresh copy of the module for each "page load".
    */
   it('after a reload, an entry left from the last page load is not mistaken for the new sheet’s', async () => {
-    vi.resetModules();
-    const lastLoad = await import('./useCloseOnBack');
-    const first = renderHook(() => lastLoad.useCloseOnBack(true, () => {}));
-    const stale = mark();
-    expect(stale).toBeDefined();
-    first.unmount();
-    await settle();
-    // The page reloads on that entry ("You're in!" was showing): React Router keeps the state.
+    // The last load's entry, as a reload on it ("You're in!" was showing) finds it: React Router
+    // keeps the state. (Its token is the last load's own: `<load>:<n>`.)
+    const stale = 'lastload:1';
     window.history.pushState({ page: 'book', __sheet: stale }, '');
 
     vi.resetModules();
@@ -329,11 +324,14 @@ describe('useCloseOnBack', () => {
       );
     }
     render(<Success />);
+    const success = mark();
     await userEvent.click(screen.getByRole('button', { name: 'Invite friends' }));
     await back();
     await forward();
-    expect(onDone).not.toHaveBeenCalled();
-    await back();
+    // Round 4: nothing is open for the Invite entry any more, so the page steps back off it,
+    // onto "You're in!"'s own entry (a Forward that changes nothing; no dead entry is left).
+    await waitFor(() => expect(mark()).toBe(success));
+    await settle();
     expect(onDone).not.toHaveBeenCalled();
     await back();
     expect(onDone).toHaveBeenCalledTimes(1);
@@ -356,6 +354,82 @@ describe('useCloseOnBack', () => {
     expect(isSheetEntry()).toBe(false);
     expect(sheetEntryGoingOff()).toBe(false);
     expect(page()).toBe('book');
+  });
+});
+
+/*
+ * Review of #354, round 4 (student-r3-1, student-r3-4, shared-r3-2): a sheet closed (by Back,
+ * Close or Done) leaves its entry in history as a Forward one. Forward landed on it and nothing
+ * took it off; `sheetEntryGoingOff()` still said it was on its way off, so Book a court held every
+ * link for a Back that never came. Now the page steps back off such an entry at once (Forward
+ * changes nothing), and only an entry really on its way off counts as going off.
+ */
+describe('useCloseOnBack: Forward onto the entry of a sheet that has closed', () => {
+  function Page({ withClose = false }: { withClose?: boolean }) {
+    const [open, setOpen] = useState(true);
+    return open ? (
+      <>
+        <Panel onBack={() => setOpen(false)} />
+        {withClose && (
+          <button type="button" onClick={() => setOpen(false)}>
+            Close
+          </button>
+        )}
+      </>
+    ) : (
+      <p>Board</p>
+    );
+  }
+
+  it('closed by Back, then Forward: it steps back off that entry, and the next Back leaves', async () => {
+    render(<Page />);
+    await back();
+    expect(screen.getByText('Board')).toBeInTheDocument();
+    await forward();
+    await waitFor(() => expect(mark()).toBeUndefined());
+    expect(page()).toBe('book');
+    expect(isSheetEntry()).toBe(false);
+    expect(sheetEntryGoingOff()).toBe(false);
+    await back();
+    expect(page()).toBe('before');
+  });
+
+  it('closed another way (Close, Done), then Forward: the same', async () => {
+    render(<Page withClose />);
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(mark()).toBeUndefined());
+    await forward();
+    await waitFor(() => expect(mark()).toBeUndefined());
+    expect(page()).toBe('book');
+    await back();
+    expect(page()).toBe('before');
+  });
+
+  it('while that step is on its way the entry counts as going off, and only until it is off', async () => {
+    render(<Page />);
+    await back();
+    const seen: boolean[] = [];
+    // Registered after the module's own listener: sees the moment straight after landing.
+    window.addEventListener('popstate', () => seen.push(sheetEntryGoingOff()), { once: true });
+    await forward();
+    expect(seen).toEqual([true]);
+    await waitFor(() => expect(mark()).toBeUndefined());
+    expect(sheetEntryGoingOff()).toBe(false);
+  });
+
+  it('Forward onto an earlier page load’s entry, in a load that started on an ordinary entry', async () => {
+    // Back to the board, a reload there (no mark: nothing to step off as it starts), then Forward.
+    window.history.pushState({ page: 'book', __sheet: 'earlier9:1' }, '');
+    await back();
+    vi.resetModules();
+    await act(() => import('./useCloseOnBack'));
+    await settle();
+    expect(page()).toBe('book');
+    await forward();
+    await waitFor(() => expect(mark()).toBeUndefined());
+    expect(page()).toBe('book');
+    await back();
+    expect(page()).toBe('before');
   });
 });
 

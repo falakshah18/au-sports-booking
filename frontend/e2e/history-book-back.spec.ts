@@ -10,12 +10,16 @@ import { expect, test, type Page } from '@playwright/test';
  * - student-r2-6: a reload (pull to refresh, the "Reload" toast, a restored tab) on "You're in!"
  *   with the Invite sheet open left two such entries: the first two Backs did nothing. The page
  *   now steps back off them as it starts. Measured here too: no second page load.
+ *
+ * Round 4 (student-r3-1, student-r3-4, shared-r3-2): Forward onto the entry of a sheet that had
+ * closed (by Back, or Done) left every link on the page doing nothing, and the next Back opened
+ * the last link tapped. The page now steps back off such an entry, and links work.
  */
 const MOCKS = process.env.E2E_MOCKS === '1';
 
 /** The browser members the page scripts below use (the e2e project has no DOM types). */
 interface PageWindow {
-  history: { state: Record<string, unknown> | null };
+  history: { state: Record<string, unknown> | null; forward: () => void };
   location: { pathname: string };
   sessionStorage: { getItem: (key: string) => string | null };
 }
@@ -86,4 +90,56 @@ test('a reload on "You\'re in!" with the Invite sheet open: one Back leaves Book
   await page.goBack();
   await expect(page).toHaveURL(/\/profile$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+});
+
+/** The browser's Forward button (same page: Playwright's goForward waits for a page load). */
+async function pressForward(page: Page) {
+  await page.evaluate(() => (globalThis as unknown as PageWindow).history.forward());
+  await page.waitForTimeout(300);
+}
+
+async function myBookingsThenBackTwice(page: Page) {
+  await page
+    .locator('[data-bottom-tabs]')
+    .getByRole('link', { name: 'My bookings', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/my-bookings$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'My bookings' })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/book$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Book a court' })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/profile$/);
+}
+
+test('the sheet closed with Back, then Forward, then a tab: the tab opens, and Back works', async ({
+  page,
+}) => {
+  await openBookFromProfile(page);
+  await page
+    .getByRole('button', { name: /, Free, Court \d, book the whole court$/ })
+    .first()
+    .click();
+  await expect(page.getByRole('dialog', { name: 'Book this court?' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('dialog', { name: 'Book this court?' })).toHaveCount(0);
+  await expect.poll(() => mark(page)).toBeNull();
+
+  await pressForward(page);
+  await expect.poll(() => mark(page)).toBeNull();
+  await expect(page).toHaveURL(/\/book$/);
+  await myBookingsThenBackTwice(page);
+});
+
+test('Done on "You\'re in!", then Forward, then a tab: the tab opens, and Back works', async ({
+  page,
+}) => {
+  await openBookFromProfile(page);
+  await bookACourt(page);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect.poll(() => mark(page)).toBeNull();
+
+  await pressForward(page);
+  await expect.poll(() => mark(page)).toBeNull();
+  await myBookingsThenBackTwice(page);
 });
