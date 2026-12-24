@@ -38,7 +38,12 @@ beforeEach(() => {
 async function bookableSlot() {
   const grid = await getSlots(1);
   const slot = grid.venues[0].slots.find((s) => s.state === 'open' || s.state === 'last')!;
-  return { venue_id: grid.venues[0].venue_id, start_time: slot.start, end_time: slot.end };
+  return {
+    venue_id: grid.venues[0].venue_id,
+    start_time: slot.start,
+    end_time: slot.end,
+    companions: 0,
+  };
 }
 
 const myConfirmed = () =>

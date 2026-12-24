@@ -475,6 +475,7 @@ async def test_after_deletion_the_student_cannot_book_or_be_approved(
             "venue_id": court.id,
             "start_time": start.isoformat(),
             "end_time": (start + timedelta(hours=1)).isoformat(),
+            "companions": 0,
         },
     )
     assert booked.status_code == 403, booked.text

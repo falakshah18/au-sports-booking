@@ -52,7 +52,7 @@ async function bookWalkIn() {
   const court = grid.venues.find((v) => v.venue_id === 4)!;
   const slot = court.slots.find((s) => s.start.includes('T14:00'))!;
   expect(slot.state).toBe('open');
-  return createBooking({ venue_id: 4, start_time: slot.start, end_time: slot.end });
+  return createBooking({ venue_id: 4, start_time: slot.start, end_time: slot.end, companions: 0 });
 }
 
 /** Badminton Court 1 at 4 PM today: free in the seed. */
@@ -61,7 +61,13 @@ async function fourPmCourt1() {
   const slot = grid.venues
     .find((v) => v.venue_id === 1)!
     .slots.find((s) => s.start.includes('T16:00'))!;
-  return { venue_id: 1, start_time: slot.start, end_time: slot.end, state: slot.state };
+  return {
+    venue_id: 1,
+    start_time: slot.start,
+    end_time: slot.end,
+    companions: 0,
+    state: slot.state,
+  };
 }
 
 describe('self-cancel grace window (Rule 6: 3 minutes while now < end_time)', () => {
@@ -213,7 +219,9 @@ describe('whole-court bookings (one booking takes the court)', () => {
       .slots.find((s) => s.start.includes('T15:00'))!;
     expect(slot.state).toBe('full');
     await expect(
-      errorOf(createBooking({ venue_id: 1, start_time: slot.start, end_time: slot.end })),
+      errorOf(
+        createBooking({ venue_id: 1, start_time: slot.start, end_time: slot.end, companions: 0 }),
+      ),
     ).resolves.toEqual({ status: 409, code: 'SLOT_FULL' });
   });
 
@@ -254,7 +262,14 @@ describe('terms and conditions before booking', () => {
       .find((v) => v.venue_id === 1)!
       .slots.find((s) => s.state === 'blocked')!;
     await expect(
-      errorCode(createBooking({ venue_id: 1, start_time: closed.start, end_time: closed.end })),
+      errorCode(
+        createBooking({
+          venue_id: 1,
+          start_time: closed.start,
+          end_time: closed.end,
+          companions: 0,
+        }),
+      ),
     ).resolves.toBe('TERMS_NOT_ACCEPTED');
   });
 });

@@ -121,7 +121,7 @@ describe('ProfilePage (S12)', () => {
     expect(rules).toEqual([
       'Up to 2 bookings a day for each sport',
       'Each booking is 45 minutes (Lawn tennis: 90 minutes)',
-      'Cancel free up to 20 min before',
+      'Cancel up to 20 min before',
       'You book the whole court for your group, then invite your friends',
       'Open 8:00 AM – 9:00 PM, book for today only',
     ]);

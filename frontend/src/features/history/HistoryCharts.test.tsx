@@ -50,5 +50,17 @@ describe('HistoryCharts and the mock switch', () => {
     renderWithProviders(<HistoryCharts today="2026-12-11" />);
     expect(await screen.findByRole('heading', { name: 'Bookings per month' })).toBeVisible();
     expect(screen.queryByText('Sample numbers, not real bookings')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download stats CSV' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Download stats Excel' })).toBeEnabled();
+    expect(screen.getByText('Total people')).toBeInTheDocument();
+  });
+
+  it('makes the sideways-scrolling sport table keyboard reachable', async () => {
+    mockAreas.list = [];
+    renderWithProviders(<HistoryCharts today="2026-12-11" />);
+    const region = await screen.findByRole('region', {
+      name: 'People and usage by sport, scrolls sideways',
+    });
+    expect(region).toHaveAttribute('tabindex', '0');
   });
 });

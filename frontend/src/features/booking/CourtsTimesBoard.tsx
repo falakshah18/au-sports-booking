@@ -71,7 +71,7 @@ function shortHour(start: string): string {
 
 /**
  * Courts × times board: courts as rows, hours as columns, one SlotButton per cell with the state
- * in words (Free, Booked, Yours, Closed, Over). Phones scroll it sideways with the court names
+ * in words (Avl, Booked, Yours, Closed, Over). Phones scroll it sideways with the court names
  * pinned. Hours that are over fold behind "Earlier".
  */
 export function CourtsTimesBoard({
@@ -226,7 +226,8 @@ export function CourtsTimesBoard({
             onFocus={keepClearOfCourtNames}
           >
             <caption className="sr-only">
-              {sportName}: courts and times. Each cell says if the court is free.
+              {sportName}: courts and times. Each cell says whether the slot is available or
+              booked.
             </caption>
             <thead>
               <tr>
@@ -457,12 +458,12 @@ export function BoardNote({
         {/* "Click" was chosen by screen width and showed on touch iPads (raters, 22 Dec 2026). */}
         {!readOnly &&
           (free ? (
-            <span>Choose a free time to book it.</span>
+            <span>Choose an available time to book it.</span>
           ) : (
             <span>
               {limited
                 ? "You've used your bookings for this day."
-                : 'No free times are left on this day.'}
+                : 'No available times are left on this day.'}
             </span>
           ))}
       </span>

@@ -12,6 +12,7 @@ const player: RosterPlayer = {
   full_name: 'Aisha Verma',
   initials: 'AV',
   spot_no: 1,
+  player_count: null,
   email: 'aisha.verma@ahduni.edu.in',
   created_at: at('10:00'),
   booked_by_staff: false,
@@ -67,10 +68,10 @@ function renderList(onSelect = vi.fn(), courts = COURTS) {
 const card = (name: string) => screen.getByText(name).closest('li')!;
 
 describe('GameList (Today on phones, AU Native 21 Dec)', () => {
-  it('a free row is white with the word Free, not green', () => {
+  it('an available row is white with the word Available, not green', () => {
     renderList();
     const button = within(card('Badminton · Court 2')).getByRole('button');
-    expect(button).toHaveTextContent(/Free/);
+    expect(button).toHaveTextContent(/Available/);
     expect(button).toHaveClass('bg-white');
     expect(button.className).not.toMatch(/green/);
     expect(card('Badminton · Court 2').innerHTML).not.toMatch(/green/);

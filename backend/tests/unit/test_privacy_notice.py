@@ -148,7 +148,7 @@ def test_staff_can_see_names_emails_and_booking_history() -> None:
 
 def test_students_see_only_whether_a_time_is_free_or_booked() -> None:
     notice = _notice()
-    assert "you only see whether a time is free or booked, never who booked it" in notice
+    assert "you only see whether a time is available or booked, never who booked it" in notice
 
 
 def test_the_bookings_line_says_whether_you_played_or_cancelled() -> None:

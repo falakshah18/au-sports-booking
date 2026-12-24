@@ -36,7 +36,7 @@ We do not collect your phone number, enrolment number or date of birth. When a s
 The sports facilities are for the University's students and employees only, and misuse or damage of facilities or equipment is dealt with under the University's rules (Sports Handbook). For this reason we keep a record of who booked each court and for which hour. If a facility or piece of equipment is damaged, or an incident is reported, the Sports Office may use these records to find out who was using the court at that time.
 
 ## Who can see your data
-- Other students never see your name. When you look at a court, you only see whether a time is free or booked, never who booked it.
+- Other students never see your name. When you look at a court, you only see whether a time is available or booked, never who booked it.
 - Your ID card photos are shown only to the sports office staff who check IDs (Super admins and Admins). They are never shown to other students and are not on any public web address.
 - Sports office staff can see your name, email and booking history so they can run the courts.
 - Super admins and Admins can also see the activity log of what staff did.

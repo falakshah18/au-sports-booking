@@ -161,7 +161,12 @@ async def test_seeded_tokens_book_like_k6_and_three_attempts_never_hit_a_limit(
     async with _app_client(db_session, student) as client:
         grid = (await client.get(f"/api/v1/slots?sport_id={result.sport_id}")).json()
         target = next(
-            {"venue_id": v["venue_id"], "start_time": s["start"], "end_time": s["end"]}
+            {
+                "venue_id": v["venue_id"],
+                "start_time": s["start"],
+                "end_time": s["end"],
+                "companions": 0,
+            }
             for v in grid["venues"]
             for s in v["slots"]
             if s["state"] == "open" and "T16:00" in s["start"]

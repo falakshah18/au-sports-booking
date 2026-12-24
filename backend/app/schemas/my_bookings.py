@@ -15,7 +15,7 @@ from app.schemas.booking import BookingOut
 
 class MyBookingsOut(BaseModel):
     """``upcoming`` and ``past`` of ``BookingOut`` (each with its #52 cancel window) and the
-    server's IST clock, so "Free cancellation until ..." never trusts the device clock."""
+    server's IST clock, so "Cancellation until ..." never trusts the device clock."""
 
     upcoming: list[BookingOut]
     past: list[BookingOut]

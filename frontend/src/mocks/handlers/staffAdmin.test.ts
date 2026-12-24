@@ -523,7 +523,7 @@ describe('reports mocks follow the real contracts', () => {
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const text = await response.text();
     expect(text.replace(/^\ufeff/, '').split('\r\n')[0]).toBe(
-      'Booking ID,Date,Start,End,Sport,Court,Student name,Student email,Booked by,Status,What happened,Spot,Cancellation reason,Booked at',
+      'Booking ID,Date,Start,End,Sport,Court,Student name,Student email,Booked by,Status,What happened,Spot,People,Cancellation reason,Booked at',
     );
   });
 
@@ -618,6 +618,7 @@ describe('reports mocks follow the real contracts', () => {
         'active_users',
         'by_court',
         'by_hour',
+        'by_sport',
         'by_weekday',
         'from_date',
         'low_usage_hours',
@@ -658,7 +659,9 @@ describe('reports mocks follow the real contracts', () => {
     // A day with no bookings: the opening hours as zeros, no peak or quiet hours, and the whole
     // day open on every open court (future days count too).
     const empty = await getAnalytics({ from_date: '2027-03-01', to_date: '2027-03-01' });
-    expect(empty.by_hour).toEqual(hours(8, 21).map((hour) => ({ hour, bookings: 0 })));
+    expect(empty.by_hour).toEqual(
+      hours(8, 21).map((hour) => ({ hour, bookings: 0, total_players: 0 })),
+    );
     expect(empty.peak_hours).toEqual([]);
     expect(empty.low_usage_hours).toEqual([]);
     const openCourts = db.venues.filter(

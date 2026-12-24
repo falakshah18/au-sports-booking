@@ -86,6 +86,7 @@ async def test_my_bookings_shows_the_window_post_bookings_sent(
             "venue_id": court.id,
             "start_time": at(12).isoformat(),
             "end_time": at(13).isoformat(),
+            "companions": 0,
         },
     )
     assert created.status_code == 201, created.text

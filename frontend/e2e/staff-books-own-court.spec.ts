@@ -2,7 +2,7 @@ import { expectNoSeriousA11yIssues } from './helpers/a11y';
 import { myBookings } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData, venues } from './helpers/fixtures';
-import { bookButton, pickSport, showSlot } from './helpers/slots';
+import { bookButton, fillCompanions, pickSport, showSlot } from './helpers/slots';
 import { expect, serverDay, test } from './helpers/test';
 
 /**
@@ -36,6 +36,7 @@ test.describe.serial('staff book a court for themselves', () => {
     await pickSport(page, 'Table tennis');
     // The last slot of the day (helpers/slots.ts), on the courts-by-hours board.
     await (await showSlot(page, venues.tableTennis)).click();
+    await fillCompanions(page, 1);
     await bookButton(page, venues.tableTennis).click();
     await expect(page.getByRole('heading', { name: "You're in!" })).toBeVisible();
     await expectNoSeriousA11yIssues(page);

@@ -68,6 +68,7 @@ def payload(student: User, venue: Venue, start: datetime, **extra: Any) -> dict[
         "venue_id": venue.id,
         "start_time": start.isoformat(),
         "end_time": (start + timedelta(hours=1)).isoformat(),
+        "companions": 0,
         **extra,
     }
 
@@ -167,6 +168,37 @@ async def test_extra_keys_are_refused_without_echoing_them(
 
     error(resp, 422, "VALIDATION_ERROR")
     assert "planted-marker" not in resp.text
+    await nothing_written(db_session)
+
+
+async def test_missing_companions_is_a_validation_error(
+    db_session: AsyncSession, client_as: ClientAs, admin: User, venue: Venue
+) -> None:
+    student = await make_student(db_session)
+    body = payload(student, venue, at(9))
+    del body["companions"]
+
+    resp = await client_as(admin).post(URL, json=body)
+
+    error(resp, 422, "VALIDATION_ERROR")
+    await nothing_written(db_session)
+
+
+@pytest.mark.parametrize("companions", [-1, 2**31 - 1, True, False, "2", 2.0, None, [], {}])
+async def test_companions_must_be_a_non_negative_integer_that_fits_the_column(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    admin: User,
+    venue: Venue,
+    companions: object,
+) -> None:
+    student = await make_student(db_session)
+
+    resp = await client_as(admin).post(
+        URL, json=payload(student, venue, at(9), companions=companions)
+    )
+
+    error(resp, 422, "VALIDATION_ERROR")
     await nothing_written(db_session)
 
 

@@ -70,7 +70,7 @@ describe('CourtsTimesBoard', () => {
   it('is a table of courts (rows) by hours (columns), named for the sport', () => {
     const { table } = renderBoard();
     expect(table).toHaveAccessibleName(
-      'Badminton: courts and times. Each cell says if the court is free.',
+      'Badminton: courts and times. Each cell says whether the slot is available or booked.',
     );
     expect(
       within(table)
@@ -87,7 +87,7 @@ describe('CourtsTimesBoard', () => {
     ]);
   });
 
-  it('names every cell by time, state and court, and only a free one picks', async () => {
+  it('names every cell by time, state and court, and only an available one picks', async () => {
     const { table, onPick } = renderBoard();
     const user = userEvent.setup();
     const names = within(table)
@@ -95,13 +95,13 @@ describe('CourtsTimesBoard', () => {
       .map((b) => b.getAttribute('aria-label'));
     expect(names).toEqual([
       '2:00 PM, Booked, Court 1, by someone else',
-      '3:00 PM, Free, Court 1, book the whole court',
+      '3:00 PM, Avl, Court 1, book the whole court',
       '4:00 PM, Closed · Practice, Court 1',
-      '2:00 PM, Free, Court 2, book the whole court',
+      '2:00 PM, Avl, Court 2, book the whole court',
       '3:00 PM, Yours, Court 2',
       "4:00 PM, Limit reached, Court 2, you've used your bookings for this sport on this day",
     ]);
-    await user.click(within(table).getByRole('button', { name: /^3:00 PM, Free, Court 1/ }));
+    await user.click(within(table).getByRole('button', { name: /^3:00 PM, Avl, Court 1/ }));
     expect(onPick).toHaveBeenCalledTimes(1);
     expect(onPick.mock.calls[0][0]).toMatchObject({ venue_id: 1 });
     expect(onPick.mock.calls[0][1]).toMatchObject({ start: iso(15 * 60), state: 'open' });
@@ -114,7 +114,7 @@ describe('CourtsTimesBoard', () => {
     });
     const selected = screen.getByRole('button', { name: '3:00 PM, Selected, Court 1' });
     expect(selected).toHaveAttribute('aria-pressed', 'true');
-    const linked = screen.getByRole('button', { name: /^2:00 PM, Free, Court 2/ });
+    const linked = screen.getByRole('button', { name: /^2:00 PM, Avl, Court 2/ });
     expect(linked.closest('[data-highlighted]')).not.toBeNull();
     expect(linked).toHaveAccessibleDescription('The time from your link');
   });
@@ -228,7 +228,7 @@ describe('CourtsTimesBoard', () => {
     });
     expect(screen.getByRole('rowheader', { name: long })).toHaveTextContent(long);
     expect(
-      screen.getByRole('button', { name: `3:00 PM, Free, ${long}, book the whole court` }),
+      screen.getByRole('button', { name: `3:00 PM, Avl, ${long}, book the whole court` }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: '3:00 PM, Booked, ملعب ٢ 🏸, by someone else' }),
@@ -299,7 +299,7 @@ describe('BoardNote', () => {
         ],
       }),
     ).toBe(
-      'Court 1, Court 2 and Court 3 are closed 6:00 – 7:00 PM for practice. Each slot is one hour. Choose a free time to book it.',
+      'Court 1, Court 2 and Court 3 are closed 6:00 – 7:00 PM for practice. Each slot is one hour. Choose an available time to book it.',
     );
   });
 
@@ -315,7 +315,7 @@ describe('BoardNote', () => {
         ],
       }),
     ).toBe(
-      'Court 1 is closed 5:00 – 7:00 PM for team practice. Court 1 is closed 7:00 – 8:00 PM for net repair. Each slot is one hour. No free times are left on this day.',
+      'Court 1 is closed 5:00 – 7:00 PM for team practice. Court 1 is closed 7:00 – 8:00 PM for net repair. Each slot is one hour. No available times are left on this day.',
     );
   });
 
@@ -328,7 +328,7 @@ describe('BoardNote', () => {
       ],
     });
     expect(text).toBe(
-      'Court 1 is closed 4:00 – 5:00 PM for a. Court 2 is closed 5:00 – 6:00 PM for b. Other closed times say why in the cell. Each slot is one hour. No free times are left on this day.',
+      'Court 1 is closed 4:00 – 5:00 PM for a. Court 2 is closed 5:00 – 6:00 PM for b. Other closed times say why in the cell. Each slot is one hour. No available times are left on this day.',
     );
   });
 
@@ -338,7 +338,7 @@ describe('BoardNote', () => {
         courts: [court(1, 'Court 1', [slot(16, 'blocked', '   '), slot(17, 'blocked', null)])],
       }),
     ).toBe(
-      'Court 1 is closed 4:00 – 6:00 PM. Each slot is one hour. No free times are left on this day.',
+      'Court 1 is closed 4:00 – 6:00 PM. Each slot is one hour. No available times are left on this day.',
     );
   });
 
@@ -350,7 +350,7 @@ describe('BoardNote', () => {
     ['  Cleaning  ', 'for cleaning.'],
   ])('writes the reason %j into the sentence cleanly', (reason, words) => {
     expect(note({ courts: [court(1, 'Court 1', [slot(16, 'blocked', reason)])] })).toBe(
-      `Court 1 is closed 4:00 – 5:00 PM ${words} Each slot is one hour. No free times are left on this day.`,
+      `Court 1 is closed 4:00 – 5:00 PM ${words} Each slot is one hour. No available times are left on this day.`,
     );
   });
 
@@ -364,7 +364,7 @@ describe('BoardNote', () => {
         ],
       }),
     ).toBe(
-      'Court 1 is closed 6:00 – 7:00 PM for practice. Court 2 is closed 7:00 – 8:00 PM for coaching. Each slot is one hour. No free times are left on this day.',
+      'Court 1 is closed 6:00 – 7:00 PM for practice. Court 2 is closed 7:00 – 8:00 PM for coaching. Each slot is one hour. No available times are left on this day.',
     );
   });
 
@@ -384,19 +384,19 @@ describe('BoardNote', () => {
     );
   });
 
-  it('with no courts says nothing is free, never how to book', () => {
-    expect(note()).toBe('No free times are left on this day.');
+  it('with no courts says nothing is available, never how to book', () => {
+    expect(note()).toBe('No available times are left on this day.');
   });
 
-  it('says the quota is why nothing can be booked, not that nothing is free', () => {
+  it('says the quota is why nothing can be booked, not that nothing is available', () => {
     expect(note({ courts: [court(1, 'Court 1', [slot(18, 'limit')])] })).toBe(
       "Each slot is one hour. You've used your bookings for this day.",
     );
   });
 
-  it('still invites a choice while a slot is free', () => {
+  it('still invites a choice while a slot is available', () => {
     expect(note({ courts: [court(1, 'Court 1', [slot(18, 'last')])] })).toBe(
-      'Each slot is one hour. Choose a free time to book it.',
+      'Each slot is one hour. Choose an available time to book it.',
     );
   });
 });
@@ -410,10 +410,10 @@ describe('CourtsTimesBoard: one tab stop, arrow keys inside', () => {
   const cells = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('data-state'));
   const tabStops = () => cells().filter((b) => b.tabIndex === 0);
 
-  it('only one cell is in the tab order: the first free one', () => {
+  it('only one cell is in the tab order: the first available one', () => {
     renderBoard();
     expect(tabStops()).toHaveLength(1);
-    expect(tabStops()[0]).toHaveAccessibleName('3:00 PM, Free, Court 1, book the whole court');
+    expect(tabStops()[0]).toHaveAccessibleName('3:00 PM, Avl, Court 1, book the whole court');
     for (const cell of cells()) expect([0, -1]).toContain(cell.tabIndex);
   });
 
@@ -427,7 +427,7 @@ describe('CourtsTimesBoard: one tab stop, arrow keys inside', () => {
     renderBoard();
     await user.tab(); // "Earlier times (1)" in the head row
     await user.tab(); // the board's one stop
-    expect(document.activeElement).toHaveAccessibleName(/^3:00 PM, Free, Court 1/);
+    expect(document.activeElement).toHaveAccessibleName(/^3:00 PM, Avl, Court 1/);
     await user.keyboard('{ArrowRight}');
     expect(document.activeElement).toHaveAccessibleName(/^4:00 PM, .*Court 1/);
     await user.keyboard('{ArrowRight}');
@@ -493,7 +493,7 @@ describe('CourtsTimesBoard: one tab stop, arrow keys inside', () => {
   it("says how to move, as the table's description (the name stays short)", () => {
     const { table } = renderBoard();
     expect(table).toHaveAccessibleName(
-      'Badminton: courts and times. Each cell says if the court is free.',
+      'Badminton: courts and times. Each cell says whether the slot is available or booked.',
     );
     expect(table).toHaveAccessibleDescription(
       'Use the arrow keys to move between times and courts.',
@@ -515,7 +515,7 @@ describe('CourtsTimesBoard: one tab stop, arrow keys inside', () => {
       />,
     );
     expect(tabStops()).toHaveLength(1);
-    expect(tabStops()[0]).toHaveAccessibleName(/^6:00 PM, Free, Court 3/);
+    expect(tabStops()[0]).toHaveAccessibleName(/^6:00 PM, Avl, Court 3/);
   });
 });
 
@@ -649,7 +649,7 @@ describe('CourtsTimesBoard: a focused cell is never hidden under the court names
    */
   it('a focused cell is never lifted over the pinned names', () => {
     wideBoard();
-    const cell = screen.getByRole('button', { name: /^3:00 PM, Free/ }).closest('[data-slot-key]')!;
+    const cell = screen.getByRole('button', { name: /^3:00 PM, Avl/ }).closest('[data-slot-key]')!;
     expect(cell.className).not.toMatch(/(^|\s|:)z-/);
     expect(cell).not.toHaveClass('relative');
   });
@@ -670,19 +670,19 @@ describe('CourtsTimesBoard: a focused cell is never hidden under the court names
     act(() => {
       scroller.scrollLeft = 10_000; // scrolled to the last hours
     });
-    await user.click(screen.getByRole('button', { name: /^10:00 PM, Free/ }));
+    await user.click(screen.getByRole('button', { name: /^10:00 PM, Avl/ }));
     for (let step = 0; step < hours.length - 1; step++) {
       await user.keyboard('{ArrowLeft}');
       expectClearOfNames(scroller);
     }
-    expect(document.activeElement).toHaveAccessibleName(/^3:00 PM, Free/);
+    expect(document.activeElement).toHaveAccessibleName(/^3:00 PM, Avl/);
     expect(scroller.scrollLeft).toBe(0);
   });
 
   it('Tab back into a board scrolled past its tab stop brings that cell out from under the names', () => {
     const { table } = wideBoard();
     const scroller = phoneLayout(table);
-    const stop = screen.getByRole('button', { name: /^5:00 PM, Free/ });
+    const stop = screen.getByRole('button', { name: /^5:00 PM, Avl/ });
     act(() => {
       scroller.scrollLeft = 150; // 5 PM now sits under the court names
     });
@@ -694,7 +694,7 @@ describe('CourtsTimesBoard: a focused cell is never hidden under the court names
     const user = userEvent.setup();
     const { table } = wideBoard();
     const scroller = phoneLayout(table);
-    await user.click(screen.getByRole('button', { name: /^3:00 PM, Free/ }));
+    await user.click(screen.getByRole('button', { name: /^3:00 PM, Avl/ }));
     await user.keyboard('{ArrowRight}');
     expect(scroller.scrollLeft).toBe(0);
   });

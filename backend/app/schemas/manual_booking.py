@@ -8,7 +8,7 @@ from typing import Annotated
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 
-from app.schemas.booking import INT4_MAX, INT4_MIN
+from app.schemas.booking import INT4_MAX, INT4_MIN, MAX_COMPANIONS
 
 
 class ManualBookingCreate(BaseModel):
@@ -20,7 +20,8 @@ class ManualBookingCreate(BaseModel):
     an out-of-range id is a ``422`` rather than a database error; an id in range that names no
     court is ``404 NOT_FOUND``. ``bypass_quota`` skips the student's daily quota and nothing
     else; it is a JSON boolean only (``1``, ``"true"`` and ``null`` are ``422``), because
-    skipping a limit is never a thing to guess.
+    skipping a limit is never a thing to guess. ``companions`` is required, like a self-service
+    booking, and is any non-negative count whose ``1 + companions`` fits the integer column.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -30,3 +31,6 @@ class ManualBookingCreate(BaseModel):
     start_time: AwareDatetime
     end_time: AwareDatetime
     bypass_quota: StrictBool = False
+    # Tentative companions coming with the student; stored as player_count = 1 + companions.
+    # Required so every desk booking records a headcount, like a self-service booking.
+    companions: Annotated[int, Field(strict=True, ge=0, le=MAX_COMPANIONS)]

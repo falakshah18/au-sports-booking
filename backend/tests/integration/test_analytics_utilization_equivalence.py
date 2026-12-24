@@ -107,13 +107,20 @@ async def python_by_court(
         raw[venue.id] = result
         total_booked += result.booked
         total_available += result.available
+        usage = per_venue.get(venue.id, repo.UsageCounts(0, 0, 0))
         by_court.append(
             AnalyticsCourtOut(
                 venue_id=venue.id,
                 venue_name=venue.name,
                 sport_name=sport.name,
                 capacity=venue.capacity,
-                bookings=per_venue.get(venue.id, 0),
+                bookings=usage.bookings,
+                total_players=usage.total_players,
+                avg_party_size=(
+                    round(usage.total_players / usage.reported_bookings, 1)
+                    if usage.reported_bookings > 0
+                    else None
+                ),
                 booked_minutes=round(result.booked),
                 available_minutes=round(result.available),
                 utilization_pct=result.utilization_pct,

@@ -59,6 +59,7 @@ async def _book(client: httpx.AsyncClient, venue: Venue, start: datetime) -> htt
             "venue_id": venue.id,
             "start_time": start.isoformat(),
             "end_time": (start + timedelta(hours=1)).isoformat(),
+            "companions": 0,
         },
     )
 
@@ -338,6 +339,7 @@ async def test_the_desk_booking_still_books_only_for_students(
             "venue_id": venue.id,
             "start_time": at(9).isoformat(),
             "end_time": at(10).isoformat(),
+            "companions": 0,
         },
     )
 

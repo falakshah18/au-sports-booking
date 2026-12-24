@@ -18,7 +18,7 @@ non-local `BASE_URL` unless `ALLOW_NON_LOCAL=1` (set it only for the agreed test
 
 | Endpoint | State | k6 |
 |---|---|---|
-| `GET /me`, `/sports`, `/slots`, `POST /bookings`, `GET /admin/bookings/today`, `/admin/home` | exist | always on |
+| `GET /me`, `/sports`, `/slots`, `POST /bookings`, `GET /admin/bookings/today`, `/admin/home` | exist | always on; `POST /bookings` sends `companions: 0` (the tentative party size is required since #348 and does not affect capacity) |
 | `GET /me/quota/today` | on `main` (#53) | on; `QUOTA=0` turns it off |
 | `POST /bookings/{id}/cancel` | on `main` (#52, #224; app limit `booking_cancel` 10 per minute per student) | on; `CANCEL=0` turns it off |
 | rate limits | nginx `limit_req` per IP (`api` 100 r/s burst 200, #30's table, decision G38) and the app's per-student `booking_create` (10 per minute per student, decision H9) on `POST /bookings` | Run B exercises both; a booker makes at most 3 attempts, so the per-student limit must never answer `429` (`tests/integration/test_loadtest_seed.py` checks it with the seeded tokens) |

@@ -106,7 +106,7 @@ function GameCard({
               who ? 'text-charcoal' : 'font-semibold text-ink',
             )}
           >
-            {who ? `Booked by ${playerName(who)}` : 'Free'}
+            {who ? `Booked by ${playerName(who)}` : 'Available'}
             {who?.booked_by_staff && (
               <>
                 {' '}

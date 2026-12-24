@@ -333,6 +333,7 @@ async def test_check_constraint_names(db_session: AsyncSession) -> None:
 
     assert set(names) == {
         "ck_bookings_spot_no_min",
+        "ck_bookings_player_count_min",
         "ck_bookings_status",
         "ck_bookings_time_order",
         "ck_bookings_admin_cancel_has_reason",

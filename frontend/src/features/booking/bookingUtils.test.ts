@@ -47,6 +47,7 @@ function booking(overrides: Partial<Booking> = {}): Booking {
     end_time: iso('15:00'),
     status: 'CONFIRMED',
     spot_no: 1,
+    player_count: 1,
     cancellation_reason: null,
     cancelled_at: null,
     created_at: iso('09:00'),
@@ -64,7 +65,7 @@ function booking(overrides: Partial<Booking> = {}): Booking {
 describe('confirmLines (S06 pre-computed times)', () => {
   const quota = { limit: 2, remaining: 2, scope: 'per_sport', usedUp: false } as const;
 
-  it('says until when cancelling is free and how much quota it uses (no arrive-by or spot line)', () => {
+  it('says until when cancelling and how much quota it uses (no arrive-by or spot line)', () => {
     const lines = confirmLines({
       slot: slot(),
       settings: SETTINGS,
@@ -74,7 +75,7 @@ describe('confirmLines (S06 pre-computed times)', () => {
     });
     expect(lines).toEqual({
       started: null,
-      cancel: 'Changed your mind? Cancel free until 3:30 PM.',
+      cancel: 'Changed your mind? Cancel until 3:30 PM.',
       quota: 'This uses 1 of your 2 bookings today.',
     });
   });
@@ -110,7 +111,7 @@ describe('confirmLines (S06 pre-computed times)', () => {
       quota: null,
       when: 'today',
     });
-    expect(lines.cancel).toBe('Changed your mind? Cancel free any time before 4:00 PM.');
+    expect(lines.cancel).toBe('Changed your mind? Cancel any time before 4:00 PM.');
   });
 
   it('switches to walk-in wording once the game has started and the cutoff passed', () => {
@@ -140,7 +141,7 @@ describe('confirmLines (S06 pre-computed times)', () => {
 });
 
 describe('cancelInfo (Rule 6 + grace while now < end_time)', () => {
-  it('allows free cancellation until start − cutoff', () => {
+  it('allows cancellation until start − cutoff', () => {
     const info = cancelInfo(
       booking({ start_time: iso('17:00'), end_time: iso('18:00') }),
       SETTINGS,
@@ -253,7 +254,7 @@ describe('deep link and wording helpers', () => {
 describe('linkNotice (old invite links)', () => {
   const court: CourtSlots = { venue_id: 1, name: 'Court 2', capacity: 1, slots: [] };
 
-  it('says nothing for a free time, including `last`', () => {
+  it('says nothing for an available time, including `last`', () => {
     expect(linkNotice(court, slot({ state: 'open' }), null)).toBeNull();
     expect(linkNotice(court, slot({ state: 'last' }), null)).toBeNull();
   });
@@ -417,7 +418,7 @@ describe('cancel and undo boundaries, to the millisecond (Rule 6)', () => {
   const ms = (hhmm: string, delta = 0) => at(hhmm) + delta;
   const old = { created_at: iso('09:00') }; // long past the 3-minute grace
 
-  it('free cancel is allowed exactly at start − cutoff and not 1 ms later', () => {
+  it('cancel is allowed exactly at start − cutoff and not 1 ms later', () => {
     const b = booking({ ...old, start_time: iso('17:00'), end_time: iso('18:00') });
     expect(cancelInfo(b, SETTINGS, ms('16:30')).canCancel).toBe(true);
     expect(cancelInfo(b, SETTINGS, ms('16:30', 1)).canCancel).toBe(false);

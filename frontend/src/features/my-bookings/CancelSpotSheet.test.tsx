@@ -39,6 +39,7 @@ const booking: Booking = {
   end_time: '2026-12-11T18:00:00+05:30',
   status: 'CONFIRMED',
   spot_no: 1,
+  player_count: 1,
   cancellation_reason: null,
   cancelled_at: null,
   created_at: '2026-12-11T10:00:00+05:30',

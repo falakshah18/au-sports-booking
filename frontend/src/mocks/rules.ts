@@ -553,6 +553,7 @@ export function toBooking(booking: DbBooking): Booking {
     end_time: toIstIso(booking.end_time),
     status: booking.status,
     spot_no: booking.spot_no,
+    player_count: booking.player_count ?? null,
     cancellation_reason: booking.cancellation_reason,
     // An `IstDateTime` like start_time: whole seconds (the API drops the fraction).
     cancelled_at: booking.cancelled_at
@@ -730,6 +731,7 @@ export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
           u.verified_until >= today &&
           u.verified_until <= lastReminderDay,
       ).length,
+      players_today: todays.filter(played).reduce((sum, b) => sum + (b.player_count ?? 0), 0),
     },
   };
 

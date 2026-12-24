@@ -113,6 +113,7 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
     initials: initialsOf(student?.full_name ?? student?.email ?? '?'),
     email: student?.email ?? '',
     spot_no: booking.spot_no,
+    player_count: booking.player_count ?? null,
     created_at: booking.created_at,
     booked_by_staff: isStaffBooking(booking),
   };

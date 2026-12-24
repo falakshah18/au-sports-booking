@@ -15,7 +15,13 @@ END = "2026-12-20T10:00:00+05:30"
 
 
 def body(**over: object) -> dict[str, object]:
-    base: dict[str, object] = {"user_id": USER, "venue_id": 3, "start_time": START, "end_time": END}
+    base: dict[str, object] = {
+        "user_id": USER,
+        "venue_id": 3,
+        "start_time": START,
+        "end_time": END,
+        "companions": 0,
+    }
     base.update(over)
     return base
 
@@ -51,12 +57,37 @@ def test_server_derived_fields_and_unknown_keys_are_forbidden(extra: str) -> Non
     assert info.value.errors()[0]["type"] == "extra_forbidden"
 
 
-@pytest.mark.parametrize("missing", ["user_id", "venue_id", "start_time", "end_time"])
+@pytest.mark.parametrize("missing", ["user_id", "venue_id", "start_time", "end_time", "companions"])
 def test_every_field_but_bypass_quota_is_required(missing: str) -> None:
     data = body()
     del data[missing]
     with pytest.raises(ValidationError):
         ManualBookingCreate.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("companions", "ok"),
+    [
+        (0, True),
+        (1, True),
+        (100, True),  # no sport-specific cap: any non-negative count is accepted
+        (INT4_MAX - 1, True),
+        (-1, False),
+        (INT4_MAX, False),
+        (True, False),
+        ("2", False),
+        (2.0, False),
+        (None, False),
+    ],
+)
+def test_companions_is_a_required_non_negative_strict_int(companions: object, ok: bool) -> None:
+    if ok:
+        assert (
+            ManualBookingCreate.model_validate(body(companions=companions)).companions == companions
+        )
+    else:
+        with pytest.raises(ValidationError):
+            ManualBookingCreate.model_validate(body(companions=companions))
 
 
 @pytest.mark.parametrize("field", ["start_time", "end_time"])

@@ -167,12 +167,12 @@ export function confirmLines({
     cancel =
       'Cancelling is turned off by the sports office right now, so only book if you can come.';
   } else if (settings.self_cancel_cutoff_mins === 0 && serverNow < start) {
-    cancel = `Changed your mind? Cancel free any time before ${formatTime(start)}.`;
+    cancel = `Changed your mind? Cancel any time before ${formatTime(start)}.`;
   } else {
     const cancelUntil = start - settings.self_cancel_cutoff_mins * MINUTE_MS;
     cancel =
       serverNow <= cancelUntil
-        ? `Changed your mind? Cancel free until ${formatTime(cancelUntil)}.`
+        ? `Changed your mind? Cancel until ${formatTime(cancelUntil)}.`
         : `Tapped by mistake? You can undo it within ${SELF_CANCEL_GRACE_MINS} minutes.`;
   }
 
@@ -200,7 +200,7 @@ export interface CancelInfo {
   /** Self-cancellation is switched on in settings. */
   enabled: boolean;
   /**
-   * Free cancellation ends (start − cutoff) in ms; null when self-cancel is off. With a cutoff of
+   * Cancellation ends (start − cutoff) in ms; null when self-cancel is off. With a cutoff of
    * 0 this equals the start, and cancelling is allowed only strictly before it.
    */
   cancelUntil: number | null;
@@ -574,8 +574,8 @@ export function stripDays(today: IsoDate, advanceDays: number, count = 7): Strip
 }
 
 /**
- * Courts still free on a sport's grid: every court-hour that is free, including the ones the
- * student can't take because their daily limit is used (the court itself is still free).
+ * Courts still available on a sport's grid: every court-hour that is available, including the ones the
+ * student can't take because their daily limit is used (the court itself is still available).
  */
 export function courtHoursFree(courts: CourtSlots[]): number {
   return courts.reduce(

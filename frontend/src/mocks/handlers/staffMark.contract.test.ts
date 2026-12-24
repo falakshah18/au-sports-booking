@@ -51,7 +51,12 @@ async function failure(promise: Promise<unknown>): Promise<ApiError> {
 /** Ravi (Admin persona) books Badminton Court 1 at 4 PM for himself (ADR-017). */
 async function staffBooksCourt1() {
   setPersonaId('admin');
-  return createBooking({ venue_id: 1, start_time: at('16:00'), end_time: at('17:00') });
+  return createBooking({
+    venue_id: 1,
+    start_time: at('16:00'),
+    end_time: at('17:00'),
+    companions: 0,
+  });
 }
 
 function playerOf(board: TodayBoard, bookingId: string) {

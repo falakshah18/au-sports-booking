@@ -46,6 +46,7 @@ class RosterBooking(NamedTuple):
     start_time: datetime
     end_time: datetime
     spot_no: int
+    player_count: int | None
     created_at: datetime
     full_name: str | None
     email: str
@@ -138,6 +139,7 @@ async def list_roster_bookings(
             Booking.start_time,
             Booking.end_time,
             Booking.spot_no,
+            Booking.player_count,
             Booking.created_at,
             User.full_name,
             User.email,
@@ -151,5 +153,5 @@ async def list_roster_bookings(
         )
         .order_by(Booking.venue_id, Booking.start_time, Booking.id)
     )
-    # _make: a 10-column select is past the arity SQLAlchemy's Row types spell out.
+    # _make: an 11-column select is past the arity SQLAlchemy's Row types spell out.
     return [RosterBooking._make(row) for row in await session.execute(stmt)]

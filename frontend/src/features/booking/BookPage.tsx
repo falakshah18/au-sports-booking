@@ -419,7 +419,7 @@ export default function BookPage() {
     undoInFlight.current = true;
     try {
       await cancelBooking.mutateAsync({ bookingId: booking.id });
-      toast.show({ message: 'Booking undone. The court is free again.', icon: Undo2 });
+      toast.show({ message: 'Booking undone. The court is available again.', icon: Undo2 });
       // From "You're in!" (its Undo goes with it), or focus lost meanwhile: focus goes to the court
       // just freed, else the heading, never <body>. Focus the student moved elsewhere stays.
       if ((onPage.current && successShown.current === booking.id) || focusLost()) {
@@ -437,7 +437,7 @@ export default function BookPage() {
    * Undo in the toast. The toast closes as it is pressed, taking focus with it: this alone moves
    * focus (round 5, student-r4-2: the toast also returned it, to the control Undo was reached from,
    * such as a Cancel the undo then removes, and the move to the freed court never came). Straight
-   * away, so focus is never on <body> while the request runs: to the court (it reads "Free" once
+   * away, so focus is never on <body> while the request runs: to the court (it reads "Avl" once
    * the undo is through), or on another page, its heading. Only if focus was on Undo, or on <body>
    * (a tap in Safari, which does not focus buttons): focus elsewhere stays.
    */
@@ -470,14 +470,14 @@ export default function BookPage() {
     });
   }
 
-  function confirmBooking() {
+  function confirmBooking(companions: number) {
     if (!selected || bookingInFlight.current) return;
     bookingInFlight.current = true;
     const { court, slot } = selected;
     const remainingAfter = quota ? Math.max(0, quota.remaining - 1) : null;
     const limit = quota?.limit ?? null;
     createBooking.mutate(
-      { venue_id: court.venue_id, start_time: slot.start, end_time: slot.end },
+      { venue_id: court.venue_id, start_time: slot.start, end_time: slot.end, companions },
       {
         onSuccess: (booking) => {
           setSelection(null);
@@ -746,6 +746,7 @@ export default function BookPage() {
 
         {selected && settings && serverNow !== undefined && sport && (
           <ConfirmBookingSheet
+            key={`${selected.court.venue_id}-${selected.slot.start}`}
             court={selected.court}
             slot={selected.slot}
             sportName={sport.name}
@@ -821,8 +822,8 @@ function GridSkeleton() {
 }
 
 /**
- * The line above the board: where the sport is played, then "5 courts · 10 free" (every court-hour
- * still free on the day on screen).
+ * The line above the board: where the sport is played, then "5 courts · 10 Avl" (every court-hour
+ * still available on the day on screen).
  */
 function VenueLine({ sportName, courts }: { sportName: string; courts: CourtSlots[] }) {
   const { where } = sportMeta(sportName);
@@ -839,7 +840,7 @@ function VenueLine({ sportName, courts }: { sportName: string; courts: CourtSlot
       </span>
       <span className="shrink-0 tabular-nums">
         {courts.length} {courtNoun(courts)} ·{' '}
-        <b className="font-semibold text-ink">{free > 0 ? `${free} free` : 'none free'}</b>
+        <b className="font-semibold text-ink">{free > 0 ? `${free} Avl` : '0 Avl'}</b>
       </span>
     </div>
   );

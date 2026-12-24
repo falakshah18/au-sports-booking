@@ -63,6 +63,7 @@ async def _manual(
                 "venue_id": court.id,
                 "start_time": start.isoformat(),
                 "end_time": (start + timedelta(hours=1)).isoformat(),
+                "companions": 0,
                 **extra,
             },
         )

@@ -134,12 +134,12 @@ export function cellAccessibleName(
 ): string {
   const outside = slot.outside_hours ? ", outside today's hours" : '';
   const where = `${court.sport_name} ${court.venue_name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}`;
-  // The name starts with the words the cell shows ("Closed", "Free" / "Not booked" once the time
+  // The name starts with the words the cell shows ("Closed", "Avl" / "Not booked" once the time
   // has passed, the booker's short name, with "Outside hours" after it), so speech users can say
   // what they see (WCAG 2.5.3 label in name).
   if (slot.block_reason) return `${where}${outside}: Closed, ${slot.block_reason}`;
   const who = booker(slot);
-  if (!who) return `${where}${outside}: ${past ? 'Not booked' : 'Free'}`;
+  if (!who) return `${where}${outside}: ${past ? 'Not booked' : 'Avl'}`;
   const name = playerName(who);
   const staff = who.booked_by_staff ? ` ${STAFF_BOOKING_LABEL}` : '';
   const shown = `${shortName(name)}${staff}${slot.outside_hours ? ' Outside hours' : ''}`;

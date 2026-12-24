@@ -15,7 +15,7 @@ export interface SportTilesProps {
   sports: BookableSport[];
   selectedId: number | undefined;
   onSelect: (sportId: number) => void;
-  /** The day on screen (undefined: today), for the "10 free" count under each tile. */
+  /** The day on screen (undefined: today), for the "10 Avl" count under each tile. */
   date: IsoDate | undefined;
   loading?: boolean;
 }
@@ -46,7 +46,7 @@ function useFreeCounts(selectedId: number | undefined, date: IsoDate | undefined
 
 /**
  * Sport picker: a row of photo tiles that scrolls sideways on phones and wraps on desktop. Each
- * tile is AU's facility photo, the sport in Playfair and how many court-hours are free that day.
+ * tile is AU's facility photo, the sport in Playfair and how many court-hours are available that day.
  * The selected tile has an AU Red ring and its name in AU Red.
  */
 export function SportTiles({ sports, selectedId, onSelect, date, loading }: SportTilesProps) {
@@ -128,9 +128,9 @@ export function SportTiles({ sports, selectedId, onSelect, date, loading }: Spor
                 {free === undefined ? (
                   <span aria-hidden="true">&nbsp;</span>
                 ) : free > 0 ? (
-                  `${free} free`
+                  `${free} Avl`
                 ) : (
-                  'None free'
+                  '0 Avl'
                 )}
               </span>
             </button>

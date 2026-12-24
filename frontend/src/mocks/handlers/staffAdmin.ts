@@ -665,7 +665,7 @@ const SETTING_LABELS: Record<keyof SettingsPatch, string> = {
   max_courts_per_day: 'Different courts per day',
   walk_in_cutoff_mins: 'Late booking cutoff',
   enable_self_cancellation: 'Students can cancel',
-  self_cancel_cutoff_mins: 'Free cancel until',
+  self_cancel_cutoff_mins: 'Cancel until',
   advance_booking_days: 'Days ahead students can book',
   verification_validity_months: 'Approved access renews every',
   expiry_reminder_days: 'Reminder before access ends',
@@ -721,7 +721,7 @@ const INT_RULES: Partial<
   self_cancel_cutoff_mins: {
     low: 0,
     high: 1440,
-    message: 'The free cancel cutoff must be 0 to 1440 minutes before the start.',
+    message: 'The cancel cutoff must be 0 to 1440 minutes before the start.',
   },
   advance_booking_days: { low: 0, high: 30, message: 'Students can book 0 to 30 days ahead.' },
   verification_validity_months: {

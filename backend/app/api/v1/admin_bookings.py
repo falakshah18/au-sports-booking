@@ -207,6 +207,7 @@ async def create_manual_booking(
         start=body.start_time,
         end=body.end_time,
         bypass_quota=body.bypass_quota,
+        companions=body.companions,
         now=now,
     )
 

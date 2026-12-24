@@ -23,8 +23,8 @@ Empty slots are **never pre-stored in PostgreSQL**—they are computed determini
      | `past` | `sub_end - now_ist < walk_in_cutoff_mins`, or the slot has ended (`sub_end <= now_ist`, which matters when the cutoff is `0`) | Over |
      | `full` | `spots_left = 0` | Booked |
      | `limit` | The student cannot book it because of the daily quota, the per-court quota, or `max_courts_per_day` (same rules as §2 step 7) | Limit reached |
-     | `last` | `capacity > 1` and `spots_left = 1` (never happens with capacity 1) | Free (shown like `open`) |
-     | `open` | Otherwise | Free |
+     | `last` | `capacity > 1` and `spots_left = 1` (never happens with capacity 1) | Available (shown like `open`; the UI says Avl) |
+     | `open` | Otherwise | Available (the UI says Avl) |
 
      "Selected" is a client-only state while the confirm sheet is open. The response never says who booked.
 - **Closing a Court:** Setting `is_active = false` on a court (or on its sport) removes the court from `GET /slots` and new bookings **and cancels its future `CONFIRMED` bookings**, restoring quotas and emailing each affected student (§3). A Super admin does this from Sports & courts (`PATCH /admin/sports/{id}`, 18 Dec 2026): a lower number of courts retires the highest-numbered ones, closing the sport closes them all, and neither deletes a court (the row keeps `is_active = false` and its bookings stay in history). Reopening a court or a sport restores none of the cancelled bookings, and a temporary repair is an all-day block instead (F23). If a capacity were ever changed in the database, a new value applies to new bookings only and lowering it never cancels existing ones.

@@ -70,7 +70,7 @@ Third parties: Google only (sign-in, hosting on Firebase and Google Cloud, and e
 | Who | What they see |
 |---|---|
 | Anyone, signed out too | The privacy notice (`/privacy`) and the sign-in page. Nothing personal. |
-| A student | Their own name, email, ID check, terms acceptance and bookings. On a court they see only whether a time is free or booked, never who booked it. Never another person's photos. |
+| A student | Their own name, email, ID check, terms acceptance and bookings. On a court they see only whether a time is available or booked, never who booked it. Never another person's photos. |
 | Admin and Super admin (both hold `REVIEW_IDS`) | Every student's name, email, ID check status and booking history; ID card photos in ID checks; and, **since 22 Dec 2026, the ID card (front and back) of the person who booked a court, on Today's slot panel** (desktop side panel and phone sheet), under their email, so staff at the court can check the person playing is the one who booked. Not shown for a staff member's own booking (staff have no ID photos). The Activity log. |
 | Super admin only | Booking rules, Rules & regulations, Sports & courts, the Privacy notice editor, retrying a failed email. |
 | Operators (Google Cloud project) | Logs (30 days), the database and its backups, the photo bucket. |

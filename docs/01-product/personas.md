@@ -4,7 +4,7 @@
 
 ## 1. Student Player — Aarav Patel (`student`)
 - **Profile:** 2nd-year BTech student at Ahmedabad University (`aarav.p1@ahduni.edu.in`), plays badminton or table tennis between afternoon lectures, usually with a couple of friends.
-- **Goals:** Check within 10 seconds on his phone whether a court is free right now or at 5:00 PM, book the whole court for his group immediately without walking to the sports desk, send his friends an invite card with the court and time, and see clearly if he has already used his daily badminton quota.
+- **Goals:** Check within 10 seconds on his phone whether a court is available right now or at 5:00 PM, book the whole court for his group immediately without walking to the sports desk, send his friends an invite card with the court and time, and see clearly if he has already used his daily badminton quota.
 
 ## 2. Sports Reception Coordinator — Reception Staff (Admin)
 - **Profile:** Front desk / sports staff member managing the sports facility desk and daily registers.

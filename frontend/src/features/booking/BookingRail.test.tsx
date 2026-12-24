@@ -19,6 +19,7 @@ const booking: Booking = {
   end_time: '2026-12-11T18:00:00+05:30',
   status: 'CONFIRMED',
   spot_no: 1,
+  player_count: 1,
   cancellation_reason: null,
   cancelled_at: null,
   created_at: '2026-12-11T09:00:00+05:30',
@@ -52,7 +53,7 @@ describe('SlotLegend (what the times mean)', () => {
     expect(items).toHaveLength(SLOT_KEY.length);
     // The mini cells say the word drawn in the board's cells ("Limit" for "Limit reached").
     expect(items.map((li) => li.querySelector('[data-swatch]')?.textContent)).toEqual([
-      'Free',
+      'Available',
       'Yours',
       'Booked',
       'Closed',
@@ -71,7 +72,7 @@ describe('SlotLegend (what the times mean)', () => {
 
   it('a screen reader hears each word with its meaning, not the meanings alone', () => {
     // The mini cells are hidden from screen readers (they are pictures of cells), so each item
-    // says the cell's word in text: "Free: Book it for the whole hour".
+    // says the cell's word in text: "Avl: Book it for the whole hour".
     render(<SlotLegend />);
     const { items } = legendList();
     const heard = items.map((li) =>
@@ -81,7 +82,7 @@ describe('SlotLegend (what the times mean)', () => {
         .join(''),
     );
     expect(heard).toEqual([
-      'Free: Book it for the whole hour',
+      'Available: Book it for the whole hour',
       'Yours: You booked it',
       'Booked: Someone else has it',
       'Closed: Closed by the Sports Office, with the reason',
@@ -148,7 +149,9 @@ describe('BookingRail (desktop)', () => {
     expect(rail).not.toHaveTextContent(/Good to know/i);
     expect(rail).not.toHaveTextContent(/Colour key/i);
     expect(
-      within(rail).getByText('Nothing booked yet. Pick a free time on the board to book a court.'),
+      within(rail).getByText(
+        'Nothing booked yet. Pick an available time on the board to book a court.',
+      ),
     ).toBeInTheDocument();
   });
 

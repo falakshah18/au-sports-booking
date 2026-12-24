@@ -128,7 +128,7 @@ test.describe.serial('staff cancels a booking', () => {
     await visitor.close();
   });
 
-  test('an Admin cancels the booking with a reason: the court is free and the student gets one email', async ({
+  test('an Admin cancels the booking with a reason: the court is available and the student gets one email', async ({
     page,
     isMobile,
   }) => {

@@ -128,7 +128,7 @@ function RosterBody({
           strokeWidth={2}
           className="shrink-0 text-charcoal"
         />
-        {ended ? 'Nobody booked this court.' : 'Free — students can still book this court.'}
+        {ended ? 'Nobody booked this court.' : 'Available — students can still book this court.'}
       </p>
     );
   }
@@ -155,6 +155,12 @@ function RosterBody({
         <span className="min-w-0 flex-1">
           <span className="block font-semibold break-words text-ink">{playerName(who)}</span>
           <span className="block truncate text-sm text-slate">{who.email}</span>
+          {who.player_count != null && (
+            <span className="mt-0.5 block text-sm font-medium text-charcoal">
+              Group size: {who.player_count}{' '}
+              {who.player_count === 1 ? 'person (1 + 0)' : `people (1 + ${who.player_count - 1})`}
+            </span>
+          )}
         </span>
         {who.booked_by_staff && <StaffBookingTag className="shrink-0" />}
       </div>

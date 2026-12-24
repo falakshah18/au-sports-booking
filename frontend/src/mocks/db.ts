@@ -89,6 +89,8 @@ export interface DbBooking {
   cancelled_at?: string | null;
   /** Always 1: one booking takes the whole court. */
   spot_no: number;
+  /** Total party size (1 + companions) entered at booking time; optional in mock seed rows. */
+  player_count?: number | null;
   created_at: string;
   /**
    * The block row whose save cancelled this booking (`bookings.cancelled_by_block_id`, #58, G39),

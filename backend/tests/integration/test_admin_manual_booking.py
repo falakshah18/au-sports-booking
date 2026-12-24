@@ -56,6 +56,7 @@ BOOKING_KEYS = {
     "end_time",
     "status",
     "spot_no",
+    "player_count",
     "cancellation_reason",
     "cancelled_at",
     "created_at",
@@ -98,6 +99,7 @@ def body(
         "venue_id": venue.id,
         "start_time": start.isoformat(),
         "end_time": (end or start + timedelta(hours=1)).isoformat(),
+        "companions": 0,
         **extra,
     }
 
@@ -256,9 +258,25 @@ async def test_one_audit_row_names_the_staff_member_the_student_and_the_booking(
     assert row.target_id == resp.json()["id"]
     assert row.actor_id == admin.id
     assert row.actor_role == Role.SUPER_ADMIN
-    assert row.details["after"] == {"status": "CONFIRMED", "spot_no": 1}
+    assert row.details["after"] == {"status": "CONFIRMED", "spot_no": 1, "player_count": 1}
     assert row.details["student_id"] == str(student.id)
     assert row.details["bypass_quota"] is False
+
+
+async def test_the_desk_records_the_party_size(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    venue = await court(db_session)
+    student = await make_student(db_session)
+
+    resp = await book_for(client_as(admin), student, venue, at(9), companions=4)
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["player_count"] == 5
+    booking = await db_session.get(Booking, uuid.UUID(resp.json()["id"]))
+    assert booking is not None and booking.player_count == 5
+    row = (await db_session.execute(select(AuditLog))).scalar_one()
+    assert row.details["after"] == {"status": "CONFIRMED", "spot_no": 1, "player_count": 5}
 
 
 async def test_the_activity_log_reads_it_in_plain_english(
@@ -607,6 +625,7 @@ async def test_an_unknown_court_is_not_found(
         "venue_id": 2_000_000_000,
         "start_time": at(9).isoformat(),
         "end_time": at(10).isoformat(),
+        "companions": 0,
     }
 
     resp = await client_as(admin).post(URL, json=payload)
@@ -719,6 +738,7 @@ async def test_a_desk_booking_skips_the_accepted_terms_check(
             "venue_id": venue.id,
             "start_time": at(11, day=14).isoformat(),
             "end_time": at(12, day=14).isoformat(),
+            "companions": 0,
         },
     )
     assert_error(own, 403, "TERMS_NOT_ACCEPTED")
@@ -773,6 +793,7 @@ async def test_without_a_session_it_is_401_and_without_an_origin_403(
         "venue_id": 1,
         "start_time": at(9).isoformat(),
         "end_time": at(10).isoformat(),
+        "companions": 0,
     }
 
     no_origin = await client.post(URL, json=payload)

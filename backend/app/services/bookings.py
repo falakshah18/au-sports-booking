@@ -24,6 +24,10 @@ own booking (not a staff mutation); a staff member booking or cancelling for the
 transaction. The staff manual booking (``app/services/manual_booking.py``) adds its audit row
 through ``before_commit``; it sends no email either.
 
+``companions`` is the tentative number of people coming with the booker; the booking stores
+``player_count = 1 + companions``. The API requires it; internal callers (seed and test fixtures)
+default to 0, which records a party of one.
+
 ``student`` is whoever books for themselves: a student, or since 19 Dec 2026 a staff member
 (step 3 then checks only that the account is ``@ahduni.edu.in``; the quota and the current-terms
 check apply the same way).
@@ -103,6 +107,7 @@ async def book_spot(
     start: datetime,
     end: datetime,
     now: datetime,
+    companions: int = 0,
     enforce_window: bool = True,
     enforce_quota: bool = True,
     enforce_terms: bool = True,
@@ -235,6 +240,7 @@ async def book_spot(
             end=end_ist,
             spot_no=spot_no,
             created_at=now,
+            player_count=1 + companions,
         )
         if user.is_staff:
             # A staff member's own booking is a staff mutation (permissions.md §5): one audit row
@@ -245,7 +251,11 @@ async def book_spot(
                 action=AuditAction.BOOKING_STAFF_SELF_CREATED,
                 target_type=AuditTarget.BOOKING,
                 target_id=booking.id,
-                after={"status": BookingStatus.CONFIRMED, "spot_no": booking.spot_no},
+                after={
+                    "status": BookingStatus.CONFIRMED,
+                    "spot_no": booking.spot_no,
+                    "player_count": booking.player_count,
+                },
             )
         if before_commit is not None:
             await before_commit(booking)
@@ -307,6 +317,7 @@ def _booking_out(
         end_time=to_ist(booking.end_time),
         status=booking.status,
         spot_no=booking.spot_no,
+        player_count=booking.player_count,
         cancellation_reason=booking.cancellation_reason,
         cancelled_at=to_ist(booking.cancelled_at) if booking.cancelled_at else None,
         created_at=to_ist(booking.created_at),

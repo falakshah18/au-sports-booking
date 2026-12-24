@@ -72,7 +72,7 @@ function TodayBookings({
         <p className="text-[0.9375rem] text-slate">
           {readOnly
             ? 'Nothing booked.'
-            : 'Nothing booked yet. Pick a free time on the board to book a court.'}
+            : 'Nothing booked yet. Pick an available time on the board to book a court.'}
         </p>
       ) : (
         <ul className="flex flex-col">
@@ -141,7 +141,7 @@ export function SlotLegend({ className }: { className?: string }) {
               aria-hidden="true"
               data-swatch={item.display}
               className={cn(
-                'inline-flex h-8 w-[4.25rem] shrink-0 items-center justify-center rounded-au border text-[0.75rem]',
+                'inline-flex h-8 min-w-[4.25rem] shrink-0 items-center justify-center rounded-au border px-2 text-[0.75rem]',
                 // The board's past cells are faint but aria-disabled; the key's word must be legible.
                 item.display === 'past'
                   ? SLOT_STYLES.past.replace('text-dim-day', 'text-dim')

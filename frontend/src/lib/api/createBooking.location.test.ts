@@ -8,6 +8,7 @@ const input = {
   venue_id: 3,
   start_time: '2026-12-23T18:00:00+05:30',
   end_time: '2026-12-23T19:00:00+05:30',
+  companions: 0,
 };
 const booking = { id: 'b1' };
 

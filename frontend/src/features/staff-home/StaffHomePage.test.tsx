@@ -77,7 +77,7 @@ describe('Staff Home — "Needs you now" cards by role', () => {
 });
 
 describe('Staff Home — "Right now" tiles count courts, not players', () => {
-  it('shows Courts in use, Bookings today and Free times from the summary', async () => {
+  it('shows Courts in use, Bookings today and Available slots from the summary', async () => {
     setPersonaId('super_admin');
     const summary = await getStaffHome();
     renderHome('super_admin');
@@ -93,9 +93,13 @@ describe('Staff Home — "Right now" tiles count courts, not players', () => {
     ).toBeInTheDocument();
     expect(tile('Bookings today').getByText('across all courts')).toBeInTheDocument();
     expect(
-      tile('Free times').getByText(String(summary.today.free_times_today)),
+      tile('Available slots').getByText(String(summary.today.free_times_today)),
     ).toBeInTheDocument();
-    expect(tile('Free times').getByText('still free to book today')).toBeInTheDocument();
+    expect(tile('Available slots').getByText('still open to book today')).toBeInTheDocument();
+    expect(
+      tile('People booked today').getByText(String(summary.today.players_today)),
+    ).toBeInTheDocument();
+    expect(tile('People booked today').getByText('tentative headcount')).toBeInTheDocument();
     expect(screen.queryByText('Players on court')).not.toBeInTheDocument();
     expect(screen.queryByText('No-shows')).not.toBeInTheDocument();
   });
@@ -251,6 +255,7 @@ const API_DESIGN_EXAMPLE: StaffHomeSummary = {
     cancellations_today: 5,
     free_times_today: 40,
     access_ending_soon: 12,
+    players_today: 184,
   },
 };
 
@@ -366,18 +371,23 @@ describe('Staff Home — a failed poll (#87: keep data, "Couldn\'t refresh" and 
 
 /* Raters 22 Dec 2026 (iphone-small IPS-09, tablet T18). */
 describe('Staff Home — "Right now" tiles line up', () => {
-  it('three tiles: three columns from a portrait tablet, the third full width on a phone', async () => {
+  it('four tiles: four columns from a portrait tablet, two by two on a phone', async () => {
     renderHome('super_admin');
     await screen.findByText('Courts in use');
     const list = screen.getByText('Courts in use').closest('ul')!;
-    expect(list).toHaveClass('grid-cols-2', 'sm:grid-cols-3');
-    expect(screen.getByText('Free times').closest('li')).toHaveClass('max-sm:col-span-2');
+    expect(list).toHaveClass('grid-cols-2', 'sm:grid-cols-4');
+    expect(screen.getByText('People booked today').closest('li')).toBeInTheDocument();
   });
 
   it('labels, numbers and subtitles share rows, so a wrapped label never drops one number', async () => {
     renderHome('super_admin');
     await screen.findByText('Courts in use');
-    for (const label of ['Courts in use', 'Bookings today', 'Free times']) {
+    for (const label of [
+      'Courts in use',
+      'Bookings today',
+      'Available slots',
+      'People booked today',
+    ]) {
       expect(screen.getByText(label).closest('li')).toHaveClass('row-span-3', 'grid-rows-subgrid');
     }
   });

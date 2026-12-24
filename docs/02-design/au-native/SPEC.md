@@ -15,7 +15,7 @@ AU Native is the app as a sibling of ahduni.edu.in: the look the university's ow
 - **Type:** Playfair Display headings in AU Red. Source Sans 3 for everything you read.
 - **Surfaces:** white and stone (#F2EFEC) grounds, thin 1px rules, 2px corners everywhere.
 - **Photos:** AU's own facility photos, used as honest editorial pictures with a caption and "Photo: AU".
-- **Booking:** time first. You see the evening as a list of hours. Tapping an hour opens it in place to show every court, and each court says its state in words (Free, Booked, Closed · Practice).
+- **Booking:** time first. You see the evening as a list of hours. Tapping an hour opens it in place to show every court, and each court says its state in words (Available, Booked, Closed · Practice).
 - **What it avoids:** illustration, gradients other than a faint tint on the open hour, glass, icons as decoration, and rounded pills.
 
 ## 2. Principles (use these to settle anything not covered here)
@@ -36,13 +36,13 @@ The app's `@theme` in `frontend/src/styles/index.css` already has almost everyth
 | Token (existing) | Hex | Used for |
 |---|---|---|
 | `au-red` | #801214 | Page titles (h1), selected day and chip, open hour, selected court cell, primary button, Change links, active tab, "Yours · Court 2", Sign out |
-| `ink` | #1E2222 | Body text, section top rules, free-court cell border, secondary button border, "Keep it" button fill |
+| `ink` | #1E2222 | Body text, section top rules, available-court cell border, secondary button border, "Keep it" button fill |
 | `charcoal` | #434747 | Sub-copy paragraphs (sign-in body, confirm note, help text) |
-| `slate` | #5F6566 | Labels, eyebrows, captions, counts ("2 of 5 free" label), inactive tabs |
+| `slate` | #5F6566 | Labels, eyebrows, captions, counts ("2 of 5 Avl" label), inactive tabs |
 | `line` | #E4E0DB | Hairline rules, chip borders, booked-cell border |
 | `offwhite` (stone) | #F2EFEC | Booked cell fill, help panel, inline cancel-confirm panel |
 | `gold` | #AE9562 | Inner hairline of a selected sport mark (`on`) only |
-| `green` | #166534 (prototype #1B6B3A) | "Free" in a court cell, "10 free", "Booked ✓", "Approved" |
+| `green` | #166534 (prototype #1B6B3A) | "Avl" in a court cell, "10 Avl", "Booked ✓", "Approved" |
 | `danger` | #B42318 | "CANCELLED BY OFFICE" label |
 | white | #FFFFFF | Page ground (the student panel moves from `canvas` to white) |
 | — | #ADA8A2 (built as #7A7672, see §8) / #B9B4AE | Past hours and days you can't book yet (text only, never on a control you can tap) |
@@ -112,8 +112,8 @@ A plaque with chamfered corners, a double rule, and the sport's initials in Play
 - **Layout:** a 96×72 photo (2px radius, `object-fit: cover`), 14px gap, then three lines:
   - the venue name (Playfair 22px),
   - where it is (14px slate),
-  - "5 courts · **10 free** this evening" (ink, with the number in green 600).
-- **Data:** the free count is the number of `open` + `last` slots in the visible grid. Photo and `where` come from `sportMeta()` until the API has them.
+  - "5 courts · **10 Avl** this evening" (ink, with the number in green 600).
+- **Data:** the Avl count is the number of `open` + `last` slots in the visible grid. Photo and `where` come from `sportMeta()` until the API has them.
 
 ### 4.5 Time list with hours that open in place: replaces `CourtCard` on phones
 This is the heart of AU Native. One row per start time.
@@ -121,7 +121,7 @@ This is the heart of AU Native. One row per start time.
 - **Top rule:** the list starts with a 1px ink rule.
 - **Collapsed row (48px, `line` rule under it):**
   - Left: the hour in Playfair 19px ("7:00") plus "PM" in 12px slate caps.
-  - Right, in 14px slate: "**3 of 5 free**" (ink), then a chevron pointing down.
+  - Right, in 14px slate: "**3 of 5 Avl**" (ink), then a chevron pointing down.
   - If the student has this hour, "**Yours · Court 2**" (AU Red 600) and a 1px separator come before the count.
 - **Past row (36px):** all text #ADA8A2 (built as #7A7672 for 4.5:1), and the right side just says "Over". It isn't tappable. Fold earlier past hours behind "Earlier", as `CourtsTimesBoard` already does.
 - **Open row:**
@@ -132,7 +132,7 @@ This is the heart of AU Native. One row per start time.
 
   | App state (`slotStatus`) | Cell look | Words |
   |---|---|---|
-  | `open` / `last` | 1px ink border, white | "Free" in green 600 |
+  | `open` / `last` | 1px ink border, white | "Avl" in green 600 |
   | `selected` (sheet open) | AU Red fill, white text, check icon | "✓ Selected" |
   | `full` | Stone fill, `line` border, slate | "Booked" |
   | `blocked` | 1px dashed #A9A39C border, slate | "Closed · {block_reason}" (e.g. "Closed · Practice") |
@@ -142,10 +142,10 @@ This is the heart of AU Native. One row per start time.
 
 - **Behaviour:**
   - Only one hour is open at a time.
-  - When the page loads, open the first hour that still has a free court. If nothing is free, open nothing.
-  - Tapping a closed row opens it and moves focus to its first free cell.
+  - When the page loads, open the first hour that still has an available court. If nothing is available, open nothing.
+  - Tapping a closed row opens it and moves focus to its first available cell.
   - Use `<button aria-expanded>` on the row and a `role="group"` labelled "7:00 PM courts" on the cells.
-  - Court cells keep `SlotButton`'s accessible names ("7:00 PM, Free, Court 3, book the whole court").
+  - Court cells keep `SlotButton`'s accessible names ("7:00 PM, Avl, Court 3, book the whole court").
   - Keep the deep-link highlight (gold ring) from `SlotCell`.
   - Keep the 15-second polling. If the open hour's selected court is taken by someone else, close the sheet and show the existing "Sorry, someone just booked that court." banner.
 - **Desktop (lg and up):** the prototype is phone-only. Keep `CourtsTimesBoard` on desktop and restyle it with the same tokens: Playfair hours as column heads, 2px cells, words in cells, white ground, ink top rule. Or show the time list in a 640px column with the venue photo on the right. Either works; pick one and stay consistent.
@@ -184,7 +184,7 @@ This is the heart of AU Native. One row per start time.
   - Right: the time (Playfair 19px), then "Badminton, Court 2" (15px), then where it is (13.5px slate).
   - Actions on one line, 44px tall, 22px apart: **Invite friends** (AU Red, share icon) and **Cancel** (ink).
 - **Cancel** opens an inline stone panel inside the row instead of a sheet. If you keep the sheet, use the same content.
-  - Panel: "**Cancel this booking?**", then "Court 3 at 7 PM goes back to Free and you get the booking back."
+  - Panel: "**Cancel this booking?**", then "Court 3 at 7 PM goes back to Available and you get the booking back."
   - Two 44px buttons: **Cancel booking** (white, 1px AU Red border, AU Red text) | **Keep it** (ink fill, white).
   - Keep the cutoff rule: past `cancel_until`, show "It's too late to cancel this booking yourself." and no Cancel button.
 - **Cancelled by the office** (`CANCELLED_BY_ADMIN`):
@@ -274,10 +274,10 @@ Everything comes from the current app unless marked *new*.
 | Where | String |
 |---|---|
 | Sign in *(as built, 22 Dec 2026)* | "Book a court on campus." · "Reserve courts and sports facilities on the Ahmedabad University campus, and invite fellow students to join you." · Google's own button · "Use your official @ahduni.edu.in account." · "Help Desk" "University Centre, 079 6191 1001" · "Sports Office" "sports@ahduni.edu.in" · "Sports at Ahmedabad University" · "Install the app" · "Privacy" |
-| Book | "Book a court" · "You can book 1 more today" · *new* "5 courts · 10 free this evening" · "3 of 5 free" · "Yours · Court 2" · "Over" · "Free" · "Booked" · "Closed · {reason}" · *new* "Pick one court. It's yours for the hour." |
+| Book | "Book a court" · "You can book 1 more today" · *new* "5 courts · 10 Avl this evening" · "3 of 5 Avl" · "Yours · Court 2" · "Over" · "Avl" · "Booked" · "Closed · {reason}" · *new* "Pick one court. It's yours for the hour." |
 | Confirm | *new* "Check before you book" · "Close" · "Book this court?" · "Change" · "The whole court, for you and your friends." · *new* "This is your second booking today, so it uses the last one." · "Book the court" · "Not now" |
 | Success | "Booked" · "You're in!" · *new* "The whole court is yours. That was your second booking today." · "Invite friends" · *new* "Add to calendar" · "Done" |
-| My bookings | "Upcoming" · "Past" · "Invite friends" · "Cancel" · *new* "Cancel this booking?" · *new* "{Court} at {time} goes back to Free and you get the booking back." · "Cancel booking" · "Keep it" · "Cancelled by office" · "Book another time" |
+| My bookings | "Upcoming" · "Past" · "Invite friends" · "Cancel" · *new* "Cancel this booking?" · *new* "{Court} at {time} goes back to Available and you get the booking back." · "Cancel booking" · "Keep it" · "Cancelled by office" · "Book another time" |
 | Profile *(as built, 22 Dec 2026)* | "Profile" · "ID check" · "Approved" · "Terms" · "Need a hand?" · "Ask about a court, a closure or your ID check at the University Centre Help Desk, 079 6191 1001, or email sports@ahduni.edu.in." · "Terms and conditions" · "How we use your data" · "Sign out" · "Ahmedabad University Sports Booking" |
 | Invite card | "You're invited to play" · the app's real address (`window.location.host`; there is no `sports.ahduni.edu.in`) |
 
@@ -298,7 +298,7 @@ Dates are written out the way the app does today. Use "Today, Sat 19 Dec" in the
   - Green #166534 on white is 7.1:1.
   - The dim grey #ADA8A2 drawn for past hours is about 2.3:1. WCAG 1.4.3 has no exception for text that is not a control, and the e2e axe scan fails it, so the app uses #7A7672 (the lightest grey of the same hue at 4.5:1 on white). The rows are still not controls, say "Over", stay out of the tab order and have an accessible name.
 - **Focus order:** day strip → sport chips → hours → courts → Change links. Change returns focus to the control it names.
-- **Expanding hour rows:** `aria-expanded` and `aria-controls`. Announce "3 of 5 courts free" in the accessible name.
+- **Expanding hour rows:** `aria-expanded` and `aria-controls`. Announce "3 of 5 courts available" in the accessible name.
 - **Decorative elements:** SportMark and the photos are `aria-hidden` / `alt=""`, because the caption and the name carry the meaning.
 - **Motion:** the sheet keeps `animate-sheet-up`. The hour expand is instant or 150ms, and respects reduced motion.
 
@@ -328,12 +328,12 @@ The owner reviewed the built screens against their own reference on 21 and 22 De
 - **Book a court:**
   - No eyebrow. The quota reads "**2** left today", "**Once** per court today" or "Limit reached for today". Since 23 Dec 2026 it names the sport, as the limit is per sport ("**1** Badminton booking left today", "Badminton: limit reached for today"), says the day on screen ("left on Sat 12 Dec"), and is not shown to a student who can't book yet (§12).
   - The selected day in the day strip is a solid ink chip.
-  - Sport photo tiles (`SportTiles.tsx`) replace the chip row (§4.2): the sport's photo, its name and "N free" / "None free" for the day on screen.
-  - The venue line "University Centre, Level 1 · 4 courts · 11 free" replaces the venue header (§4.4).
+  - Sport photo tiles (`SportTiles.tsx`) replace the chip row (§4.2): the sport's photo, its name and "N Avl" / "0 Avl" for the day on screen.
+  - The venue line "University Centre, Level 1 · 4 courts · 11 Avl" replaces the venue header (§4.4).
   - The courts × hours board (`CourtsTimesBoard.tsx`) is the only time view on every screen size; the phone time list of §4.5 (`HourList`) is gone. Courts are rows and hours columns ("4 PM"); on phones it scrolls sideways with the court names pinned. Hours that are over fold behind "Earlier". A hours-down layout for small sports was tried and dropped: the owner kept courts as rows for every sport.
   - A slim scroll track under the sport row and under the board (`ScrollTrackBar.tsx`): its AU Red bar is the part in view; it is hidden when nothing overflows.
-  - Board note: up to two closures in one sentence, then "Each slot is one hour." and "Choose a free time to book it." on every screen (it said "Tap" or "Click" by screen width until 23 Dec 2026, and touch iPads got "Click").
-  - Cells: Free is a white box, Yours ink, Booked / Closed / Over text only, the selected cell AU Red; a closed cell shows its reason on a second line. The key is "What the times mean".
+  - Board note: up to two closures in one sentence, then "Each slot is one hour." and "Choose an available time to book it." on every screen (it said "Tap" or "Click" by screen width until 23 Dec 2026, and touch iPads got "Click").
+  - Cells: Avl is a white box, Yours ink, Booked / Closed / Over text only, the selected cell AU Red; a closed cell shows its reason on a second line. The key is "What the times mean".
 - **Confirm sheet (§4.6):** eyebrow "Check and confirm"; the sport's photo with a location pill; the title in Playfair 400; a "Booking" row "The whole court, for you and your friends"; the note "Bring your Ahmedabad University ID card." with the quota sentence; one button that names the court and time ("Book Court 2, 6–7 PM"). No "Not now", no Where row when there is a photo, no sport mark. Detail labels are sentence case in slate; Change is bold AU Red.
 - **"You're in!" (§4.7):** title in Playfair 400; secondary buttons with a light border.
 - **My bookings (§4.8):** a chip-style Upcoming / Past switch; day headings in sentence case; each booking a white card with the sport's photo (greyed when cancelled); "Cancelled by the Sports Office"; the sign-off "Sports Office, 20 Dec".
@@ -358,7 +358,7 @@ Five raters tested the student panel on the live site on 22 Dec 2026 (small and 
 - **Day strip.** Each day is one `aria-label` that starts with the words on the button ("Today 11 December", "Fri 25 December, not open yet"; the comma after the weekday went on 23 Dec 2026, so a speech-input user can say what they see), with a space between the two stacked lines; days are at least 44px wide and the strip scrolls on a 320px phone; "Today" never wraps.
 - **High contrast (forced colours).** The selected day uses the system highlight, the selected sport an outline, days not open yet are `GrayText`, and every filled button keeps a `ButtonText` border.
 - **Sport tiles.** Names take two lines instead of an ellipsis.
-- **Copy.** Booking another day says that day everywhere ("You've used all your bookings on Sat, 12 Dec.", "Your bookings on Sat 12 Dec" on the desktop rail). A student who can't book yet sees their stage: "Your ID is being checked", "Your ID check has ended", "Your photos weren't accepted" (with "Please visit the Sports Office to book again." when re-upload is off); no quota. Cancelling or undoing a booking the student already cancelled in another tab reads as done, "Your … booking is cancelled." or "Booking undone. The court is free again." (the API answers `200`, 23 Dec 2026); one the Sports Office cancelled meanwhile says "This booking is already cancelled." (`BOOKING_ALREADY_CANCELLED`, 409).
+- **Copy.** Booking another day says that day everywhere ("You've used all your bookings on Sat, 12 Dec.", "Your bookings on Sat 12 Dec" on the desktop rail). A student who can't book yet sees their stage: "Your ID is being checked", "Your ID check has ended", "Your photos weren't accepted" (with "Please visit the Sports Office to book again." when re-upload is off); no quota. Cancelling or undoing a booking the student already cancelled in another tab reads as done, "Your … booking is cancelled." or "Booking undone. The court is available again." (the API answers `200`, 23 Dec 2026); one the Sports Office cancelled meanwhile says "This booking is already cancelled." (`BOOKING_ALREADY_CANCELLED`, 409).
 - **Terms page.** A rule with a very long word (a pasted link) wraps inside its clause instead of making the page scroll sideways (the clause column is `minmax(0, 1fr)`). A refresh that fails keeps the rules and the tick (24 Dec 2026); when the rules never loaded, **Try again** stays while it tries (and, since round 4, while they load again by themselves; since round 5 a failure from before the page opened shows as loading instead), says "The terms and conditions still didn't load." if it fails again, and moves focus to the heading when it works.
 - **Privacy notice changed.** When only the notice changed, the agreement is at the top of /terms, above the rules the student already agreed to; when the rules changed too, a line at the top links to the agreement at the end. The copy says "agree to carry on: booking and your bookings open again once you do", not "before your next booking".
 - **ID photos.** The fixed "Send for approval" bar pads the page by its real height (`scroll-padding-bottom`), and a missing photo or tick scrolls its error into view above it; on screens under 500px tall the bar is part of the page, without the note, and the header is not sticky. Picking a photo keeps focus on that tile ("Retake") and says "Front photo added."; "Added" is not shown on a photo the API refused; both tiles' labels and camera buttons line up. Photos under 400px on the short side, and JPEGs cut off before their end, are refused in the browser and by the API; an API refusal marks only the photo it names. The photos picked so far are kept on the device (IndexedDB) until they are sent, for the same student only, so a tab the browser discards while the camera is open does not lose them: only in the tab that picked them and for at most 1 hour after the last pick (a day until the review of #354, 23 Dec 2026; open item 54); a new tab or a reopened browser deletes the copy instead of showing it.

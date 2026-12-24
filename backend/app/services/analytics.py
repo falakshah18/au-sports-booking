@@ -34,6 +34,7 @@ from app.schemas.analytics import (
     AnalyticsHourOut,
     AnalyticsMonthOut,
     AnalyticsOut,
+    AnalyticsSportOut,
     AnalyticsTotalsOut,
     AnalyticsWeekdayOut,
 )
@@ -109,6 +110,12 @@ def top_hours(by_hour: dict[int, int], listed: list[int]) -> tuple[list[int], li
     return peak[:TOP_HOURS], low[:TOP_HOURS]
 
 
+def _avg_party_size(total_players: int, reported_bookings: int) -> float | None:
+    if reported_bookings <= 0:
+        return None
+    return round(total_players / reported_bookings, 1)
+
+
 async def get_analytics(
     session: AsyncSession, *, settings: SystemSettings, first: date, last: date, now: datetime
 ) -> AnalyticsOut:
@@ -127,17 +134,24 @@ async def get_analytics(
                 cancellations=c.cancellations if c else 0,
                 active_users=c.active_users if c else 0,
                 new_users=new_by_month.get(month, 0),
+                total_players=c.total_players if c else 0,
             )
         )
+    total_players = sum(c.total_players for c in counts.values())
+    reported_bookings = sum(c.reported_bookings for c in counts.values())
     totals = AnalyticsTotalsOut(
         bookings=sum(c.bookings for c in counts.values()),
         played=sum(c.played for c in counts.values()),
         cancellations=sum(c.cancellations for c in counts.values()),
         staff_bookings=sum(c.staff_bookings for c in counts.values()),
+        total_players=total_players,
+        reported_bookings=reported_bookings,
+        avg_party_size=_avg_party_size(total_players, reported_bookings),
     )
 
     timeline = build_timeline(settings, await repo.schedule_audit_details(session))
-    hour_counts = await repo.bookings_by_hour(session, first, last)
+    hour_usage = await repo.bookings_by_hour(session, first, last)
+    hour_counts = {h: u.bookings for h, u in hour_usage.items()}
     open_hours = {
         h
         for hours in timeline.all_hours()
@@ -145,7 +159,7 @@ async def get_analytics(
     }
     listed = sorted(open_hours | set(hour_counts))
     peak, low = top_hours(hour_counts, listed)
-    weekday_counts = await repo.bookings_by_weekday(session, first, last)
+    weekday_usage = await repo.bookings_by_weekday(session, first, last)
 
     per_venue = await repo.bookings_by_venue(session, first, last)
     seconds = await repo.court_utilization(
@@ -159,8 +173,11 @@ async def get_analytics(
     )
 
     by_court: list[AnalyticsCourtOut] = []
+    # Keep sport insertion order from repo.courts (already ordered by Sport.name).
+    sport_acc: dict[int, dict[str, Any]] = {}
     total_booked = 0.0
     total_available = 0.0
+    empty_usage = repo.UsageCounts(0, 0, 0)
     for venue, sport in await repo.courts(session):
         if not (venue.is_active and sport.is_active) and venue.id not in per_venue:
             continue
@@ -169,6 +186,7 @@ async def get_analytics(
             booked=court.booked / SECONDS_PER_MINUTE,
             available=court.available / SECONDS_PER_MINUTE,
         )
+        usage = per_venue.get(venue.id, empty_usage)
         total_booked += result.booked
         total_available += result.available
         by_court.append(
@@ -177,12 +195,45 @@ async def get_analytics(
                 venue_name=venue.name,
                 sport_name=sport.name,
                 capacity=venue.capacity,
-                bookings=per_venue.get(venue.id, 0),
+                bookings=usage.bookings,
+                total_players=usage.total_players,
+                avg_party_size=_avg_party_size(usage.total_players, usage.reported_bookings),
                 booked_minutes=round(result.booked),
                 available_minutes=round(result.available),
                 utilization_pct=result.utilization_pct,
             )
         )
+        acc = sport_acc.setdefault(
+            sport.id,
+            {
+                "sport_id": sport.id,
+                "sport_name": sport.name,
+                "bookings": 0,
+                "total_players": 0,
+                "reported_bookings": 0,
+                "booked_minutes": 0.0,
+                "available_minutes": 0.0,
+            },
+        )
+        acc["bookings"] += usage.bookings
+        acc["total_players"] += usage.total_players
+        acc["reported_bookings"] += usage.reported_bookings
+        acc["booked_minutes"] += result.booked
+        acc["available_minutes"] += result.available
+
+    by_sport = [
+        AnalyticsSportOut(
+            sport_id=acc["sport_id"],
+            sport_name=acc["sport_name"],
+            bookings=acc["bookings"],
+            total_players=acc["total_players"],
+            avg_party_size=_avg_party_size(acc["total_players"], acc["reported_bookings"]),
+            booked_minutes=round(acc["booked_minutes"]),
+            available_minutes=round(acc["available_minutes"]),
+            utilization_pct=utilization_pct(acc["booked_minutes"], acc["available_minutes"]),
+        )
+        for acc in sport_acc.values()
+    ]
 
     queue = await users_repo.pending_queue(session)
     return AnalyticsOut(
@@ -191,10 +242,23 @@ async def get_analytics(
         pending_approvals_count=queue.waiting_count,
         totals=totals,
         monthly=monthly,
+        by_sport=by_sport,
         by_court=by_court,
-        by_hour=[AnalyticsHourOut(hour=h, bookings=hour_counts.get(h, 0)) for h in listed],
+        by_hour=[
+            AnalyticsHourOut(
+                hour=h,
+                bookings=hour_usage[h].bookings if h in hour_usage else 0,
+                total_players=hour_usage[h].total_players if h in hour_usage else 0,
+            )
+            for h in listed
+        ],
         by_weekday=[
-            AnalyticsWeekdayOut(weekday=d, bookings=weekday_counts.get(d, 0)) for d in range(7)
+            AnalyticsWeekdayOut(
+                weekday=d,
+                bookings=weekday_usage[d].bookings if d in weekday_usage else 0,
+                total_players=weekday_usage[d].total_players if d in weekday_usage else 0,
+            )
+            for d in range(7)
         ],
         peak_hours=peak,
         low_usage_hours=low,

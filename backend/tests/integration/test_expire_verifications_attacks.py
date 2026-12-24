@@ -196,6 +196,7 @@ async def test_afterwards_me_says_expired_booking_is_refused_and_the_spot_is_fre
                 "venue_id": court.id,
                 "start_time": at(11, 15).isoformat(),
                 "end_time": at(12, 15).isoformat(),
+                "companions": 0,
             },
         )
         grid = await theirs.get(

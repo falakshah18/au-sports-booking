@@ -55,6 +55,7 @@ const booking = (over: Partial<Booking> = {}): Booking => ({
   end_time: iso('17:00'),
   status: 'CONFIRMED',
   spot_no: 1,
+  player_count: 1,
   cancellation_reason: null,
   cancelled_at: null,
   created_at: iso('09:00'),
@@ -134,7 +135,7 @@ describe('confirmLines at the edges', () => {
       quota: { limit: 3, remaining: 2, scope: 'per_court', usedUp: false },
       when: 'on Sat 12 Dec',
     });
-    expect(zero.cancel).toBe('Changed your mind? Cancel free any time before 4:00 PM.');
+    expect(zero.cancel).toBe('Changed your mind? Cancel any time before 4:00 PM.');
     expect(zero.quota).toBe('This uses 1 of your 3 bookings on this court on Sat 12 Dec.');
   });
 

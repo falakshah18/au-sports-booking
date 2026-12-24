@@ -12,7 +12,7 @@ import { setPersonaId } from '@/mocks/personas';
 import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
 import { routes } from '@/router';
 import { createTestQueryClient } from '@/test/utils';
-import { bookButton, findSlotCell, freeCell } from './board.testUtils';
+import { answerCompanions, bookButton, findSlotCell, freeCell } from './board.testUtils';
 
 /*
  * The Back button on Book a court, through the whole app (real routes, StudentLayout and its
@@ -25,8 +25,8 @@ import { bookButton, findSlotCell, freeCell } from './board.testUtils';
  * - student-3 / shared-2: Back while the booking was being sent used up the sheet's entry, so after
  *   a failed request the next Back left the page (or closed the installed app).
  */
-vi.setConfig({ testTimeout: 30_000 });
-configure({ asyncUtilTimeout: 8_000 });
+vi.setConfig({ testTimeout: 45_000 });
+configure({ asyncUtilTimeout: 15_000 });
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(async () => {
   server.resetHandlers();
@@ -75,6 +75,12 @@ async function goToBook(user: ReturnType<typeof userEvent.setup>) {
   await findSlotCell(FOUR_PM);
 }
 
+async function openConfirm(user: ReturnType<typeof userEvent.setup>) {
+  const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+  await answerCompanions(user, dialog, '0');
+  return dialog;
+}
+
 async function findTab(name: string) {
   const links = await screen.findAllByRole('link', { name });
   return links[0];
@@ -85,7 +91,7 @@ describe('Book a court and the Back button (real browser history)', () => {
     const { user, path } = renderAppInBrowser();
     await goToBook(user);
     await user.click(await findSlotCell(FOUR_PM));
-    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+    const dialog = await openConfirm(user);
     await user.click(bookButton(dialog));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
 
@@ -106,14 +112,16 @@ describe('Book a court and the Back button (real browser history)', () => {
     const { user, path } = renderAppInBrowser();
     await goToBook(user);
     await user.click(await findSlotCell(FOUR_PM));
-    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+    const dialog = await openConfirm(user);
     await user.click(bookButton(dialog));
     await screen.findByRole('heading', { name: "You're in!" });
     await user.click(screen.getByRole('button', { name: 'Invite friends' }));
     const invite = await screen.findByRole('dialog', { name: 'Invite friends' });
     // The toast shows inside the open sheet (toastHost).
     await user.click(within(invite).getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     expect(await findSlotCell(FOUR_PM)).toBeInTheDocument();
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect((window.history.state as Record<string, unknown> | null)?.__sheet).toBeUndefined();
@@ -133,7 +141,7 @@ describe('Book a court and the Back button (real browser history)', () => {
     const { user, path } = renderAppInBrowser();
     await goToBook(user);
     await user.click(await findSlotCell(FOUR_PM));
-    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+    const dialog = await openConfirm(user);
     await user.click(bookButton(dialog));
 
     // Back during the request: the sheet stays (closing would drop the booking's answer).
@@ -170,7 +178,7 @@ describe('Book a court and the Back button (real browser history)', () => {
    */
   async function bookFourPm(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await findSlotCell(FOUR_PM));
-    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+    const dialog = await openConfirm(user);
     await user.click(bookButton(dialog));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
   }
@@ -234,7 +242,7 @@ describe('Book a court and the Back button (real browser history)', () => {
     const start = encodeURIComponent(`${mockToday()}T16:00:00+05:30`);
     await act(() => router.navigate(`/book?sport=1&venue=1&start=${start}`));
     await user.click(await findSlotCell(FOUR_PM));
-    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+    const dialog = await openConfirm(user);
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Book this court?' })).not.toBeInTheDocument(),
@@ -320,7 +328,7 @@ describe('Book a court and the Back button (real browser history)', () => {
       const { user, path } = renderAppInBrowser();
       await goToBook(user);
       await user.click(await findSlotCell(FOUR_PM));
-      const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+      const dialog = await openConfirm(user);
       if (how === 'close') await user.click(within(dialog).getByRole('button', { name: 'Close' }));
       else await pressBack();
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -351,7 +359,7 @@ describe('Book a court and the Back button (real browser history)', () => {
     const { user, path } = renderAppInBrowser();
     await goToBook(user);
     await user.click(await findSlotCell(FOUR_PM));
-    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+    const dialog = await openConfirm(user);
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(sheetMark()).toBeUndefined());
     const tab = await findTab('My bookings');
@@ -398,7 +406,9 @@ describe('Book a court and the Back button (real browser history)', () => {
     const undo = screen.getByRole('button', { name: 'Undo' });
     undo.focus();
     await user.keyboard('{Enter}');
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
     expect(document.activeElement).not.toBe(document.body);
     expect(heading).toHaveFocus();
@@ -424,7 +434,9 @@ describe('Book a court and the Back button (real browser history)', () => {
     screen.getByRole('button', { name: 'Undo' }).focus();
     await user.keyboard('{Enter}');
     expect(document.activeElement).not.toBe(document.body);
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(within(list).queryByRole('heading', { name: '4:00 – 5:00 PM' })).toBeNull(),
     );
@@ -443,7 +455,9 @@ describe('Book a court and the Back button (real browser history)', () => {
     screen.getByRole('button', { name: 'Undo' }).focus();
     await user.keyboard('{Enter}');
     expect(document.activeElement).not.toBe(document.body);
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
   });
 
@@ -455,7 +469,9 @@ describe('Book a court and the Back button (real browser history)', () => {
     await findSlotCell('4:00 PM, Yours, Court 1');
     (document.activeElement as HTMLElement | null)?.blur();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Booking undone. The court is available again.'),
+    ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
   });
 });

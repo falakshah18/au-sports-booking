@@ -265,6 +265,7 @@ async def test_the_desk_booking_is_not_held_up_by_a_new_notice(
             "venue_id": venue.id,
             "start_time": start.isoformat(),
             "end_time": (start + timedelta(hours=1)).isoformat(),
+            "companions": 0,
         },
     )
 

@@ -1,0 +1,25 @@
+# ADR-022: Ask for a Tentative Group Size, and Say "Available" Instead of "Free"
+
+- **Status:** Accepted (issue [#348](https://github.com/falakshah18/au-sports-booking/issues/348) and [#349](https://github.com/falakshah18/au-sports-booking/issues/349), 23 Dec 2026).
+- **Context:**
+  - The sports office wants to know how many people expect to play, not only how many courts were booked. The number is the student's tentative plan; nobody checks it at the gate.
+  - Students book a whole court for themselves and their friends ([ADR-014](./ADR-014-sports-office-feedback-dec-2026.md)), so the useful number is the party size: the booker plus companions.
+  - "Free" was being read as "no charge" as well as "not booked". The student and staff boards need one unambiguous word for an unoccupied, bookable slot.
+- **Decision:**
+  - **Every new booking records a party size.** `POST /bookings` and the desk `POST /admin/bookings/manual` require `companions`, a non-negative JSON integer. The stored `bookings.player_count` is `1 + companions`.
+  - **There is no sport-specific or "reasonable group" cap.** Any non-negative count is accepted up to `2,147,483,646` companions, the largest value whose `1 + companions` still fits PostgreSQL's `INTEGER`. This is a storage bound, not a judgement about how many people may play.
+  - **Old rows stay `NULL`.** Migration 0029 adds a nullable `player_count` with `CHECK (player_count IS NULL OR player_count >= 1)`. A booking made before 0029 has no headcount and is shown as "—", not guessed as one person.
+  - **The number is tentative.** The interface and downloads call it a tentative headcount or group size. It is never used for quota, capacity, access control or a refusal.
+  - **Staff see it where they need it.** The booking success screen, My bookings, the Today roster panel, History, the History CSV/Excel download and the usage-stats JSON/CSV/Excel show it. Staff Home shows today's summed tentative headcount. Analytics show total players by sport, court, hour, weekday and month; the totals show how many bookings recorded a headcount and the average party size over those bookings, and the sport and court breakdowns show their own averages. Names and emails are never added to the downloads.
+  - **The word is "Avl" in a grid cell and "Available" in a legend, panel or list.** No unoccupied slot says "Free". The API `state` remains `open` / `last`; only the visible wording changes.
+- **Consequences:**
+  - A client that omits `companions` gets `422 VALIDATION_ERROR`; there is no silent "unknown" path for new bookings. The frontend cannot enable the booking button until the student enters a number, and `0` means "just me".
+  - A student can enter a very large number. That is accepted by design; the number is tentative and only bounded by the integer column. If the office later wants a realistic cap, it is a product change, not a storage fix.
+  - Analytics averages use only bookings with a recorded headcount, so a range with many pre-0029 rows does not look like a range of solo players. The totals expose `reported_bookings` so the coverage is visible.
+  - Staff desk bookings need the same one extra field. The frontend has no desk-booking form today; the API type and the mock contract are ready for one.
+- **Alternatives considered:**
+  - *Optional `companions` with `NULL` for old and new clients.* Rejected: the office asked for the number on every booking, and an optional field would keep producing unknown rows.
+  - *Cap at 99 (or another small number).* Rejected: no sport rule supports a particular cap, and the issue asks for any non-negative count.
+  - *Store the total in a new `party_size` column.* Rejected: `player_count` is the existing, clear name and the total is always `1 + companions`; a second column could drift.
+  - *Use a `SMALLINT` or a check for a "sensible" maximum.* Rejected: it adds a product rule that was not requested.
+  - *Rename the API `open` state to `available`.* Rejected: the state is a stable API contract; only the visible label needed to change.

@@ -86,6 +86,16 @@ function Where({ sportName }: { sportName: string }) {
   return where ? <p className="text-[0.84375rem] text-slate">{where}</p> : null;
 }
 
+function GroupSize({ playerCount }: { playerCount: number | null }) {
+  if (playerCount == null) return null;
+  return (
+    <p className="text-[0.84375rem] text-slate">
+      Group size: {playerCount}{' '}
+      {playerCount === 1 ? 'person (just you)' : `people (you + ${playerCount - 1})`}
+    </p>
+  );
+}
+
 /** "CANCELLED BY OFFICE" (danger) / "CANCELLED" / "PLAYED" (slate). */
 function StatusLabel({ tone, children }: { tone: 'danger' | 'slate'; children: ReactNode }) {
   return (
@@ -101,7 +111,7 @@ function StatusLabel({ tone, children }: { tone: 'danger' | 'slate'; children: R
 }
 
 /**
- * The office's reason with a 2px AU Red rule; free text is quoted and signed "Sports office, 18
+ * The office's reason with a 2px AU Red rule; plain text is quoted and signed "Sports office, 18
  * Dec" (the day the office cancelled it, or "Sports office" when the booking has no date).
  */
 function OfficeReason({
@@ -168,8 +178,8 @@ export function UpcomingBookingRow({
       cancelLine = "Cancelling yourself is turned off. If you can't come, tell the sports office.";
     } else if (info.canCancel && !info.graceOnly && info.cancelUntil !== null) {
       cancelLine = info.untilStart
-        ? `Free cancellation any time before it starts at ${formatTime(info.cancelUntil)}`
-        : `Free cancellation until ${formatTime(info.cancelUntil)}`;
+        ? `Cancellation any time before it starts at ${formatTime(info.cancelUntil)}`
+        : `Cancellation until ${formatTime(info.cancelUntil)}`;
     } else if (info.graceOnly) {
       cancelLine = `Booked by mistake? You can still undo it until ${formatTime(info.undoUntil)}`;
     } else if (started) {
@@ -219,6 +229,7 @@ export function UpcomingBookingRow({
         {booking.sport_name}, {booking.venue_name}
       </p>
       <Where sportName={booking.sport_name} />
+      <GroupSize playerCount={booking.player_count} />
       {cancelLine && <p className="mt-1 text-[0.84375rem] text-slate">{cancelLine}</p>}
       {(canInvite || canCancel) && !cancelOpen && (
         <div className="flex flex-wrap gap-x-[22px]">
@@ -317,6 +328,7 @@ export function PastBookingRow({ booking, today }: { booking: Booking; today?: I
         {booking.sport_name}, {booking.venue_name}
       </p>
       <Where sportName={booking.sport_name} />
+      <GroupSize playerCount={booking.player_count} />
     </Row>
   );
 }

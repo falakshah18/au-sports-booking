@@ -121,13 +121,19 @@ describe('student booking', () => {
       venue_id: court.venue_id,
       start_time: open.start,
       end_time: open.end,
+      companions: 0,
     });
     expect(booking.status).toBe('CONFIRMED');
     expect(booking.capacity).toBe(1);
     expect(booking.spot_no).toBe(1);
     await expect(
       errorOf(
-        createBooking({ venue_id: court.venue_id, start_time: open.start, end_time: open.end }),
+        createBooking({
+          venue_id: court.venue_id,
+          start_time: open.start,
+          end_time: open.end,
+          companions: 0,
+        }),
       ),
     ).resolves.toEqual({ status: 409, code: 'ALREADY_BOOKED_THIS_SLOT' });
     const after = await getSlots(1);
@@ -143,7 +149,12 @@ describe('student booking', () => {
     const open = court.slots.find((slot) => slot.state === 'open')!;
     await expect(
       errorOf(
-        createBooking({ venue_id: court.venue_id, start_time: open.start, end_time: open.end }),
+        createBooking({
+          venue_id: court.venue_id,
+          start_time: open.start,
+          end_time: open.end,
+          companions: 0,
+        }),
       ),
     ).resolves.toEqual({ status: 409, code: 'SLOT_FULL' });
     const after = await getSlots(1);
@@ -158,7 +169,12 @@ describe('student booking', () => {
     const grid = await getSlots(1);
     const court = grid.venues.find((c) => c.slots.some((s) => s.state === 'open'))!;
     const open = court.slots.find((slot) => slot.state === 'open')!;
-    const input = { venue_id: court.venue_id, start_time: open.start, end_time: open.end };
+    const input = {
+      venue_id: court.venue_id,
+      start_time: open.start,
+      end_time: open.end,
+      companions: 0,
+    };
     await expect(errorOf(createBooking(input))).resolves.toEqual({
       status: 403,
       code: 'TERMS_NOT_ACCEPTED',

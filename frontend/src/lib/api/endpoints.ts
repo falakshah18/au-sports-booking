@@ -218,7 +218,7 @@ export const getSports = (opts?: RequestOpts) => apiFetch<BookableSport[]>('/spo
 export const getSlots = (sportId: number, date?: IsoDate, opts?: RequestOpts) =>
   apiFetch<SlotGrid>('/slots', { ...opts, query: { sport_id: sportId, date } });
 
-/** `GET /slots/summary?date=` — free slots of every active sport for one day (the sport tiles). */
+/** `GET /slots/summary?date=` — available slots of every active sport for one day (the sport tiles). */
 export const getSlotSummary = (date?: IsoDate, opts?: RequestOpts) =>
   apiFetch<SlotSummary>('/slots/summary', { ...opts, query: { date } });
 
@@ -270,11 +270,22 @@ export const cancelBooking = (bookingId: string, input: CancelBookingInput = {})
 /** [All staff] `GET /admin/home` */
 export const getStaffHome = (opts?: RequestOpts) => apiFetch<StaffHomeSummary>('/admin/home', opts);
 
-/** [All staff] `GET /admin/analytics?from_date=&to_date=` */
+/** [All staff] `GET /admin/analytics?from_date=&to_date=&format=` */
 export const getAnalytics = (
   params: { from_date: IsoDate; to_date: IsoDate },
   opts?: RequestOpts,
 ) => apiFetch<Analytics>('/admin/analytics', { ...opts, query: params });
+
+/** Download the CSV / Excel usage-stats report with the session cookie + server filename. */
+export async function downloadAnalyticsExport(
+  params: { from_date: IsoDate; to_date: IsoDate },
+  format: ExportFormat = 'csv',
+): Promise<DownloadedFile & { filename: string }> {
+  const file = await apiDownload('/admin/analytics', {
+    query: { ...params, format },
+  });
+  return { ...file, filename: file.filename ?? `au-sports-usage-stats.${format}` };
+}
 
 /* ───────────────────────────── Admin: Today & Bookings ───────────────────────────── */
 
