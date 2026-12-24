@@ -1,6 +1,8 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router';
+import { Sheet } from '@/components/ui/Sheet';
 import { RouteAnnouncer } from './RouteAnnouncer';
 
 // CSS imports are empty under Vitest (`css: false`), so the stylesheet is read from disk.
@@ -25,11 +27,46 @@ function Shell() {
       <main id="main">
         <Outlet />
       </main>
+      {/* Like the toasts: outside <main>, reached by Tab. */}
+      <div>
+        <button type="button">Undo</button>
+      </div>
     </>
   );
 }
 
 const h = (text: string) => () => <h1>{text}</h1>;
+
+/** Book a court in short: a court that opens a sheet with a field to type in. */
+function BoardWithSheet() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <h1>Book a court</h1>
+      <button type="button" onClick={() => setOpen(true)}>
+        4:00 PM, Court 1
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)} title="Book this court?">
+        <label>
+          How many people are coming with you?
+          <input type="number" />
+        </label>
+      </Sheet>
+    </>
+  );
+}
+
+/** A page that opens a sheet as it comes in: its focus trap takes focus in the same commit. */
+function OpensSheetAtOnce() {
+  return (
+    <>
+      <h1>Page with a sheet</h1>
+      <Sheet open onClose={() => {}} title="Before you start">
+        <p>Read this first.</p>
+      </Sheet>
+    </>
+  );
+}
 
 function setup(initial = '/a') {
   const router = createMemoryRouter(
@@ -41,6 +78,8 @@ function setup(initial = '/a') {
           { path: '/b', Component: h('Page B') },
           { path: '/c', Component: h('<b>Page C</b>') },
           { path: '/notitle', Component: () => <p>no heading</p>, handle: { title: 'Fallback' } },
+          { path: '/book', Component: BoardWithSheet },
+          { path: '/opens-sheet', Component: OpensSheetAtOnce },
           {
             path: '/login',
             Component: () => (
@@ -70,6 +109,13 @@ function setup(initial = '/a') {
 }
 
 const live = () => screen.getByRole('status');
+/** Follow a link as a tap does: focus on it, then the click; the navigation lands in act. */
+const follow = async (name: string) => {
+  const link = screen.getByRole('link', { name });
+  link.focus();
+  await act(() => Promise.resolve(fireEvent.click(link)));
+  return link;
+};
 const go = async (router: ReturnType<typeof setup>, to: string) => {
   await act(async () => {
     await router.navigate(to);
@@ -168,6 +214,66 @@ describe('RouteAnnouncer', () => {
     await go(router, '/b');
     expect(screen.getByLabelText('auto')).toHaveFocus();
     expect(live()).toHaveTextContent('Page B');
+  });
+
+  /*
+   * CI flake of BookPage.back.test.tsx (24 Dec 2026): a court tapped and the sheet's field typed
+   * in within the 150 ms the announcer waits, and the heading behind the sheet took focus and the
+   * keys, so the Book button never enabled; the same with Tab to the toast's Undo and Enter.
+   * Focus moves to the new page only if nothing has taken it since the navigation.
+   */
+  it('leaves focus in a sheet opened before the page settled, so typing goes to the sheet', async () => {
+    const router = setup();
+    await act(async () => {
+      await router.navigate('/book');
+    });
+    fireEvent.click(screen.getByRole('button', { name: '4:00 PM, Court 1' }));
+    const field = within(screen.getByRole('dialog', { name: 'Book this court?' })).getByLabelText(
+      'How many people are coming with you?',
+    );
+    field.focus(); // the student taps the field
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(field).toHaveFocus();
+    expect(live()).toHaveTextContent('Book a court');
+  });
+
+  it("leaves focus the student moved outside main meanwhile (Tab to the toast's Undo)", async () => {
+    setup();
+    await follow('b');
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    undo.focus();
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(undo).toHaveFocus();
+    expect(live()).toHaveTextContent('Page B');
+  });
+
+  it('never moves focus behind a sheet the new page opened as it came in', async () => {
+    const router = setup();
+    await go(router, '/opens-sheet');
+    const dialog = screen.getByRole('dialog', { name: 'Before you start' });
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    expect(live()).toHaveTextContent('Page with a sheet');
+  });
+
+  it('still moves focus from the link that was followed to the new heading', async () => {
+    setup();
+    const link = await follow('b');
+    expect(link).toHaveFocus(); // the page has not settled yet
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.getByRole('heading', { name: 'Page B' })).toHaveFocus();
+  });
+
+  it('still moves focus to the new heading when the focused control left with the old page', async () => {
+    const router = setup('/book');
+    screen.getByRole('button', { name: '4:00 PM, Court 1' }).focus();
+    await go(router, '/b');
+    expect(screen.getByRole('heading', { name: 'Page B' })).toHaveFocus();
   });
 
   it('renders heading text as plain text and trims long headings', async () => {
