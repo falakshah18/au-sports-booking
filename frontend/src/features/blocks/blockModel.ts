@@ -16,6 +16,7 @@ import type {
 import { charLength, cleanReason, visibleLength } from '@/lib/text';
 import {
   addDays,
+  formatDate,
   formatTime,
   hhmmToMinutes,
   istDateTime,
@@ -377,21 +378,13 @@ export interface BlockGroup {
   groupId: string | null;
   isSeries: boolean;
   /**
-   * Every day "Every day in this series" removes or changes: the API acts on every row of the
-   * recurrence group not ended yet (`_target_rows`), so a day moved on its own (its own card) is
-   * one of them. The card's own days for a one-off block.
+   * Every day `scope=series` removes or changes: the API acts on every row of the recurrence
+   * group not ended yet (`_target_rows`), the days on the group's other cards (moved on their
+   * own) included. The card's own days for a one-off block.
    */
   seriesDates: string[];
   /** The rows behind `seriesDates`, in date order (a one-off block: its own rows). */
   seriesIds: string[];
-  /**
-   * This card stands for its series: the card of the recurrence group with the most days (one
-   * card only, even on a tie). Only it sends "Every day" as `scope=series`. Another card of the
-   * group holds days moved on their own (two moved to the same new time are one card of two
-   * days): its "Every day" is its own days, sent one by one (round 4, staff-r3-2). False for a
-   * one-off block.
-   */
-  ownsSeries: boolean;
   weekdays: Weekday[];
   until: string;
   /** Undefined when the API doesn't send the count. */
@@ -444,7 +437,7 @@ export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
       add(key, block);
     }
   }
-  const cards: BlockGroup[] = [...groups.entries()]
+  return [...groups.entries()]
     .map(([key, rows]): BlockGroup => {
       const sorted = [...rows].sort(
         (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time) || a.venue_id - b.venue_id,
@@ -469,28 +462,12 @@ export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
         groupId: sorted[0].recurrence_group_id,
         isSeries: dates.length > 1,
         ...seriesOf(sorted, ofSeries),
-        ownsSeries: false,
         weekdays: [...new Set(dates.map(weekdayOf))].sort(),
         until: dates[dates.length - 1],
         cancelledStudents: counts.length ? counts.reduce((a, b) => a + b, 0) : undefined,
       };
     })
     .sort((a, b) => Date.parse(a.rows[0].start_time) - Date.parse(b.rows[0].start_time));
-  // The series' own card: most days, then the latest last day, then the earliest start.
-  const owners = new Map<string, BlockGroup>();
-  for (const card of cards) {
-    if (!card.groupId) continue;
-    const best = owners.get(card.groupId);
-    if (
-      !best ||
-      card.dates.length > best.dates.length ||
-      (card.dates.length === best.dates.length && card.until > best.until)
-    ) {
-      owners.set(card.groupId, card);
-    }
-  }
-  for (const card of owners.values()) card.ownsSeries = true;
-  return cards;
 }
 
 /** `seriesDates` and `seriesIds` of a card: every row of its recurrence group in the list. */
@@ -555,30 +532,72 @@ export function editChanges(
 }
 
 /**
- * "Every day in this series (13 days, including 1 changed on its own)": the days the API will
- * remove or change, the days moved on their own (other cards) named apart (round 3b). On a card of
- * days moved on their own, "Every day on this card (2 days)": those are all it acts on (round 4).
+ * Which days an edit or a removal acts on: the card's first day ("Only Mon 28 Dec"), every day of
+ * the card ("Every day on this card"), or every day of its series, other cards included ("The
+ * whole series"). One rule for every card (review of #354, round 5): no card is taken for "the
+ * series" by guessing which one holds the original days (round 4 took the one with the most
+ * days, and once the moved days outnumbered the rest it changed the untouched days too and
+ * called them "changed on their own"; staff-r4-2, r4-4, r4-5).
  */
-export function everyDayLabel(group: BlockGroup): string {
-  if (!group.ownsSeries) return `Every day on this card (${group.dates.length} days)`;
-  const days = group.seriesDates.length;
-  const apart = group.seriesDates.filter((d) => !group.dates.includes(d)).length;
-  const extra =
-    apart === 0 ? '' : `, including ${apart} changed on ${apart === 1 ? 'its' : 'their'} own`;
-  return `Every day in this series (${days} days${extra})`;
+export type ScopeChoice = 'day' | 'all' | 'series';
+
+/** A series whose days are on more than one card (some moved to another time or reason). */
+function isSplit(group: BlockGroup): boolean {
+  return group.groupId !== null && group.seriesIds.length > group.rows.length;
+}
+
+/**
+ * The choices a card offers, in order, each with the number of days the server will act on.
+ * None for a one-off block. A series on one card: "Only <first day>" and "Every day in this series
+ * (N days)". A split series, on each of its cards: "Only <first day>" (and "Every day on this card
+ * (N days)" when the card has more than one), and "The whole series (M days, including K on other
+ * cards)", the only one that sends `scope=series`.
+ */
+export function scopeOptions(
+  group: BlockGroup,
+): Array<{ value: ScopeChoice; label: string; days: number }> {
+  const split = isSplit(group);
+  if (!group.isSeries && !split) return [];
+  const days = group.dates.length;
+  const options: Array<{ value: ScopeChoice; label: string; days: number }> = [
+    { value: 'day', label: `Only ${formatDate(group.dates[0])}`, days: 1 },
+  ];
+  if (group.isSeries) {
+    options.push({
+      value: 'all',
+      label: split
+        ? `Every day on this card (${days} days)`
+        : `Every day in this series (${days} days)`,
+      days,
+    });
+  }
+  if (split) {
+    const all = group.seriesDates.length;
+    const elsewhere = group.seriesDates.filter((d) => !group.dates.includes(d)).length;
+    options.push({
+      value: 'series',
+      label: `The whole series (${all} days${elsewhere ? `, including ${elsewhere} on other cards` : ''})`,
+      days: all,
+    });
+  }
+  return options;
+}
+
+/** Edit starts on the card's own days ("Every day …" when it has several), never a split series. */
+export function defaultEditChoice(group: BlockGroup): ScopeChoice {
+  return group.isSeries ? 'all' : 'day';
 }
 
 /**
  * What "Remove" sends: the rows of `targetsFor`, except that a whole series lists every row of the
  * card as an anchor, in order, so a series is still removed when its first row is already gone
  * (another Admin removed only that day; the API answers 404 for a missing anchor). Then the rows
- * of days moved on their own (other cards of the series): "Every day" counts them, and the API
- * removes them with the rest, so one of them still anchors the removal if the card's rows are all
- * gone (round 3b).
+ * of the series' other cards: the API removes them with the rest, so one of them still anchors the
+ * removal if the card's rows are all gone (round 3b).
  */
 export function removalTargetsFor(
   group: BlockGroup,
-  choice: 'day' | 'all',
+  choice: ScopeChoice,
 ): { ids: string[]; scope: BlockScope } {
   const target = targetsFor(group, choice);
   if (target.scope !== 'series') return target;
@@ -587,22 +606,20 @@ export function removalTargetsFor(
 }
 
 /**
- * Which rows/scope an edit or a removal sends for a card (see blockModel.groupBlocks). `series`
- * only for "Every day" on a real series card: a card that is not a series sends each of its rows
- * on its own, even when they belong to a series. That is a day of a series moved on its own (its
- * own card), or a series down to its last day; with `series` the API acted on every day of the
- * series still to come (review of #354, round 3, staff-r2-5).
+ * Which rows/scope an edit or a removal sends for a card (see `scopeOptions`). `series` only for
+ * "The whole series", or "Every day in this series" on a series that is all on this card. Anything
+ * else sends the card's rows one by one, even when they belong to a series: with `series` the API
+ * acts on every day of the series still to come (review of #354, round 3, staff-r2-5; round 5).
  */
 export function targetsFor(
   group: BlockGroup,
-  choice: 'day' | 'all',
+  choice: ScopeChoice,
 ): { ids: string[]; scope: BlockScope } {
-  if (!group.isSeries) return { ids: group.rows.map((r) => r.id), scope: 'single' };
-  if (choice === 'all') {
-    // Days moved on their own (not the series' own card): those days only (round 4).
-    return group.ownsSeries
-      ? { ids: [group.rows[0].id], scope: 'series' }
-      : { ids: group.rows.map((r) => r.id), scope: 'single' };
+  const own = { ids: group.rows.map((r) => r.id), scope: 'single' as const };
+  if (choice === 'series' && group.groupId !== null) {
+    return { ids: [group.rows[0].id], scope: 'series' };
   }
+  if (!group.isSeries) return own;
+  if (choice === 'all') return isSplit(group) ? own : { ids: [group.rows[0].id], scope: 'series' };
   return { ids: group.nextRows.map((r) => r.id), scope: 'single' };
 }

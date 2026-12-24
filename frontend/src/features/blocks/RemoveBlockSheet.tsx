@@ -1,32 +1,27 @@
 import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Banner, Button, Radio, RadioGroup, Sheet, useToast } from '@/components/ui';
-import { formatDate } from '@/lib/time';
 import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   blockErrorText,
   compactHhmmRange,
   courtsLabel,
-  everyDayLabel,
   removalTargetsFor,
+  scopeOptions,
   type BlockGroup,
+  type ScopeChoice,
 } from './blockModel';
 import { PartialRemovalError, useDeleteBlocks, type BlockRemoval } from './queries';
 
 /** "Remove block?" — one day or the whole series. Cancelled bookings stay cancelled. */
 export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClose: () => void }) {
   const toast = useToast();
-  const [choice, setChoice] = useState<'day' | 'all'>('day');
+  const [choice, setChoice] = useState<ScopeChoice>('day');
+  const options = scopeOptions(group);
   const remove = useDeleteBlocks();
   const flight = useSingleFlight(remove.isPending);
-  // "Every day" is every day of the series the API removes, days moved on their own included.
-  const days = !group.isSeries
-    ? group.dates.length
-    : choice === 'all'
-      ? group.ownsSeries
-        ? group.seriesDates.length
-        : group.dates.length
-      : 1;
+  // The days the API removes for the choice ("The whole series": its other cards' days too).
+  const days = options.find((o) => o.value === choice)?.days ?? group.dates.length;
 
   /**
    * Every row is gone once the removal succeeds: rows already removed (another device, someone
@@ -82,20 +77,17 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
       }
     >
       <div className="flex flex-col gap-4">
-        {group.isSeries && (
+        {options.length > 0 && (
           <RadioGroup legend="Which days?">
-            <Radio
-              name="remove-scope"
-              label={`Only ${formatDate(group.dates[0])}`}
-              checked={choice === 'day'}
-              onChange={() => setChoice('day')}
-            />
-            <Radio
-              name="remove-scope"
-              label={everyDayLabel(group)}
-              checked={choice === 'all'}
-              onChange={() => setChoice('all')}
-            />
+            {options.map((option) => (
+              <Radio
+                key={option.value}
+                name="remove-scope"
+                label={option.label}
+                checked={choice === option.value}
+                onChange={() => setChoice(option.value)}
+              />
+            ))}
           </RadioGroup>
         )}
         <p className="text-ink">

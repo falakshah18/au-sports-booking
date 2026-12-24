@@ -10,15 +10,17 @@ import {
   blockReasonError,
   conflictButtonLabel,
   courtsLabel,
+  defaultEditChoice,
   editChanges,
-  everyDayLabel,
   longShortDate,
   previewRefuses,
   reasonCounter,
+  scopeOptions,
   targetsFor,
   weekdaysPhrase,
   type BlockGroup,
   type BlockRules,
+  type ScopeChoice,
 } from './blockModel';
 import { PANEL_ACTIONS } from './BlockPanel';
 import { ClashSummary } from './ClashSummary';
@@ -84,7 +86,9 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   const [start, setStart] = useState(group.start);
   const [end, setEnd] = useState(group.end);
   const [reason, setReason] = useState(group.reason);
-  const [choice, setChoice] = useState<'day' | 'all'>('all');
+  // The card's own days to start with; the whole of a split series only when picked (round 5).
+  const [choice, setChoice] = useState<ScopeChoice>(() => defaultEditChoice(group));
+  const options = scopeOptions(group);
   const update = useUpdateBlocks();
 
   const timesError =
@@ -101,7 +105,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   const target = useDebouncedValue(liveTarget);
   const preview = useBlockUpdatePreview(target);
   // A failed check stays failed while it is checked again on its own (see useNewBlock, round 4).
-  const checkFailure = useLoadError(preview);
+  const checkFailure = useLoadError(preview, JSON.stringify(target));
   const previewError = preview.error ?? checkFailure;
   const previewData = previewError ? undefined : preview.data;
   const count = previewData?.affected_bookings_count ?? 0;
@@ -194,20 +198,17 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         </div>
       </dl>
 
-      {group.isSeries && (
+      {options.length > 0 && (
         <RadioGroup legend="Change which days?">
-          <Radio
-            name="edit-scope"
-            label={everyDayLabel(group)}
-            checked={choice === 'all'}
-            onChange={() => changed(setChoice, 'all')}
-          />
-          <Radio
-            name="edit-scope"
-            label={`Only ${formatDate(group.dates[0])}`}
-            checked={choice === 'day'}
-            onChange={() => changed(setChoice, 'day')}
-          />
+          {options.map((option) => (
+            <Radio
+              key={option.value}
+              name="edit-scope"
+              label={option.label}
+              checked={choice === option.value}
+              onChange={() => changed(setChoice, option.value)}
+            />
+          ))}
         </RadioGroup>
       )}
 

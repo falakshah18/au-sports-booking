@@ -151,4 +151,33 @@ describe.each(cases)('$page: the load fails, then loads again on its own', (c) =
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(document.activeElement).not.toBe(retry);
   });
+
+  it('another page and back while it loads again: loading, not the earlier error (round 5)', async () => {
+    let fail = true;
+    server.use(
+      http.get(api(c.endpoint), async ({ request }) => {
+        const format = new URL(request.url).searchParams.get('format');
+        if (format && format !== 'json') return undefined;
+        if (fail) {
+          return HttpResponse.json(
+            { error_code: 'INTERNAL_ERROR', message: 'Something went wrong', request_id: 'r' },
+            { status: 500 },
+          );
+        }
+        await delay(400);
+        return undefined;
+      }),
+    );
+    const { router } = renderApp(c.path, { persona: c.persona });
+    await screen.findByText(c.notice, undefined, { timeout: 10_000 });
+    const away = c.path === '/admin' ? '/admin/today' : '/admin';
+    await act(() => router.navigate(away));
+    await waitFor(() => expect(screen.queryByText(c.notice)).toBeNull());
+    fail = false;
+    await act(() => router.navigate(c.path));
+    for (let n = 0; n < 3; n += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      expect(screen.queryByText(c.notice)).toBeNull();
+    }
+  });
 });

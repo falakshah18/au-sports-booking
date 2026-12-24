@@ -97,7 +97,10 @@ export default function VerificationsPage() {
   // Nothing loaded yet: never say "No one is waiting" or "all caught up" (raters, 22 Dec 2026: it
   // showed while the badge said 22).
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const listLoadError = useLoadError(listQuery);
+  const listLoadError = useLoadError(
+    listQuery,
+    JSON.stringify(paramsFor(filter, deferredQuery, page)),
+  );
   // Nothing to load while the list has a load error: the waiting queue is the same request on the
   // default view, so it counted as loading during a retry or a poll and swapped the notice for
   // the skeleton (phones: the whole page; round 4, staff-r3-1).
@@ -169,7 +172,25 @@ export default function VerificationsPage() {
   // Phones: the list and a student are two views of one page. A student opens at the top (not at
   // the list's scroll position), and going back puts the list where it was (raters, 22 Dec 2026).
   const listScroll = useRef(0);
+
+  // The admin's own moves (a row, Previous/Next, a filter, a search, a page, "Select several"),
+  // counted when a decision is sent: one that settles after a move must not move the panel on
+  // (round 4, staff-r3-4). Counted, not compared with `selectedId`, which goes stale: a search
+  // that hides the student picked shows the first match instead, and comparing with it stopped
+  // the move after deciding that match, so focus fell to <body> (round 5, staff-r4-1).
+  const moves = useRef(0);
+  const movesAtDecision = useRef(new Map<string, number>());
+  const moved = () => {
+    moves.current += 1;
+  };
+  /** No move by the admin since the decision on this student was sent. */
+  function stillOpen(decidedId: string) {
+    const at = movesAtDecision.current.get(decidedId);
+    return at === undefined || at === moves.current;
+  }
+
   function select(id: string) {
+    moved();
     if (!isDesktop) listScroll.current = window.scrollY;
     setSelectedId(id);
     setMobileList(false);
@@ -182,25 +203,9 @@ export default function VerificationsPage() {
     let next = selectedIndex + delta;
     if (wrap) next = (next + students.length) % students.length;
     if (next < 0 || next >= students.length) return;
+    moved();
     setSelectedId(students[next].id);
     setFocusReviewId(students[next].id);
-  }
-
-  // What the admin has open now, for a decision that settles later (round 4, staff-r3-4): its
-  // callbacks come from the render that sent it.
-  const selectionView = `${filter}|${deferredQuery}|${page}`;
-  const openNow = useRef({ selectedId, view: selectionView });
-  useEffect(() => {
-    openNow.current = { selectedId, view: selectionView };
-  });
-  /**
-   * Whether the decided student is still the one open: no other student picked (a row, Previous
-   * or Next) and no other filter, search or page since the decision was sent.
-   */
-  function stillOpen(decidedId: string) {
-    const now = openNow.current;
-    if (now.view !== selectionView) return false;
-    return now.selectedId === null || now.selectedId === decidedId;
   }
 
   /**
@@ -234,7 +239,10 @@ export default function VerificationsPage() {
         ref={selectSeveralRef}
         variant="secondary"
         leadingIcon={ListChecks}
-        onClick={() => setSelecting(true)}
+        onClick={() => {
+          moved();
+          setSelecting(true);
+        }}
       >
         Select several
       </Button>
@@ -285,6 +293,7 @@ export default function VerificationsPage() {
     <QueueList
       filter={filter}
       onFilter={(f) => {
+        moved();
         setFilter(f);
         setPage(1);
         setSelectedId(null);
@@ -296,6 +305,7 @@ export default function VerificationsPage() {
       counts={counts}
       query={query}
       onQuery={(q) => {
+        moved();
         setQuery(q);
         setPage(1);
         setFocusReviewId(null);
@@ -306,6 +316,7 @@ export default function VerificationsPage() {
       pageSize={PAGE_SIZE}
       total={total}
       onPage={(p) => {
+        moved();
         setPage(p);
         setSelectedId(null);
         setFocusReviewId(null);
@@ -333,7 +344,10 @@ export default function VerificationsPage() {
         today={today}
         onPrevious={() => step(-1)}
         onNext={() => step(1, !isDesktop)}
-        onDeciding={(id) => ownDecisions.current.add(id)}
+        onDeciding={(id) => {
+          ownDecisions.current.add(id);
+          movesAtDecision.current.set(id, moves.current);
+        }}
         onDecided={() => openNextAfterDecision(selected.id)}
         onKeep={() => {
           if (stillOpen(selected.id)) setSelectedId(selected.id);
@@ -432,7 +446,10 @@ export default function VerificationsPage() {
         setMobileList(true);
         focusNext('row');
       }}
-      onSelectSeveral={() => setSelecting(true)}
+      onSelectSeveral={() => {
+        moved();
+        setSelecting(true);
+      }}
       selectSeveralRef={selectSeveralRef}
       titleRef={titleRef}
     />

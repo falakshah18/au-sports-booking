@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mockNow } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
@@ -194,5 +195,59 @@ describe('a decision that lands after another student was opened', () => {
     // Page 2 is empty now: page 1 opens, and focus is not left on the page.
     await screen.findByText('Student 1 of 25', undefined, { timeout: 5000 });
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  });
+});
+
+/*
+ * Round 5 (staff-r4-1): the round-4 check compared the decided student with `selectedId`, which
+ * goes stale: a row picked, then a search that hides them, shows the first match instead. After
+ * deciding that student, focus fell to <body>, and a 409 "new photos" no longer kept them open.
+ */
+describe('a decision on the student shown after a search hid the one picked', () => {
+  async function pickDiyaThenSearch(query: string) {
+    viewport(1440);
+    const app = renderApp('/admin/verifications', { persona: 'admin' });
+    await screen.findByRole('heading', { level: 2, name: 'Riya Shah' });
+    const list = screen.getByRole('region', { name: 'Students' });
+    await app.user.click(within(list).getByRole('button', { name: /Diya Joshi/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Diya Joshi' });
+    await app.user.type(screen.getByRole('searchbox', { name: 'Search name or email' }), query);
+    await screen.findByRole('heading', { level: 2, name: 'Riya Shah' }, { timeout: 5000 });
+    return app;
+  }
+
+  it('approved: focus goes to the next match’s name', async () => {
+    const { user } = await pickDiyaThenSearch('sha');
+    await user.click(screen.getByRole('button', { name: 'Approve ID' }));
+    expect(await screen.findByText('Approved. Riya will get an email.')).toBeInTheDocument();
+    await waitFor(() => {
+      const active = document.activeElement;
+      expect(active?.tagName).toBe('H2');
+      expect(active?.id).toBe('review-student-name');
+    });
+    expect(screen.queryByRole('heading', { level: 2, name: 'Riya Shah' })).toBeNull();
+  });
+
+  it('approved, the only match: focus goes to the page heading, never <body>', async () => {
+    const { user } = await pickDiyaThenSearch('shah');
+    await user.click(screen.getByRole('button', { name: 'Approve ID' }));
+    expect(await screen.findByText('Approved. Riya will get an email.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'ID checks' })).toHaveFocus(),
+    );
+  });
+
+  it('409 "new photos": the student stays open to look again', async () => {
+    const { user } = await pickDiyaThenSearch('sha');
+    const riya = db.users.find((u) => u.id === 'u-riya')!;
+    riya.id_card_uploaded_at = new Date(mockNow().getTime() + 60_000).toISOString();
+    await user.click(screen.getByRole('button', { name: 'Approve ID' }));
+    expect(
+      await screen.findByText(
+        'This student has sent new photos since you opened them. Please look again.',
+      ),
+    ).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.getByRole('heading', { level: 2, name: 'Riya Shah' })).toBeInTheDocument();
   });
 });

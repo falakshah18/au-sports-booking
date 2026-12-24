@@ -117,7 +117,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
   const range = chartRange(today);
   const analytics = useAnalytics({ from_date: range.from, to_date: range.to });
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const analyticsError = useLoadError(analytics);
+  const analyticsError = useLoadError(analytics, `${range.from}|${range.to}`);
   const headingId = useId();
 
   let body: ReactNode;

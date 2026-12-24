@@ -55,8 +55,8 @@ export default function BlocksPage() {
     { enabled: showPast },
   );
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const upcomingError = useLoadError(upcoming);
-  const pastError = useLoadError(past);
+  const upcomingError = useLoadError(upcoming, rules.today);
+  const pastError = useLoadError(past, rules.today);
   const serverNow = rules.serverTime ? Date.parse(rules.serverTime) : undefined;
   const groups = groupBlocks(
     (upcoming.data ?? []).filter(

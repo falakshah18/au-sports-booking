@@ -195,7 +195,7 @@ export default function HistoryPage() {
   // A reversed custom range is never sent (the API would answer 422): it is flagged instead.
   const history = useHistory(params, { enabled: !rangeError });
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const historyError = useLoadError(history);
+  const historyError = useLoadError(history, JSON.stringify(params));
   const pages = history.data?.pages ?? [];
   const rows = pages.flatMap((p) => p.items);
   const total = pages[0]?.total ?? 0;
@@ -426,9 +426,12 @@ export default function HistoryPage() {
           action={
             <RetryButton
               onRetry={() => history.refetch()}
-              // The bookings it loaded, where the notice was: the h1 is above all the filters,
-              // and a phone scrolled to the top (round 4). Nothing found: the h1.
-              focusTarget={() => tbodyRef.current?.closest('table') ?? null}
+              // The first booking it loaded, where the notice was, as "Show more" does for the rows
+              // it adds: the h1 is above all the filters (round 4). Not the table: focusable, it
+              // caught every click in a cell (round 5, staff-r4-3). Nothing found: the h1.
+              focusTarget={() =>
+                tbodyRef.current?.rows[0]?.querySelector<HTMLElement>('button, a') ?? null
+              }
             />
           }
         />

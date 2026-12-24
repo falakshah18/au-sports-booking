@@ -1,5 +1,12 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { IconButton } from '@/components/ui';
 
 /**
@@ -53,22 +60,24 @@ export function BlockPanel({
     };
   }, [returnFocusTo, fallbackFocusTo]);
 
-  useEffect(() => {
-    function onKeyDown(event: globalThis.KeyboardEvent) {
-      // Not while a sheet is open over the page (Remove, a confirm): its Escape closes the sheet
-      // only, and this panel keeps what was typed (round 4, staff-r3-5). The sheet's own
-      // listener may run after this one, so the open sheet is looked for, not only the event.
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (document.querySelector('[aria-modal="true"]')) return;
-      event.preventDefault();
-      onClose();
-    }
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  /**
+   * Escape closes the panel only when it comes from inside it (focus in the panel) and nothing in
+   * it used the key. It took every Escape on the page: one that closed the Remove sheet (round 4,
+   * staff-r3-5) or the user menu (round 5, staff-r4-6) closed the panel too, and what was typed
+   * was lost. A sheet opened from inside is a portal: its keys are not the panel's either.
+   */
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+    event.preventDefault();
+    onClose();
+  }
 
   return (
+    // The keys of the panel's own controls bubble here; it is not a control itself.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <section
+      onKeyDown={onKeyDown}
       aria-labelledby={titleId}
       className="rounded-au border border-line bg-white p-5 shadow-sm"
     >

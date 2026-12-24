@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Block } from '@/lib/api/types';
-import { everyDayLabel, groupBlocks, removalTargetsFor, targetsFor } from './blockModel';
+import {
+  defaultEditChoice,
+  groupBlocks,
+  removalTargetsFor,
+  scopeOptions,
+  targetsFor,
+} from './blockModel';
 
 /*
  * Review of #354, round 3 (staff-r2-5, already on main): a day of a series moved on its own gets
@@ -69,10 +75,11 @@ describe('the card of a day moved on its own acts on that card only', () => {
     expect(removalTargetsFor(moved, 'day')).toEqual({ ids: ['m1', 'm2'], scope: 'single' });
   });
 
-  it('"Every day" on the real series card still sends the series', () => {
+  it('"The whole series" on any card of it sends the series (round 5)', () => {
     expect(main.isSeries).toBe(true);
-    expect(targetsFor(main, 'all').scope).toBe('series');
-    expect(removalTargetsFor(main, 'all').scope).toBe('series');
+    expect(targetsFor(main, 'series').scope).toBe('series');
+    expect(removalTargetsFor(main, 'series').scope).toBe('series');
+    expect(targetsFor(moved, 'series')).toEqual({ ids: ['m1'], scope: 'series' });
   });
 });
 
@@ -91,11 +98,14 @@ describe('what "Every day" covers (round 3b)', () => {
 });
 
 /*
- * Round 4 (staff-r3-2, staff-r3-6): two days moved to the same new time make one card of two
- * days. It looked like a series, so "Every day" sent `scope=series` and changed or removed the
- * whole series, and its label called the untouched days "changed on their own".
+ * Round 5 (staff-r4-2, r4-4, r4-5): round 4 made the card with the most days "the series". Once
+ * the days moved to one new time outnumbered the untouched ones, the moved card was the series:
+ * its "Every day" (the edit's default) also changed the untouched day, and called that day
+ * "changed on its own". There is no telling which card holds the original days, so no card is
+ * "the series" now: "Every day" is always that card's own days, and a split series offers "The
+ * whole series" on every card, as a choice of its own.
  */
-describe('a card of two days moved to the same new time', () => {
+describe('a series split over several cards (round 5)', () => {
   const at = (id: string, date: string, start: string, end: string, venue = 1) =>
     row({
       id,
@@ -105,46 +115,80 @@ describe('a card of two days moved to the same new time', () => {
       start_time: `${date}T${start}:00+05:30`,
       end_time: `${date}T${end}:00+05:30`,
     });
+  // Mon 28 and Tue 29 Dec moved to 7-8 PM one by one; Wed 30 Dec untouched at 6-7 PM.
   const cards = groupBlocks([
-    at('a1', '2026-12-11', '18:00', '19:00'),
-    at('a2', '2026-12-14', '18:00', '19:00'),
-    at('a3', '2026-12-18', '18:00', '19:00'),
-    at('b1', '2026-12-16', '19:00', '20:00'),
-    at('b2', '2026-12-21', '19:00', '20:00'),
+    at('m1', '2026-12-28', '19:00', '20:00'),
+    at('m2', '2026-12-29', '19:00', '20:00'),
+    at('u1', '2026-12-30', '18:00', '19:00'),
   ]);
-  const series = cards.find((g) => g.start === '18:00')!;
   const movedDays = cards.find((g) => g.start === '19:00')!;
+  const untouched = cards.find((g) => g.start === '18:00')!;
+  const labels = (g: typeof movedDays) => scopeOptions(g).map((o) => o.label);
 
-  it('only the card with the most days is the series', () => {
-    expect(series.ownsSeries).toBe(true);
-    expect(movedDays.ownsSeries).toBe(false);
-    expect(movedDays.isSeries).toBe(true);
-  });
-
-  it('"Every day" on the moved days sends their own rows, one by one', () => {
-    expect(targetsFor(movedDays, 'all')).toEqual({ ids: ['b1', 'b2'], scope: 'single' });
-    expect(removalTargetsFor(movedDays, 'all')).toEqual({ ids: ['b1', 'b2'], scope: 'single' });
-    expect(targetsFor(movedDays, 'day')).toEqual({ ids: ['b1'], scope: 'single' });
-  });
-
-  it('the series card still sends the series', () => {
-    expect(targetsFor(series, 'all')).toEqual({ ids: ['a1'], scope: 'series' });
-  });
-
-  it('labels: the moved days count their own days; the series names the days moved', () => {
-    expect(everyDayLabel(movedDays)).toBe('Every day on this card (2 days)');
-    expect(everyDayLabel(series)).toBe(
-      'Every day in this series (5 days, including 2 changed on their own)',
-    );
-  });
-
-  it('a series whose cards have as many days each: one of them, always the same, is the series', () => {
-    const tie = groupBlocks([
-      at('c1', '2026-12-11', '18:00', '19:00'),
-      at('c2', '2026-12-14', '18:00', '19:00'),
-      at('d1', '2026-12-16', '19:00', '20:00'),
-      at('d2', '2026-12-21', '19:00', '20:00'),
+  it('the two moved days: only the first, their own two, or the whole series', () => {
+    expect(labels(movedDays)).toEqual([
+      'Only Mon 28 Dec',
+      'Every day on this card (2 days)',
+      'The whole series (3 days, including 1 on other cards)',
     ]);
-    expect(tie.filter((g) => g.ownsSeries)).toHaveLength(1);
+    expect(scopeOptions(movedDays).map((o) => o.days)).toEqual([1, 2, 3]);
+  });
+
+  it('the untouched day: only that day, or the whole series', () => {
+    expect(labels(untouched)).toEqual([
+      'Only Wed 30 Dec',
+      'The whole series (3 days, including 2 on other cards)',
+    ]);
+  });
+
+  it('no label calls any day "changed on its own"', () => {
+    expect([...labels(movedDays), ...labels(untouched)].join(' ')).not.toMatch(/changed/);
+  });
+
+  it('"Every day on this card" sends its own rows one by one; only "The whole series" sends the series', () => {
+    expect(targetsFor(movedDays, 'all')).toEqual({ ids: ['m1', 'm2'], scope: 'single' });
+    expect(removalTargetsFor(movedDays, 'all')).toEqual({ ids: ['m1', 'm2'], scope: 'single' });
+    expect(targetsFor(movedDays, 'day')).toEqual({ ids: ['m1'], scope: 'single' });
+    expect(targetsFor(untouched, 'day')).toEqual({ ids: ['u1'], scope: 'single' });
+    expect(targetsFor(untouched, 'series')).toEqual({ ids: ['u1'], scope: 'series' });
+    expect(removalTargetsFor(untouched, 'series')).toEqual({
+      ids: ['u1', 'm1', 'm2'],
+      scope: 'series',
+    });
+  });
+
+  it('the edit starts on the card’s own days, never the whole series', () => {
+    expect(defaultEditChoice(movedDays)).toBe('all');
+    expect(defaultEditChoice(untouched)).toBe('day');
+  });
+
+  it('the same whichever card has more days (3 untouched, 2 moved)', () => {
+    const more = groupBlocks([
+      at('a1', '2026-12-11', '18:00', '19:00'),
+      at('a2', '2026-12-14', '18:00', '19:00'),
+      at('a3', '2026-12-18', '18:00', '19:00'),
+      at('b1', '2026-12-16', '19:00', '20:00'),
+      at('b2', '2026-12-21', '19:00', '20:00'),
+    ]);
+    for (const card of more) {
+      expect(scopeOptions(card).at(-1)!.label).toMatch(/^The whole series \(5 days, including/);
+      expect(targetsFor(card, 'all').scope).toBe('single');
+    }
+  });
+
+  it('a series on one card keeps "Every day in this series", sent as the series', () => {
+    const [whole] = groupBlocks([
+      at('w1', '2026-12-28', '18:00', '19:00'),
+      at('w2', '2026-12-29', '18:00', '19:00'),
+    ]);
+    expect(labels(whole)).toEqual(['Only Mon 28 Dec', 'Every day in this series (2 days)']);
+    expect(targetsFor(whole, 'all')).toEqual({ ids: ['w1'], scope: 'series' });
+    expect(defaultEditChoice(whole)).toBe('all');
+  });
+
+  it('a one-off block offers no choice', () => {
+    const [once] = groupBlocks([row({ id: 'o', recurrence_group_id: null })]);
+    expect(scopeOptions(once)).toEqual([]);
+    expect(targetsFor(once, defaultEditChoice(once))).toEqual({ ids: ['o'], scope: 'single' });
   });
 });

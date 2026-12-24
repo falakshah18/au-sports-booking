@@ -116,4 +116,46 @@ describe('RetryButton', () => {
     await user.dblClick(screen.getByRole('button', { name: 'Try again' }));
     expect(retry).toHaveBeenCalledTimes(1);
   });
+
+  it('a target that was not focusable is so only until focus leaves it (round 5)', async () => {
+    // A table or a list made focusable for good caught every later click inside it, and the next
+    // Tab went back to its first row (staff-r4-3).
+    function Results() {
+      const [failed, setFailed] = useState(true);
+      return (
+        <main id="main">
+          <h1>History</h1>
+          <h2 id="own" tabIndex={-1}>
+            Charts
+          </h2>
+          <div id="results">
+            {failed ? (
+              <RetryButton
+                onRetry={() => {
+                  setFailed(false);
+                  return Promise.resolve({ isError: false });
+                }}
+                focusTarget={() => document.getElementById('results')}
+              />
+            ) : (
+              <p>The rows</p>
+            )}
+          </div>
+          <input aria-label="Elsewhere" />
+        </main>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Results />);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    const results = document.getElementById('results')!;
+    await waitFor(() => expect(results).toHaveFocus());
+    expect(results).toHaveAttribute('tabindex', '-1');
+    await user.click(screen.getByRole('textbox', { name: 'Elsewhere' }));
+    expect(results).not.toHaveAttribute('tabindex');
+    await user.click(screen.getByText('The rows'));
+    expect(results).not.toHaveFocus();
+    // A target that was focusable already keeps its tabindex.
+    expect(screen.getByRole('heading', { name: 'Charts' })).toHaveAttribute('tabindex', '-1');
+  });
 });

@@ -53,7 +53,7 @@ export function useNewBlock(
   // A failed check stays failed while TanStack checks the same times again on its own (back
   // online, back to the tab): the previous times' check (keepPreviousData) showed instead, then the
   // failure again (round 4). A failed refresh of a check that worked still shows its error.
-  const checkFailure = useLoadError(preview);
+  const checkFailure = useLoadError(preview, JSON.stringify(debouncedInput));
   const previewError = previewable ? (preview.error ?? checkFailure) : null;
   const previewData = previewable && !previewError ? preview.data : undefined;
 

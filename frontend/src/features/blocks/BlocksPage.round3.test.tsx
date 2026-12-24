@@ -344,10 +344,11 @@ describe('the card of a series day moved on its own (staff-r2-5)', () => {
         .map((b) => b.block_date),
     ).size;
   }
-  const everyDay = (days: number) =>
-    new RegExp(`^Every day in this series \\(${days} days, including 1 changed on its own\\)$`);
+  // Round 5: the whole of a split series is a choice of its own, on every card of it.
+  const wholeSeries = (days: number, elsewhere: number) =>
+    `The whole series (${days} days, including ${elsewhere} on other cards)`;
 
-  it('"Every day" on the main card counts the moved day, as the API removes it too (round 3b)', async () => {
+  it('"The whole series" on the main card counts the moved day, as the API removes it too (round 3b)', async () => {
     const user = userEvent.setup();
     const { moved, rest } = moveNextPracticeDay();
     const days = seriesDays();
@@ -357,7 +358,7 @@ describe('the card of a series day moved on its own (staff-r2-5)', () => {
     });
     await user.click(main);
     const sheet = await screen.findByRole('alertdialog', { name: 'Remove this block?' });
-    await user.click(within(sheet).getByRole('radio', { name: everyDay(days) }));
+    await user.click(within(sheet).getByRole('radio', { name: wholeSeries(days, 1) }));
     await user.click(within(sheet).getByRole('button', { name: `Remove ${days} days` }));
     expect(
       await screen.findByText('Block removed. Students can book these times again.'),
@@ -366,7 +367,7 @@ describe('the card of a series day moved on its own (staff-r2-5)', () => {
     expect(db.blocks.filter((b) => [...moved, ...rest].includes(b.id))).toEqual([]);
   });
 
-  it('the edit panel gives "Every day" the same count (round 3b)', async () => {
+  it('the edit panel gives "The whole series" the same count, and starts on the card’s own days (round 5)', async () => {
     const user = userEvent.setup();
     moveNextPracticeDay();
     const days = seriesDays();
@@ -374,7 +375,26 @@ describe('the card of a series day moved on its own (staff-r2-5)', () => {
     const [main] = await screen.findAllByRole('button', { name: /^Edit block: Every .*Practice$/ });
     await user.click(main);
     const panel = await screen.findByRole('region', { name: 'Edit block' });
-    expect(within(panel).getByRole('radio', { name: everyDay(days) })).toBeInTheDocument();
+    expect(within(panel).getByRole('radio', { name: wholeSeries(days, 1) })).not.toBeChecked();
+    expect(
+      within(panel).getByRole('radio', { name: `Every day on this card (${days - 1} days)` }),
+    ).toBeChecked();
+  });
+
+  it('the moved day’s card offers the whole series too, and removes all of it (round 5)', async () => {
+    const user = userEvent.setup();
+    const { moved, rest } = moveNextPracticeDay();
+    const days = seriesDays();
+    renderPage();
+    const buttons = await screen.findAllByRole('button', { name: /^Remove block: .*Practice$/ });
+    await user.click(buttons.find((b) => isMovedCard(b.getAttribute('aria-label') ?? ''))!);
+    const sheet = await screen.findByRole('alertdialog', { name: 'Remove this block?' });
+    await user.click(within(sheet).getByRole('radio', { name: wholeSeries(days, days - 1) }));
+    await user.click(within(sheet).getByRole('button', { name: `Remove ${days} days` }));
+    expect(
+      await screen.findByText('Block removed. Students can book these times again.'),
+    ).toBeInTheDocument();
+    expect(db.blocks.filter((b) => [...moved, ...rest].includes(b.id))).toEqual([]);
   });
 
   it('"Every day" still removes the moved day when someone removed the rest meanwhile (round 3b)', async () => {
@@ -388,7 +408,7 @@ describe('the card of a series day moved on its own (staff-r2-5)', () => {
     const sheet = await screen.findByRole('alertdialog', { name: 'Remove this block?' });
     // Another Admin removes every day of this card; the day moved on its own is left.
     db.blocks = db.blocks.filter((b) => !rest.includes(b.id));
-    await user.click(within(sheet).getByRole('radio', { name: /^Every day in this series/ }));
+    await user.click(within(sheet).getByRole('radio', { name: /^The whole series/ }));
     await user.click(within(sheet).getByRole('button', { name: /^Remove \d+ days$/ }));
     expect(
       await screen.findByText('Block removed. Students can book these times again.'),
@@ -487,19 +507,33 @@ describe('the card of a series day moved on its own (staff-r2-5)', () => {
     expect(alert).toHaveTextContent(/Not changed on Court \d \(\w{3} \d{1,2} \w{3}\)/);
   });
 
-  it('the series card names the two moved days as changed on their own (round 4)', async () => {
+  it('both cards: their own days, or the whole series counting the other card’s days (round 5)', async () => {
     const user = userEvent.setup();
     moveTwoPracticeDays();
     const days = seriesDays();
     renderPage();
     const removes = await screen.findAllByRole('button', { name: /^Remove block: Every / });
     await user.click(removes.find((b) => !movedCard(b.getAttribute('aria-label') ?? ''))!);
-    const sheet = await screen.findByRole('alertdialog', { name: 'Remove this block?' });
+    let sheet = await screen.findByRole('alertdialog', { name: 'Remove this block?' });
+    expect(
+      within(sheet)
+        .getAllByRole('radio')
+        .map((r) => r.getAttribute('aria-label') ?? r.closest('label')?.textContent),
+    ).toEqual([
+      expect.stringMatching(/^Only /),
+      `Every day on this card (${days - 2} days)`,
+      `The whole series (${days} days, including 2 on other cards)`,
+    ]);
+    await user.click(within(sheet).getByRole('button', { name: 'Keep it' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await user.click(removes.find((b) => movedCard(b.getAttribute('aria-label') ?? ''))!);
+    sheet = await screen.findByRole('alertdialog', { name: 'Remove this block?' });
     expect(
       within(sheet).getByRole('radio', {
-        name: `Every day in this series (${days} days, including 2 changed on their own)`,
+        name: `The whole series (${days} days, including ${days - 2} on other cards)`,
       }),
     ).toBeInTheDocument();
+    expect(within(sheet).queryByText(/changed on/)).toBeNull();
   });
 
   it('a series with no day changed on its own keeps the plain count', async () => {
@@ -774,6 +808,45 @@ describe('a clash check that failed, checked again on its own (round 4: automati
     }
     await wait(300);
     expect(within(panel).getByRole('alert')).toHaveTextContent(text);
+  });
+
+  it('New block: back to times whose check failed before, no failure while they are checked again (round 5)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    await user.click(await within(panel).findByRole('button', { name: 'Badminton Court 1' }));
+    fireEvent.change(within(panel).getByLabelText('Starts'), { target: { value: '19:00' } });
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '20:00' } });
+    await user.type(
+      within(panel).getByRole('textbox', { name: 'Reason students will see' }),
+      'Coaching',
+    );
+    let failLate = true;
+    server.use(
+      http.post(api('/admin/blocks/preview'), async ({ request }) => {
+        const body = (await request.clone().json()) as { end_time?: string };
+        if (!String(body.end_time).includes('20:30')) return undefined;
+        if (failLate) {
+          return HttpResponse.json(
+            { error_code: 'INTERNAL_ERROR', message: 'Something went wrong', request_id: 'r' },
+            { status: 500 },
+          );
+        }
+        await delay(400);
+        return undefined;
+      }),
+    );
+    const ends = within(panel).getByLabelText('Ends');
+    fireEvent.change(ends, { target: { value: '20:30' } });
+    await within(panel).findByRole('alert', undefined, { timeout: 3000 });
+    fireEvent.change(ends, { target: { value: '20:00' } });
+    await waitFor(() => expect(within(panel).queryByRole('alert')).toBeNull(), { timeout: 3000 });
+    failLate = false;
+    fireEvent.change(ends, { target: { value: '20:30' } });
+    for (let n = 0; n < 8; n += 1) {
+      await wait(100);
+      expect(within(panel).queryByRole('alert')).toBeNull();
+    }
   });
 
   it('Edit block: the same', async () => {

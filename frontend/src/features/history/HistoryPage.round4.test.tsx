@@ -45,6 +45,38 @@ describe('a filter change that fails, then Try again', () => {
   });
 });
 
+describe('back to a filter that failed before (round 5, keyed)', () => {
+  it('while it loads again, no notice: the rows on screen stay, then its own rows', async () => {
+    let failPlayed = true;
+    server.use(
+      http.get(api('/admin/bookings/history'), async ({ request }) => {
+        const url = new URL(request.url);
+        const format = url.searchParams.get('format');
+        if (format && format !== 'json') return undefined;
+        if (url.searchParams.get('outcome') !== 'played') return undefined;
+        if (failPlayed) return HttpResponse.error();
+        await delay(300);
+        return undefined;
+      }),
+    );
+    const { user } = renderApp('/admin/history', { persona: 'admin' });
+    await screen.findByRole('table', HISTORY_TABLE);
+    const status = screen.getByRole('combobox', { name: 'Status' });
+    await user.selectOptions(status, 'Played');
+    await screen.findByText(NOTICE, undefined, { timeout: 10_000 });
+    await user.selectOptions(status, 'Cancelled');
+    await screen.findByRole('table', HISTORY_TABLE);
+    failPlayed = false;
+    await user.selectOptions(status, 'Played');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole('table', HISTORY_TABLE)).toHaveAttribute('aria-busy', 'false'),
+    );
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+});
+
 describe("the history's Try again", () => {
   it('when it works, focus goes to the bookings it loaded, not the top of the page', async () => {
     let fail = true;
@@ -66,7 +98,14 @@ describe("the history's Try again", () => {
     fail = false;
     await user.click(retry);
     const table = await screen.findByRole('table', HISTORY_TABLE);
-    await waitFor(() => expect(table).toHaveFocus());
+    // Its first row's student, as "Show more" does for the rows it adds (round 5, staff-r4-3: the
+    // table itself kept tabindex=-1, so a click in any cell focused it and Tab went to row 1).
+    const firstStudent = within(within(table).getAllByRole('row')[1]).getByRole('button');
+    await waitFor(() => expect(firstStudent).toHaveFocus());
+    expect(table).not.toHaveAttribute('tabindex');
+    const fifth = within(table).getAllByRole('row')[5];
+    await user.click(within(fifth).getAllByRole('cell')[1]);
+    expect(table).not.toHaveFocus();
   });
 });
 

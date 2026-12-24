@@ -114,4 +114,30 @@ describe('a filter change that fails, then Try again', () => {
     ).toBeInTheDocument();
     expect(retry).toHaveFocus();
   });
+
+  it('back to a search that failed before: no notice while it loads again (round 5, keyed)', async () => {
+    let fail = true;
+    server.use(
+      http.get(api('/admin/audit-logs'), async ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.has('format') || url.searchParams.get('q') !== 'zzz') return undefined;
+        if (fail) return HttpResponse.error();
+        await delay(300);
+        return undefined;
+      }),
+    );
+    const { user } = renderApp('/admin/audit', { persona: 'super_admin' });
+    await screen.findByRole('list', { name: 'Changes, newest first' });
+    const search = screen.getByRole('searchbox', { name: 'Search' });
+    await user.type(search, 'zzz');
+    await screen.findByText(NOTICE, undefined, { timeout: 10_000 });
+    await user.clear(search);
+    await screen.findByRole('list', { name: 'Changes, newest first' });
+    fail = false;
+    await user.type(search, 'zzz');
+    await new Promise((r) => setTimeout(r, 450));
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
 });

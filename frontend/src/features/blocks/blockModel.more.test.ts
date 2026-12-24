@@ -330,7 +330,10 @@ describe('grouping blocks into cards', () => {
 
   it('targets the right rows for "this day" vs "the whole series"', () => {
     const [main, single] = groupBlocks(series);
-    expect(targetsFor(main, 'all')).toEqual({ ids: ['s3'], scope: 'series' });
+    // s4 (16 Dec, 5-6 PM) is a day of the same series on its own card: "Every day on this card"
+    // is this card's rows; only "The whole series" sends the series (round 5).
+    expect(targetsFor(main, 'series')).toEqual({ ids: ['s3'], scope: 'series' });
+    expect(targetsFor(main, 'all')).toEqual({ ids: ['s3', 's2', 's1'], scope: 'single' });
     expect(targetsFor(main, 'day')).toEqual({ ids: ['s3', 's2'], scope: 'single' });
     expect(targetsFor(single, 'day')).toEqual({ ids: ['one'], scope: 'single' });
   });

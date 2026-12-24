@@ -53,7 +53,14 @@ export function RetryButton({
         if (now && now !== document.body && now.isConnected) return;
         const element = target.current?.();
         if (element?.isConnected) {
-          if (!element.hasAttribute('tabindex')) element.setAttribute('tabindex', '-1');
+          // Focusable only until focus leaves it: a table or list made focusable for good caught
+          // every later click inside it, and the next Tab went back to its start (round 5).
+          if (!element.hasAttribute('tabindex')) {
+            element.setAttribute('tabindex', '-1');
+            element.addEventListener('blur', () => element.removeAttribute('tabindex'), {
+              once: true,
+            });
+          }
           element.focus();
         } else {
           focusMainContent();

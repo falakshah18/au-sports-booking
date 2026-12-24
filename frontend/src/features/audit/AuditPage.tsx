@@ -196,7 +196,7 @@ export default function AuditPage() {
     placeholderData: keepPreviousData,
   });
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const logError = useLoadError(log);
+  const logError = useLoadError(log, JSON.stringify([params, page]));
 
   const currentRoles = useMemo(
     () => new Map<string, Role>((staff.data ?? []).map((m) => [m.id, m.role])),
