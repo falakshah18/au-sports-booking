@@ -27,7 +27,7 @@
     ['past', 'open', 'full', 'blocked', 'blocked'],
     ['past', 'full', 'open', 'open', 'full'],
   ];
-  const LABEL = { open: 'Free', full: 'Booked', mine: 'Yours', blocked: 'Closed', past: 'Over', limit: 'Limit reached' };
+  const LABEL = { open: 'Avl', full: 'Booked', mine: 'Yours', blocked: 'Closed', past: 'Over', limit: 'Limit reached' };
   const board = (sport) => sport.courts.map((c, i) => ({ court: c, slots: HOURS.map((h, j) => ({ h, state: PATTERN[i % 5][j] })) }));
   const freeCount = (sport) => board(sport).reduce((n, r) => n + r.slots.filter((s) => s.state === 'open').length, 0);
 

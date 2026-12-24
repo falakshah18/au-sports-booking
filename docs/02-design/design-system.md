@@ -105,7 +105,7 @@ Driven by the slots API `state` field. One booking is the whole court ([ADR-014]
 
 | State | API `state` | Text shown | Icon | Look | Can tap? |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Available | `open` (and `last`, which looks the same) | "Avl" (grid cell) / "Available" (legend) | `circle-check` | White, 1px ink border, green "Avl" (AU Native court cell) | Yes |
+| Available | `open` (and `last`, which looks the same) | "Avl" (grid cell) / "Available" (legend) | `circle-check` | White, 1px ink border, ink "Avl" (AU Native court cell) | Yes |
 | Booked | `full` | "Booked" (screen readers add "by someone else") | `users` | Stone fill `#F2EFEC`, line border, slate text | No |
 | Yours | `mine` | "Yours" | `check` | Ink fill, white text | Yes — opens your booking (Invite friends, Cancel) |
 | Closed | `blocked` | "Closed · {reason}" ("Closed · Practice"), or "Closed" | `ban` | White, dashed `#A9A39C` border, slate text | No |
@@ -122,7 +122,7 @@ Driven by the slots API `state` field. One booking is the whole court ([ADR-014]
 | Cell | Shows | Look |
 | :--- | :--- | :--- |
 | Booked | The booker's short name ("Aisha V.") | Booked fill |
-| Available | "Avl" (desktop cell) / "Available" (mobile & legend) | Green tint, green line |
+| Available | "Avl" (desktop cell) / "Available" (mobile & legend) | White with a charcoal border |
 | Blocked | `ban` + reason ("Practice") | Blocked fill, dashed border |
 | Current hour | Column header labelled **"Now"** | AU-red header marker |
 | Past hours | Muted | Muted |
