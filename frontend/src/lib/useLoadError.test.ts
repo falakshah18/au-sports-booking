@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { useLoadError } from './StaffLayoutLoadError';
+import { useLoadError } from './useLoadError';
 
 /* Review of #354, round 3: the load-error notice of a staff page, kept while its retry runs. */
 interface Q {

@@ -8,6 +8,7 @@ import { db, resetDb, type DbBlock } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
+import { clearViewport, PHONE, setViewport } from '@/test/a11y';
 import { createTestQueryClient, makeMe, makeSession, renderWithProviders } from '@/test/utils';
 import BlocksPage from './BlocksPage';
 
@@ -334,6 +335,81 @@ describe('the card of a series day moved on its own (staff-r2-5)', () => {
     for (const id of rest) expect(db.blocks.find((b) => b.id === id)!.reason).toBe('Practice');
     expect(seen.every((s) => s.endsWith('?single'))).toBe(true);
   });
+  /** Days the API removes or changes for "Every day": every row of the series not ended yet. */
+  function seriesDays() {
+    const now = mockNow().getTime();
+    return new Set(
+      db.blocks
+        .filter((b) => b.recurrence_group_id === 'rg-practice' && Date.parse(b.end_time) > now)
+        .map((b) => b.block_date),
+    ).size;
+  }
+  const everyDay = (days: number) =>
+    new RegExp(`^Every day in this series \\(${days} days, including 1 changed on its own\\)$`);
+
+  it('"Every day" on the main card counts the moved day, as the API removes it too (round 3b)', async () => {
+    const user = userEvent.setup();
+    const { moved, rest } = moveNextPracticeDay();
+    const days = seriesDays();
+    renderPage();
+    const [main] = await screen.findAllByRole('button', {
+      name: /^Remove block: Every .*Practice$/,
+    });
+    await user.click(main);
+    const sheet = await screen.findByRole('alertdialog', { name: 'Remove this block?' });
+    await user.click(within(sheet).getByRole('radio', { name: everyDay(days) }));
+    await user.click(within(sheet).getByRole('button', { name: `Remove ${days} days` }));
+    expect(
+      await screen.findByText('Block removed. Students can book these times again.'),
+    ).toBeInTheDocument();
+    // What the button said is what went: the moved day as well.
+    expect(db.blocks.filter((b) => [...moved, ...rest].includes(b.id))).toEqual([]);
+  });
+
+  it('the edit panel gives "Every day" the same count (round 3b)', async () => {
+    const user = userEvent.setup();
+    moveNextPracticeDay();
+    const days = seriesDays();
+    renderPage();
+    const [main] = await screen.findAllByRole('button', { name: /^Edit block: Every .*Practice$/ });
+    await user.click(main);
+    const panel = await screen.findByRole('region', { name: 'Edit block' });
+    expect(within(panel).getByRole('radio', { name: everyDay(days) })).toBeInTheDocument();
+  });
+
+  it('"Every day" still removes the moved day when someone removed the rest meanwhile (round 3b)', async () => {
+    const user = userEvent.setup();
+    const { moved, rest } = moveNextPracticeDay();
+    renderPage();
+    const [main] = await screen.findAllByRole('button', {
+      name: /^Remove block: Every .*Practice$/,
+    });
+    await user.click(main);
+    const sheet = await screen.findByRole('alertdialog', { name: 'Remove this block?' });
+    // Another Admin removes every day of this card; the day moved on its own is left.
+    db.blocks = db.blocks.filter((b) => !rest.includes(b.id));
+    await user.click(within(sheet).getByRole('radio', { name: /^Every day in this series/ }));
+    await user.click(within(sheet).getByRole('button', { name: /^Remove \d+ days$/ }));
+    expect(
+      await screen.findByText('Block removed. Students can book these times again.'),
+    ).toBeInTheDocument();
+    expect(db.blocks.filter((b) => moved.includes(b.id))).toEqual([]);
+  });
+
+  it('a series with no day changed on its own keeps the plain count', async () => {
+    const user = userEvent.setup();
+    const days = seriesDays();
+    renderPage();
+    const [main] = await screen.findAllByRole('button', {
+      name: /^Remove block: Every .*Practice$/,
+    });
+    await user.click(main);
+    const sheet = await screen.findByRole('alertdialog', { name: 'Remove this block?' });
+    await user.click(
+      within(sheet).getByRole('radio', { name: `Every day in this series (${days} days)` }),
+    );
+    expect(within(sheet).getByRole('button', { name: `Remove ${days} days` })).toBeInTheDocument();
+  });
 });
 
 describe('Save in the edit panel closes it (round 3: focus)', () => {
@@ -352,5 +428,103 @@ describe('Save in the edit panel closes it (round 3: focus)', () => {
     expect(await screen.findByText(/^Block changed\./)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Edit block' })).toBeNull());
     expect(screen.getByRole('heading', { name: 'Coming up' })).toHaveFocus();
+  });
+});
+
+describe('New block while it overlaps another block (round 3b; pages.md, components.md)', () => {
+  afterEach(() => clearViewport());
+
+  function creates() {
+    const seen: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      const url = new URL(request.url);
+      if (request.method === 'POST' && url.pathname.endsWith('/admin/blocks')) seen.push('POST');
+    });
+    return seen;
+  }
+
+  it('the panel: Save is off and a tap sends nothing', async () => {
+    const user = userEvent.setup();
+    const posts = creates();
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    // Badminton Courts 1–2 have the repeating "Practice" block 6–7 PM today.
+    await user.click(await within(panel).findByRole('button', { name: 'Badminton Court 1' }));
+    fireEvent.change(within(panel).getByLabelText('Starts'), { target: { value: '18:30' } });
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '19:30' } });
+    await user.type(
+      within(panel).getByRole('textbox', { name: 'Reason students will see' }),
+      'Coaching',
+    );
+    const save = await within(panel).findByRole(
+      'button',
+      { name: 'Overlaps the “Practice” block' },
+      { timeout: 3000 },
+    );
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    await user.click(save);
+    await wait(50);
+    expect(posts).toEqual([]);
+    expect(within(panel).queryByText("The block wasn't saved")).not.toBeInTheDocument();
+    expect(save).toHaveFocus();
+  });
+
+  it('the phone wizard: the same', async () => {
+    setViewport(PHONE);
+    const user = userEvent.setup();
+    const posts = creates();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /new block/i }));
+    const dialog = await screen.findByRole('dialog', { name: 'New block' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Badminton Court 1' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Next: when' }));
+    fireEvent.change(await within(dialog).findByLabelText('Starts'), {
+      target: { value: '18:30' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Ends'), { target: { value: '19:30' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Next: reason & check' }));
+    await user.type(
+      await within(dialog).findByRole('textbox', { name: 'Reason students will see' }),
+      'Coaching',
+    );
+    const save = await within(dialog).findByRole(
+      'button',
+      { name: 'Overlaps the “Practice” block' },
+      { timeout: 3000 },
+    );
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    await user.click(save);
+    await wait(50);
+    expect(posts).toEqual([]);
+    expect(within(dialog).queryByText("The block wasn't saved")).not.toBeInTheDocument();
+  });
+
+  it('once the time no longer overlaps, Save works again', async () => {
+    const user = userEvent.setup();
+    const posts = creates();
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    await user.click(await within(panel).findByRole('button', { name: 'Badminton Court 1' }));
+    fireEvent.change(within(panel).getByLabelText('Starts'), { target: { value: '18:30' } });
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '19:30' } });
+    await user.type(
+      within(panel).getByRole('textbox', { name: 'Reason students will see' }),
+      'Coaching',
+    );
+    await within(panel).findByRole(
+      'button',
+      { name: 'Overlaps the “Practice” block' },
+      { timeout: 3000 },
+    );
+    fireEvent.change(within(panel).getByLabelText('Starts'), { target: { value: '19:00' } });
+    const save = await within(panel).findByRole(
+      'button',
+      { name: /^Block (court|& cancel)/ },
+      { timeout: 3000 },
+    );
+    await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled'), { timeout: 3000 });
+    await user.click(save);
+    expect(await screen.findByText(/^Court blocked\./)).toBeInTheDocument();
+    expect(posts).toEqual(['POST']);
   });
 });

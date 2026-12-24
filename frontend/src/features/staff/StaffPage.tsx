@@ -14,8 +14,8 @@ import {
 import { lastActiveLabel } from '@/features/history/dates';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { StaffMember } from '@/lib/api/types';
-import { useLoadError } from '@/layouts/StaffLayoutLoadError';
-import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import { AddStaffSheet } from './AddStaffSheet';
 import { ChangeRoleSheet } from './ChangeRoleSheet';
 import { useStaff } from './queries';

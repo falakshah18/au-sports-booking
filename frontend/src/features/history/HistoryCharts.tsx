@@ -4,8 +4,8 @@ import { getErrorMessage } from '@/lib/api/errors';
 import type { IsoDate } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatLongDate } from '@/lib/time';
-import { useLoadError } from '@/layouts/StaffLayoutLoadError';
-import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import {
   barPercent,
   chartRange,

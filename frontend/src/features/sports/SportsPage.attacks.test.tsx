@@ -486,10 +486,15 @@ describe('the number of courts', () => {
     const down = within(dialog).getByRole('button', { name: 'Decrease Number of courts' });
     for (let i = 0; i < 16; i++) await user.click(up);
     expect(within(dialog).getByRole('group', { name: 'Number of courts' })).toHaveTextContent('20');
-    expect(up).toBeDisabled();
+    // Off at the limit but focusable (aria-disabled; Stepper, round 3): a press does nothing.
+    expect(up).toHaveAttribute('aria-disabled', 'true');
+    await user.click(up);
+    expect(within(dialog).getByRole('group', { name: 'Number of courts' })).toHaveTextContent('20');
     for (let i = 0; i < 19; i++) await user.click(down);
     expect(within(dialog).getByRole('group', { name: 'Number of courts' })).toHaveTextContent('1');
-    expect(down).toBeDisabled();
+    expect(down).toHaveAttribute('aria-disabled', 'true');
+    await user.click(down);
+    expect(within(dialog).getByRole('group', { name: 'Number of courts' })).toHaveTextContent('1');
     expect(within(dialog).getByText(/Makes Court 1\. /)).toBeVisible();
   });
 
@@ -510,11 +515,11 @@ describe('the number of courts', () => {
     const badminton = await card('Badminton');
     expect(
       within(badminton).getByRole('button', { name: 'Increase Courts for Badminton' }),
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
     const tennis = await card('Lawn tennis');
     expect(
       within(tennis).getByRole('button', { name: 'Decrease Courts for Lawn tennis' }),
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('a second tap on Save sends one change', async () => {

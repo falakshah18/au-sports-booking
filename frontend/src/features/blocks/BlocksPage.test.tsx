@@ -123,7 +123,7 @@ describe('BlocksPage — New block (desktop panel)', () => {
     expect(within(panel).getByLabelText<HTMLInputElement>('Starts').value).toBe('15:00');
   });
 
-  it('shows an overlapping block from the clash check, on the button too, and the refusal', async () => {
+  it('shows an overlapping block from the clash check, on the button too, and saving is off', async () => {
     const user = userEvent.setup();
     renderPage();
     const panel = await screen.findByRole('region', { name: 'New block' });
@@ -144,14 +144,17 @@ describe('BlocksPage — New block (desktop panel)', () => {
       ),
     ).toBeInTheDocument();
     expect(within(panel).getByText(/“Practice”$/)).toBeInTheDocument();
-    // …and the button names the reason instead of "Block court" (nothing is disabled).
+    // …and the button names the reason instead of "Block court". Saving is off until the time is
+    // changed (pages.md), as on Edit block: a tap sends nothing (round 3b; it was sent and
+    // refused).
     const button = within(panel).getByRole('button', { name: 'Overlaps the “Practice” block' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
     const blocksBefore = db.blocks.length;
     await user.click(button);
     expect(
       await within(panel).findByText(/This overlaps another block on the same court/),
     ).toBeInTheDocument();
-    expect(within(panel).getByText("The block wasn't saved")).toBeInTheDocument();
+    expect(within(panel).queryByText("The block wasn't saved")).not.toBeInTheDocument();
     expect(db.blocks).toHaveLength(blocksBefore);
   });
 

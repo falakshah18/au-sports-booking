@@ -75,3 +75,17 @@ describe('the card of a day moved on its own acts on that card only', () => {
     expect(removalTargetsFor(main, 'all').scope).toBe('series');
   });
 });
+
+describe('what "Every day" covers (round 3b)', () => {
+  it('every day of the series not ended yet, the day moved on its own included', () => {
+    // The API removes or changes every row of the recurrence group (`_target_rows`).
+    expect(main.dates).toEqual(['2026-12-11', '2026-12-14']);
+    expect(main.seriesDates).toEqual(['2026-12-11', '2026-12-14', '2026-12-16']);
+    expect(moved.seriesDates).toEqual(main.seriesDates);
+  });
+
+  it('a one-off block covers its own day', () => {
+    const [once] = groupBlocks([row({ id: 'o', recurrence_group_id: null })]);
+    expect(once.seriesDates).toEqual(['2026-12-11']);
+  });
+});

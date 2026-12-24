@@ -376,6 +376,14 @@ export interface BlockGroup {
   reason: string;
   groupId: string | null;
   isSeries: boolean;
+  /**
+   * Every day "Every day in this series" removes or changes: the API acts on every row of the
+   * recurrence group not ended yet (`_target_rows`), so a day moved on its own (its own card) is
+   * one of them. The card's own days for a one-off block.
+   */
+  seriesDates: string[];
+  /** The rows behind `seriesDates`, in date order (a one-off block: its own rows). */
+  seriesIds: string[];
   weekdays: Weekday[];
   until: string;
   /** Undefined when the API doesn't send the count. */
@@ -397,6 +405,13 @@ export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
   const groups = new Map<string, Block[]>();
   const add = (key: string, block: Block) => groups.set(key, [...(groups.get(key) ?? []), block]);
   const oneOffs = new Map<string, Block[]>();
+  const ofSeries = new Map<string, Block[]>();
+  for (const block of blocks) {
+    if (block.recurrence_group_id) {
+      const rows = ofSeries.get(block.recurrence_group_id) ?? [];
+      ofSeries.set(block.recurrence_group_id, [...rows, block]);
+    }
+  }
   for (const block of blocks) {
     const start = toIstTimeString(block.start_time);
     const end = toIstTimeString(block.end_time);
@@ -445,12 +460,28 @@ export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
         reason: sorted[0].reason,
         groupId: sorted[0].recurrence_group_id,
         isSeries: dates.length > 1,
+        ...seriesOf(sorted, ofSeries),
         weekdays: [...new Set(dates.map(weekdayOf))].sort(),
         until: dates[dates.length - 1],
         cancelledStudents: counts.length ? counts.reduce((a, b) => a + b, 0) : undefined,
       };
     })
     .sort((a, b) => Date.parse(a.rows[0].start_time) - Date.parse(b.rows[0].start_time));
+}
+
+/** `seriesDates` and `seriesIds` of a card: every row of its recurrence group in the list. */
+function seriesOf(
+  rows: Block[],
+  ofSeries: Map<string, Block[]>,
+): Pick<BlockGroup, 'seriesDates' | 'seriesIds'> {
+  const id = rows[0].recurrence_group_id;
+  const all = [...((id && ofSeries.get(id)) || rows)].sort(
+    (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time) || a.venue_id - b.venue_id,
+  );
+  return {
+    seriesDates: [...new Set(all.map((r) => r.block_date))].sort(),
+    seriesIds: all.map((r) => r.id),
+  };
 }
 
 /** "Badminton · Court 1, Court 2" (sports separated by " · "). */
@@ -500,16 +531,33 @@ export function editChanges(
 }
 
 /**
+ * "Every day in this series (13 days, including 1 changed on its own)": the days the API will
+ * remove or change, the days moved on their own (other cards) named apart (round 3b).
+ */
+export function everyDayLabel(group: BlockGroup): string {
+  const days = group.seriesDates.length;
+  const apart = group.seriesDates.filter((d) => !group.dates.includes(d)).length;
+  const extra =
+    apart === 0 ? '' : `, including ${apart} changed on ${apart === 1 ? 'its' : 'their'} own`;
+  return `Every day in this series (${days} days${extra})`;
+}
+
+/**
  * What "Remove" sends: the rows of `targetsFor`, except that a whole series lists every row of the
  * card as an anchor, in order, so a series is still removed when its first row is already gone
- * (another Admin removed only that day; the API answers 404 for a missing anchor).
+ * (another Admin removed only that day; the API answers 404 for a missing anchor). Then the rows
+ * of days moved on their own (other cards of the series): "Every day" counts them, and the API
+ * removes them with the rest, so one of them still anchors the removal if the card's rows are all
+ * gone (round 3b).
  */
 export function removalTargetsFor(
   group: BlockGroup,
   choice: 'day' | 'all',
 ): { ids: string[]; scope: BlockScope } {
   const target = targetsFor(group, choice);
-  return target.scope === 'series' ? { ids: group.rows.map((r) => r.id), scope: 'series' } : target;
+  if (target.scope !== 'series') return target;
+  const own = group.rows.map((r) => r.id);
+  return { ids: [...own, ...group.seriesIds.filter((id) => !own.includes(id))], scope: 'series' };
 }
 
 /**

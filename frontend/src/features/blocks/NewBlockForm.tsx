@@ -105,7 +105,9 @@ export function NewBlockForm({ sports, rules, venueName, onClose, store }: NewBl
           loading={block.saving}
           // aria-disabled, not disabled: a check that fails after a failed save (offline) turned
           // it off while it had focus, which drops focus to <body> (round 3).
-          aria-disabled={block.checking || Boolean(block.previewError) || undefined}
+          aria-disabled={
+            block.checking || block.refused || Boolean(block.previewError) || undefined
+          }
         >
           {block.buttonLabel}
         </Button>

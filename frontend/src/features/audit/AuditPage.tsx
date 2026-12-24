@@ -23,8 +23,8 @@ import { queryKeys } from '@/lib/api/queryKeys';
 import type { AuditEntry, AuditParams, ExportFormat, Role } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { withoutDeletedUserEmails } from '@/lib/deletedUser';
-import { useLoadError } from '@/layouts/StaffLayoutLoadError';
-import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import {
   actionLabel,
   actorWords,

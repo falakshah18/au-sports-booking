@@ -1,7 +1,7 @@
 import { type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Button } from '@/components/ui';
-import { focusMainContent } from '@/components/ui/useFocusTrap';
+import { Button } from './Button';
+import { focusMainContent } from './useFocusTrap';
 
 export interface RetryButtonProps {
   /** The retry, e.g. a query's `refetch`: resolves with the result. */

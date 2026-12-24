@@ -10,6 +10,7 @@ import {
   conflictButtonLabel,
   courtsLabel,
   editChanges,
+  everyDayLabel,
   longShortDate,
   previewRefuses,
   reasonCounter,
@@ -185,7 +186,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         <RadioGroup legend="Change which days?">
           <Radio
             name="edit-scope"
-            label={`Every day in this series (${group.dates.length} days)`}
+            label={everyDayLabel(group)}
             checked={choice === 'all'}
             onChange={() => changed(setChoice, 'all')}
           />

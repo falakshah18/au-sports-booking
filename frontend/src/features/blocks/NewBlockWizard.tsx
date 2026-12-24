@@ -219,7 +219,9 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose, store }: Ne
               leadingIcon={Ban}
               loading={block.saving}
               // aria-disabled, not disabled: see NewBlockForm (focus stays on it).
-              aria-disabled={block.checking || Boolean(block.previewError) || undefined}
+              aria-disabled={
+                block.checking || block.refused || Boolean(block.previewError) || undefined
+              }
               onClick={next}
             >
               {block.buttonLabel}

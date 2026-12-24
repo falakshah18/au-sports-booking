@@ -13,8 +13,8 @@ import {
 } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminSport } from '@/lib/api/types';
-import { useLoadError } from '@/layouts/StaffLayoutLoadError';
-import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import { ConfirmSheet, type ConfirmTarget } from './ConfirmSheet';
 import { NameSheet } from './NameSheet';
 import { useAdminSports, useUpdateSport } from './queries';

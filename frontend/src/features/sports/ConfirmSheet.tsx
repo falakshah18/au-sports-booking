@@ -5,8 +5,8 @@ import { Banner, Button, Sheet, Spinner, useToast } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminSport, AdminSportPatch, SportChangePreview } from '@/lib/api/types';
 import { formatDate, formatTimeRange } from '@/lib/time';
-import { useLoadError } from '@/layouts/StaffLayoutLoadError';
-import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import { useChangePreview, useUpdateSport } from './queries';
 import {
   bookingsWord,

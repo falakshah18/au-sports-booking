@@ -31,8 +31,8 @@ import type { ExportFormat, HistoryOutcome, HistoryParams, HistoryRow } from '@/
 import { officeReasonForStaff } from '@/lib/cancellationReason';
 import { isDeletedUserEmail } from '@/lib/deletedUser';
 import { addDays } from '@/lib/time';
-import { useLoadError } from '@/layouts/StaffLayoutLoadError';
-import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import { monthStart, serverToday, weekStart, whenLabel } from './dates';
 import { HistoryCharts } from './HistoryCharts';
 import { downloadHistory, useHistory } from './queries';

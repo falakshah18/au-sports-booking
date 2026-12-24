@@ -16,8 +16,8 @@ import {
 import { POLL_STAFF_LIVE_MS } from '@/lib/constants';
 import { formatDayHeading, formatTime, formatTimeShort } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery, WIDE_QUERY } from '@/lib/useMediaQuery';
-import { useLoadError } from '@/layouts/StaffLayoutLoadError';
-import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import {
   boardColumns,
   courtLabel,

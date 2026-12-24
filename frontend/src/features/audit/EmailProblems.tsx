@@ -10,8 +10,8 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { usePollWhileOnline } from '@/lib/polling';
 import { useSingleFlight } from '@/lib/useSingleFlight';
-import { useLoadError } from '@/layouts/StaffLayoutLoadError';
-import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import { delayedText, emailProblems, failedText, jobLine, templateLabel } from './emailCopy';
 
 /**

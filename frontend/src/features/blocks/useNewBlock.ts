@@ -52,10 +52,13 @@ export function useNewBlock(
   const previewData = previewable && !preview.isError ? preview.data : undefined;
   const previewError = previewable ? preview.error : null;
 
+  // The clash check says another block is there: saving is off until the time is changed, as
+  // for Edit block (pages.md; it was sent and refused with 409, round 3b).
+  const refused = previewRefuses(previewData);
   // A failed clash check blocks the save too: the server refused these times (a past block, say),
   // so saving would only add a second message under the first.
   const canSubmit =
-    Object.keys(errors).length === 0 && !checking && !create.isPending && !previewError;
+    Object.keys(errors).length === 0 && !checking && !create.isPending && !previewError && !refused;
 
   function update(patch: Partial<BlockDraft>) {
     create.reset();
@@ -98,7 +101,7 @@ export function useNewBlock(
     buttonLabel: blockButtonLabel(previewData, draft.venueIds.length),
     affectedCount: previewData?.affected_bookings_count ?? 0,
     /** The clash check says this block would be refused (overlaps another block). */
-    refused: previewRefuses(previewData),
+    refused,
     submit,
     saving: create.isPending,
     saveError: create.error,

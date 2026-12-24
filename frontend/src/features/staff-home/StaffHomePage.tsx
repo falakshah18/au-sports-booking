@@ -15,8 +15,8 @@ import { useCan, useSession } from '@/auth/useSession';
 import { Banner, Card, PageHeader, Skeleton } from '@/components/ui';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import type { StaffHomeSummary, StartingSoonSlot } from '@/lib/api/types';
-import { useLoadError } from '@/layouts/StaffLayoutLoadError';
-import { RetryButton } from '@/layouts/StaffLayoutRetryButton';
+import { useLoadError } from '@/lib/useLoadError';
+import { RetryButton } from '@/components/ui/RetryButton';
 import {
   formatDayHeading,
   formatTime,

@@ -7,6 +7,7 @@ import {
   blockErrorText,
   compactHhmmRange,
   courtsLabel,
+  everyDayLabel,
   removalTargetsFor,
   type BlockGroup,
 } from './blockModel';
@@ -18,7 +19,12 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
   const [choice, setChoice] = useState<'day' | 'all'>('day');
   const remove = useDeleteBlocks();
   const flight = useSingleFlight(remove.isPending);
-  const days = choice === 'all' || !group.isSeries ? group.dates.length : 1;
+  // "Every day" is every day of the series the API removes, days moved on their own included.
+  const days = !group.isSeries
+    ? group.dates.length
+    : choice === 'all'
+      ? group.seriesDates.length
+      : 1;
 
   /**
    * Every row is gone once the removal succeeds: rows already removed (another device, someone
@@ -84,7 +90,7 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
             />
             <Radio
               name="remove-scope"
-              label={`Every day in this series (${group.dates.length} days)`}
+              label={everyDayLabel(group)}
               checked={choice === 'all'}
               onChange={() => setChoice('all')}
             />
