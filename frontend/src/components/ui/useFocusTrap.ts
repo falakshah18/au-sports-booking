@@ -6,7 +6,7 @@ const FOCUSABLE =
   '[tabindex]:not([tabindex="-1"])';
 
 /** Stack so that only the top-most open dialog handles Tab / Esc. */
-const trapStack: symbol[] = [];
+const trapStack: { token: symbol; container: HTMLElement }[] = [];
 let scrollLocks = 0;
 let previousOverflow = '';
 
@@ -31,14 +31,51 @@ export function focusMainContent(): void {
 /** How long to keep watching the restored element in case the page removes it (a refetch). */
 const RETURN_WATCH_MS = 10_000;
 
+/** The open dialog (focus trap) still on screen on top, if any. */
+function openTrap(): HTMLElement | undefined {
+  for (let i = trapStack.length - 1; i >= 0; i -= 1) {
+    if (trapStack[i].container.isConnected) return trapStack[i].container;
+  }
+  return undefined;
+}
+
+/** Focus is nowhere: on <body>, or on an element that has left the page. */
+function focusLost(): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || !active.isConnected;
+}
+
+/**
+ * Where focus goes when a dialog closes and the element that opened it is gone (or was <body>):
+ * the dialog still open under it (itself, or its first control), else the main content. Never
+ * <body>, never behind an open dialog.
+ */
+function focusFallback(): void {
+  const under = openTrap();
+  if (!under) {
+    focusMainContent();
+    return;
+  }
+  const target = under.hasAttribute('tabindex') ? under : (focusables(under)[0] ?? under);
+  target.focus();
+}
+
 /**
  * Put focus back on `element` when a dialog closes (WCAG 2.4.3). If it is already gone (the row
- * that opened it was deleted) focus goes to the main content, never to <body>; and if the page
- * removes it a moment later (the list refetched after a cancel or delete) the same happens then.
+ * that opened it was deleted), or was <body> (the dialog opened while focus was nowhere: a link
+ * in the address, a timer), focus goes to the dialog under it or the main content, never to
+ * <body>; and if the page removes it a moment later (the list refetched after a cancel or delete)
+ * the same happens then (review of #354, round 3).
  */
 function restoreFocus(element: HTMLElement | null): void {
-  if (!element?.isConnected || typeof element.focus !== 'function') {
-    focusMainContent();
+  const noOpener =
+    !element?.isConnected ||
+    element === document.body ||
+    element === document.documentElement ||
+    typeof element.focus !== 'function';
+  if (noOpener) {
+    // Another dialog closing in the same update may have put focus somewhere already.
+    if (focusLost()) focusFallback();
     return;
   }
   element.focus();
@@ -46,8 +83,7 @@ function restoreFocus(element: HTMLElement | null): void {
   const observer = new MutationObserver(() => {
     if (element.isConnected) return;
     stop();
-    const active = document.activeElement;
-    if (!active || active === document.body) focusMainContent();
+    if (focusLost()) focusFallback();
   });
   const timer = window.setTimeout(() => stop(), RETURN_WATCH_MS);
   function stop() {
@@ -84,7 +120,7 @@ export function useFocusTrap(
     const container = containerRef.current;
     if (!container) return;
     const token = Symbol('focus-trap');
-    trapStack.push(token);
+    trapStack.push({ token, container });
     const previouslyFocused = document.activeElement as HTMLElement | null;
 
     const initial = initialFocusRef?.current ?? focusables(container)[0] ?? container;
@@ -99,7 +135,7 @@ export function useFocusTrap(
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (trapStack[trapStack.length - 1] !== token || !container) return;
+      if (trapStack[trapStack.length - 1]?.token !== token || !container) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         handleEscape();
@@ -127,7 +163,7 @@ export function useFocusTrap(
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      const index = trapStack.indexOf(token);
+      const index = trapStack.findIndex((entry) => entry.token === token);
       if (index !== -1) trapStack.splice(index, 1);
       if (lockScroll) {
         scrollLocks -= 1;

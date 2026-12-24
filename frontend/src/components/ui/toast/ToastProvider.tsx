@@ -249,13 +249,18 @@ function Toast({
   // The control focus came from when it moved into this toast (Tab, or a screen reader).
   const cameFrom = useRef<HTMLElement | null>(null);
 
-  function close() {
+  /** Focus off this toast before it closes (Dismiss, or an action with `returnFocus`). */
+  function returnFocus() {
     const card = cardRef.current;
     const active = document.activeElement;
     // Only when focus is on this toast (or already lost): a mouse click elsewhere keeps its focus.
     if (card && (card.contains(active) || !active || active === document.body)) {
       focusAfterDismiss(card, cameFrom.current);
     }
+  }
+
+  function close() {
+    returnFocus();
     onDismiss(id);
   }
 
@@ -300,6 +305,7 @@ function Toast({
             type="button"
             onClick={() => {
               action.onClick();
+              if (action.returnFocus) returnFocus();
               onDismiss(id);
             }}
             className="min-h-11 shrink-0 rounded-lg px-3 font-bold text-gold-tint underline-offset-2 hover:bg-white/10 hover:underline"

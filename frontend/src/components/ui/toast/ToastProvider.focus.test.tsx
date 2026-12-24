@@ -11,8 +11,9 @@ import { useToast } from './useToast';
  * Review of #354, round 3: a control that removes itself must not drop keyboard focus to <body>
  * (and never send it behind an open sheet). The toast's "Dismiss message" button removes its own
  * toast. It now puts focus back where it came from, else on the sheet the toast is in, else on the
- * page heading, and only when focus was on the toast (or already lost). A toast's action (Undo,
- * Reload) is left to its owner, which moves focus itself (BookPage, ReviewPanel).
+ * page heading, and only when focus was on the toast (or already lost). A toast's action (Undo)
+ * is left to its owner, which moves focus itself (BookPage, ReviewPanel), unless the action asks
+ * for `returnFocus` (Reload on the update toast, round 3b): then it goes where Dismiss sends it.
  */
 
 let api: ToastApi;
@@ -149,5 +150,91 @@ describe('Dismiss on a toast keeps keyboard focus on the page', () => {
     expect(screen.queryByText('First message')).not.toBeInTheDocument();
     expect(screen.getByText('Second message')).toBeInTheDocument();
     expect(search).toHaveFocus();
+  });
+});
+
+describe('a toast action with returnFocus moves focus off the toast as Dismiss does', () => {
+  const showWithAction = (onClick: () => void, returnFocus?: boolean) =>
+    act(
+      () =>
+        void api.show({
+          message: 'A new version of the app is ready.',
+          duration: Infinity,
+          action: { label: 'Reload', onClick, returnFocus },
+        }),
+    );
+  const actionButton = () => screen.getByRole('button', { name: 'Reload' });
+
+  it('back to the control it came from, after the action ran', async () => {
+    const user = renderPage();
+    const calls: string[] = [];
+    showWithAction(() => calls.push(document.activeElement?.textContent ?? ''), true);
+    const search = screen.getByRole('textbox', { name: 'Search' });
+    search.focus();
+    actionButton().focus();
+
+    await user.keyboard('{Enter}');
+
+    expect(calls).toEqual(['Reload']); // the action ran first, with focus still on it
+    expect(screen.queryByText(/new version/)).not.toBeInTheDocument();
+    expect(search).toHaveFocus();
+  });
+
+  it('straight from <body>: to the page heading, never <body>', async () => {
+    const user = renderPage();
+    showWithAction(() => undefined, true);
+    actionButton().focus();
+
+    await user.keyboard(' ');
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus();
+  });
+
+  it('inside a sheet: stays in the sheet', async () => {
+    const user = renderPage();
+    act(() => setOpen(true));
+    const sheet = screen.getByRole('dialog', { name: 'Invite friends' });
+    showWithAction(() => undefined, true);
+    const reload = await within(sheet).findByRole('button', { name: 'Reload' });
+    reload.focus();
+
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(within(sheet).queryByText(/new version/)).toBeNull());
+    expect(sheet.contains(document.activeElement)).toBe(true);
+  });
+
+  it('an action that moved focus itself keeps it there', async () => {
+    const user = renderPage();
+    showWithAction(() => screen.getByRole('button', { name: 'Before' }).focus(), true);
+    screen.getByRole('textbox', { name: 'Search' }).focus();
+    actionButton().focus();
+
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByRole('button', { name: 'Before' })).toHaveFocus();
+  });
+
+  it('a mouse click while focus is elsewhere leaves focus where it is', () => {
+    renderPage();
+    showWithAction(() => undefined, true);
+    const search = screen.getByRole('textbox', { name: 'Search' });
+    search.focus();
+
+    fireEvent.click(actionButton());
+
+    expect(search).toHaveFocus();
+  });
+
+  it('without returnFocus the owner decides (unchanged): nothing moves focus for it', async () => {
+    const user = renderPage();
+    showWithAction(() => undefined);
+    actionButton().focus();
+
+    await user.keyboard('{Enter}');
+
+    expect(screen.queryByText(/new version/)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).not.toHaveFocus();
   });
 });
