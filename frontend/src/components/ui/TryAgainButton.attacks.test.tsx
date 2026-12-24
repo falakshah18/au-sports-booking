@@ -290,3 +290,200 @@ describe('TryAgainButton, break-it: a retry from a page left behind', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).not.toHaveFocus();
   });
 });
+
+/*
+ * Second review of the merge (24 Dec 2026), written failing first: a tap's hand-off lasted the
+ * whole request, so picking another sport or day while it ran moved focus (and the page) to the
+ * heading; leaving the page with focus on Try again focused the next page's heading; a failed
+ * retry pulled focus back after a click elsewhere; and toggling `failedText` remounted the button.
+ */
+describe('TryAgainButton, break-it: hand focus on only for what this Try again did', () => {
+  async function settle() {
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  it('a tap, then another sport picked while it runs: focus stays where it was, not the heading', async () => {
+    function Board() {
+      const [sport, setSport] = useState('badminton');
+      const failing = sport === 'badminton';
+      const load = useLoadFailure(
+        {
+          data: undefined,
+          error: failing ? offline : null,
+          refetch: () => new Promise<RetryResult>(() => {}),
+        },
+        sport,
+      );
+      return (
+        <main id="main">
+          <h1 tabIndex={-1}>Book a court</h1>
+          <button onClick={() => setSport('squash')}>Squash</button>
+          {load.failed ? (
+            <TryAgainButton retry={load} focusTarget={() => document.querySelector('h1')} />
+          ) : (
+            <p>Loading the times</p>
+          )}
+        </main>
+      );
+    }
+    render(<Board />);
+    // Safari: neither tap moves focus off <body>.
+    act(() => screen.getByRole('button', { name: 'Try again' }).click());
+    act(() => screen.getByRole('button', { name: 'Squash' }).click());
+    await settle();
+    expect(screen.getByText('Loading the times')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Book a court' })).not.toHaveFocus();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('a tap that worked after the notice had already gone: focus still goes to the heading', async () => {
+    let answer!: (result: RetryResult) => void;
+    function Page() {
+      const [loaded, setLoaded] = useState(false);
+      const load = useLoadFailure({
+        data: loaded ? ['rows'] : undefined,
+        error: loaded ? null : offline,
+        refetch: () => {
+          // The page hears of the data before refetch() settles.
+          setLoaded(true);
+          return new Promise<RetryResult>((resolve) => (answer = resolve));
+        },
+      });
+      return (
+        <main id="main">
+          <h1>Blocks</h1>
+          {load.failed ? <TryAgainButton retry={load} /> : <p>The rows</p>}
+        </main>
+      );
+    }
+    render(<Page />);
+    act(() => screen.getByRole('button', { name: 'Try again' }).click());
+    await settle();
+    expect(screen.getByText('The rows')).toBeInTheDocument();
+    await act(async () => {
+      answer({ isError: false, errorUpdatedAt: 0 });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Blocks' })).toHaveFocus());
+  });
+
+  it('leaving the page while Try again has focus: nothing on the next page is focused', async () => {
+    const never = () => new Promise<RetryResult>(() => {});
+    function Site({ page }: { page: 'first' | 'second' }) {
+      return page === 'first' ? (
+        <Notice key="first" answer={never} heading="First" />
+      ) : (
+        <main id="main">
+          <h1>Second</h1>
+        </main>
+      );
+    }
+    const { rerender } = render(<Site page="first" />);
+    act(() => screen.getByRole('button', { name: 'Try again' }).focus());
+    try {
+      // The router changes the address, then draws the next page (Back, a link, a shortcut).
+      window.history.pushState({}, '', '/second');
+      rerender(<Site page="second" />);
+      await settle();
+      expect(screen.getByRole('heading', { name: 'Second' })).not.toHaveFocus();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+  });
+
+  it('a click elsewhere while a slow Try again runs, then it fails: focus is not pulled back', async () => {
+    let fail!: (result: RetryResult) => void;
+    const slow = () => new Promise<RetryResult>((resolve) => (fail = resolve));
+    const user = userEvent.setup();
+    render(<Notice answer={slow} />);
+    const button = screen.getByRole('button', { name: 'Try again' });
+    await user.click(button);
+    expect(button).toHaveFocus();
+    // Chrome: a click on a blank part of the page leaves focus on <body>.
+    act(() => button.blur());
+    await act(async () => {
+      fail({ isError: true, errorUpdatedAt: 0 });
+      await Promise.resolve();
+    });
+    await settle();
+    expect(button).not.toHaveFocus();
+  });
+
+  it('failedText set or cleared while the button has focus: focus stays on it', () => {
+    function Toggle({ text }: { text?: string }) {
+      const load = useLoadFailure({ data: undefined, error: offline, refetch: fails });
+      return (
+        <main id="main">
+          <h1>Today</h1>
+          <TryAgainButton retry={load} failedText={text} />
+        </main>
+      );
+    }
+    const { rerender } = render(<Toggle />);
+    act(() => screen.getByRole('button', { name: 'Try again' }).focus());
+    rerender(<Toggle text="Still couldn't refresh." />);
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+    rerender(<Toggle />);
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+  });
+});
+
+describe('focus hand-off, break-it: a target that cannot take focus, a window left (second review)', () => {
+  it('the target is on the page but will not take focus (hidden): the heading gets it', async () => {
+    const user = userEvent.setup();
+    let target: HTMLElement | null = null;
+    function Page() {
+      return (
+        <div
+          ref={(node) => {
+            if (node) node.focus = () => {};
+            target = node;
+          }}
+        >
+          The rows, hidden for now
+        </div>
+      );
+    }
+    function Both() {
+      const [loaded, setLoaded] = useState(false);
+      const load = useLoadFailure({
+        data: loaded ? ['rows'] : undefined,
+        error: loaded ? null : offline,
+        refetch: () => {
+          setLoaded(true);
+          return Promise.resolve({ isError: false, errorUpdatedAt: 0 });
+        },
+      });
+      return (
+        <main id="main">
+          <h1>Blocks</h1>
+          <Page />
+          {load.failed && <TryAgainButton retry={load} focusTarget={() => target} />}
+        </main>
+      );
+    }
+    render(<Both />);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Blocks' })).toHaveFocus());
+  });
+
+  it('the window loses focus while the lent target has it: it keeps its tabindex till focus moves on', async () => {
+    const user = userEvent.setup();
+    render(
+      <Notice answer={works} focusTarget={() => document.querySelector<HTMLElement>('main p')} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    const rows = await screen.findByText('The rows');
+    await waitFor(() => expect(rows).toHaveFocus());
+    // Another window or app: blur fires, but focus is still on the rows when the person comes back.
+    act(() => {
+      rows.dispatchEvent(new FocusEvent('blur'));
+    });
+    expect(rows).toHaveAttribute('tabindex', '-1');
+    await user.click(screen.getByRole('textbox', { name: 'Elsewhere' }));
+    expect(rows).not.toHaveAttribute('tabindex');
+  });
+});

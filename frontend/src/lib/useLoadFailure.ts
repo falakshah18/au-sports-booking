@@ -99,6 +99,14 @@ export function useLoadFailure(query: FailingQuery, key = ''): LoadFailure {
   });
   // Decided at the tap, not a render later: a double tap sends one request.
   const inFlight = useRef<Set<string>>(new Set());
+  // The page is still shown: an answer that comes after it has gone is about nothing on screen.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   function record(forKey: string, result: RetryResult) {
     setSeen((state) => {
@@ -121,7 +129,7 @@ export function useLoadFailure(query: FailingQuery, key = ''): LoadFailure {
       const result = await refetch().catch((): RetryResult => ({ isError: true }));
       record(forKey, result);
       // Another sport, filter or page meanwhile: this answer is not about what is on screen.
-      return latest.current.key === forKey ? result : null;
+      return mounted.current && latest.current.key === forKey ? result : null;
     } finally {
       inFlight.current.delete(forKey);
       setRunning((keys) => {

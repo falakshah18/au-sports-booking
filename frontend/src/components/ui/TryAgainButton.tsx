@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
 import type { LoadFailure } from '@/lib/useLoadFailure';
 import { Button } from './Button';
-import { useHandFocusOn, type FocusTarget } from './focusHandOff';
+import { lostFocus, useHandFocusOn, type FocusTarget } from './focusHandOff';
 
 export interface TryAgainButtonProps {
   /** The page's useLoadFailure for the query this asks for again. */
@@ -28,10 +28,12 @@ export interface TryAgainButtonProps {
  * RetryButton, the student pages' TryAgainButton and the editors' own buttons, 24 Dec 2026). One
  * request per tap, `loading` while it runs. When it works, the notice goes with this button, and
  * focus moves to `focusTarget` instead of falling to <body>, but only if focus was on the button,
- * or on <body> after a tap (Safari and Firefox on a Mac do not focus a tapped button); the same
- * happens when the notice goes by itself while the button has focus (a poll, the network back).
- * When it fails, the notice stays and focus stays on the button (put back on it if it was on
- * <body>), and the notice says "still" (useLoadFailure's `failedAgain`) or the status line does.
+ * or on <body> because of this tap (Safari and Firefox on a Mac do not focus a tapped button); the
+ * same happens when the notice goes by itself while the button has focus (a poll, the network
+ * back). A notice that goes for another reason while it runs (another sport or day, another page)
+ * leaves focus alone. When it fails, the notice stays and focus stays on the button (put back on
+ * it if the tap left focus on <body>), and the notice says "still" (useLoadFailure's
+ * `failedAgain`) or the status line does.
  */
 export function TryAgainButton({
   retry,
@@ -41,19 +43,29 @@ export function TryAgainButton({
   leadingIcon,
   children = 'Try again',
 }: TryAgainButtonProps) {
-  const tapped = useRef(false);
-  const button = useHandFocusOn<HTMLButtonElement>(focusTarget, () => tapped.current);
+  // This button's Try again worked: focus on <body> as the notice goes is this tap's doing.
+  const worked = useRef(false);
+  const { node: button, handOn } = useHandFocusOn<HTMLButtonElement>(
+    focusTarget,
+    () => worked.current,
+  );
 
   async function press() {
-    tapped.current = true;
+    worked.current = false;
+    const fromBody = lostFocus();
     const result = await retry.tryAgain();
-    // Worked: the notice goes with this button, which hands focus on as it goes. Null: nothing
-    // was sent, or the answer is about another key.
-    if (!result?.isError) return;
-    tapped.current = false;
-    const active = document.activeElement;
-    const lost = !active || active === document.body;
-    if (lost && button.current?.isConnected) button.current.focus();
+    // Null: nothing was sent, or the answer is about another key or a page no longer shown.
+    if (!result) return;
+    const gone = !button.current?.isConnected;
+    if (!result.isError) {
+      worked.current = true;
+      // Usually the notice goes after this, and the button hands focus on as it goes. The page
+      // can hear of the data first: then it has gone already, so hand focus on now.
+      if (gone && lostFocus()) handOn();
+      return;
+    }
+    // Failed: back on the button only if the tap left focus on <body>, not if the person moved it.
+    if (fromBody && !gone && lostFocus()) button.current?.focus();
   }
 
   const control = (
@@ -68,15 +80,21 @@ export function TryAgainButton({
       {children}
     </Button>
   );
-  if (failedText === undefined) return control;
   const { failures } = retry;
+  // The same shape with or without a status line, so the button is never drawn anew (its focus).
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+    <span
+      className={
+        failedText === undefined ? 'contents' : 'inline-flex flex-wrap items-center gap-x-3 gap-y-1'
+      }
+    >
       {control}
-      {/* Always on the page (empty at first), so a new message in it is read out. */}
-      <span role="status" className="text-sm font-semibold">
-        {failures > 0 ? `${failedText}${failures > 1 ? ` Tried ${failures} times.` : ''}` : ''}
-      </span>
+      {failedText !== undefined && (
+        // Always on the page (empty at first), so a new message in it is read out.
+        <span role="status" className="text-sm font-semibold">
+          {failures > 0 ? `${failedText}${failures > 1 ? ` Tried ${failures} times.` : ''}` : ''}
+        </span>
+      )}
     </span>
   );
 }

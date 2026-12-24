@@ -49,8 +49,18 @@ describe('keepFocusOnPage', () => {
   });
 });
 
+/**
+ * A refetch answer held until the test lets it go. A 20 ms timer raced the clicks on a busy
+ * machine: the answer came before the test looked for "Trying again…", or before the second tap.
+ */
+function held() {
+  let release!: () => void;
+  const until = new Promise<void>((resolve) => (release = resolve));
+  return { until, release };
+}
+
 /** A notice with Try again, as the editors show it; `answers` are the refetch results in turn. */
-function Notice({ answers }: { answers: boolean[] }) {
+function Notice({ answers, hold }: { answers: boolean[]; hold?: Promise<void> }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [failures, setFailures] = useState(1);
   const [shown, setShown] = useState(true);
@@ -59,7 +69,7 @@ function Notice({ answers }: { answers: boolean[] }) {
     error: offline,
     errorUpdatedAt: failures,
     refetch: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await (hold ?? new Promise((resolve) => setTimeout(resolve, 20)));
       const ok = answers.shift() ?? false;
       if (ok) setShown(false);
       else setFailures((n) => n + 1);
@@ -94,12 +104,14 @@ describe('TryAgainButton (Super admin editors)', () => {
   });
 
   it('fails: busy while it runs, then "still", and focus stays on the button', async () => {
-    render(<Notice answers={[false]} />);
+    const answer = held();
+    render(<Notice answers={[false]} hold={answer.until} />);
     const user = userEvent.setup();
     const again = screen.getByRole('button', { name: 'Try again' });
     await user.click(again);
     expect(screen.getByRole('status')).toHaveTextContent('Trying again…');
     expect(again).toHaveAttribute('aria-busy', 'true');
+    answer.release();
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Still failing'));
     expect(again).toHaveFocus();
   });
@@ -115,6 +127,7 @@ describe('TryAgainButton (Super admin editors)', () => {
 
   it('a double tap sends one request', async () => {
     let calls = 0;
+    const answer = held();
     function Counted() {
       const retry = useLoadFailure({
         data: undefined,
@@ -122,7 +135,7 @@ describe('TryAgainButton (Super admin editors)', () => {
         errorUpdatedAt: 1,
         refetch: async () => {
           calls++;
-          await new Promise((resolve) => setTimeout(resolve, 20));
+          await answer.until;
           return { isError: true, errorUpdatedAt: 2 };
         },
       });
@@ -132,6 +145,7 @@ describe('TryAgainButton (Super admin editors)', () => {
     const user = userEvent.setup();
     const again = screen.getByRole('button', { name: 'Try again' });
     await user.dblClick(again);
+    answer.release();
     await waitFor(() => expect(again).not.toHaveAttribute('aria-busy'));
     expect(calls).toBe(1);
   });

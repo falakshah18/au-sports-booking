@@ -272,3 +272,17 @@ describe('useLoadFailure, break-it: a failure that came from another page', () =
     expect(here.result.current.failedAgain).toBe(false);
   });
 });
+
+describe('useLoadFailure, break-it: an answer for a page no longer there (second review)', () => {
+  it('the page goes while its Try again runs: the late answer is not about what is on screen', async () => {
+    const { refetch, settle } = controlled();
+    const hook = mount(failed({ refetch }));
+    let answer: Promise<RetryResult | null> | undefined;
+    act(() => {
+      answer = hook.result.current.tryAgain();
+    });
+    hook.unmount();
+    await settle({ isError: false, errorUpdatedAt: 1 });
+    await expect(answer).resolves.toBeNull();
+  });
+});
