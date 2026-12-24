@@ -280,6 +280,21 @@ describe('Booking rules — an edit made while saving is kept (H2)', () => {
     expect(length()).toHaveValue('60');
   });
 
+  it('a rule put back to its old value while saving, then another rule changed: both stay as changes (round 5)', async () => {
+    const release = holdSaves();
+    const { user } = await openWithSlotEdit();
+    await user.click(saveButton());
+    await waitFor(() => expect(saveButton()).toHaveAttribute('aria-busy', 'true'));
+    await user.selectOptions(length(), '60');
+    await user.selectOptions(reminder(), '14');
+    release();
+    expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
+    expect(db.settings.slot_duration_mins).toBe(90);
+    await waitFor(() => expect(saveBar()).toHaveTextContent('You changed 2 rules'));
+    expect(length()).toHaveValue('60');
+    expect(reminder()).toHaveValue('14');
+  });
+
   it('the renewal box typed into while saving keeps what was typed', async () => {
     const release = holdSaves();
     const { user } = renderPage();

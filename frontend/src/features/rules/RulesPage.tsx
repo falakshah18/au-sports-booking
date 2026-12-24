@@ -83,6 +83,13 @@ export default function RulesPage() {
   const [showRestored, setShowRestored] = useState(kept.restored);
   const [reloading, setReloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  /**
+   * The version showing when the rules were last edited: while it is still the one showing, a
+   * draft set back to where it started stays as typed. It gives way only on Reload, when another
+   * version arrives, or on coming back to the page, never in the middle of typing (review of #354,
+   * round 5: the editor swapped to a colleague's rules on the keystroke that read as the start).
+   */
+  const [touchedOn, setTouchedOn] = useState<string | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const restoredRef = useRef<HTMLDivElement>(null);
   const tryAgain = useRetry(terms, titleRef);
@@ -124,14 +131,17 @@ export default function RulesPage() {
   }, [failed]);
 
   // Someone else published exactly this text: it changes nothing now, so it moves onto their
-  // version and a later one can't bring it back as a change.
+  // version and a later one can't bring it back as a change. A draft set back to where it started
+  // goes once another version is showing (the editor already shows that version: goesOn).
   useEffect(() => {
     const now = terms.data;
-    if (!typed || !now || typed.base === now.version) return;
+    if (!typed || !now) return;
     if (sameRules(rulesOf(typed.text, now.locked_rules), now.rules)) {
-      setKept({ ...typed, base: now.version, from: now.rules });
+      if (typed.base !== now.version) setKept({ ...typed, base: now.version, from: now.rules });
+    } else if (touchedOn !== now.version && !changesSomething(typed, now)) {
+      setKept(null);
     }
-  }, [typed, terms.data, setKept]);
+  }, [typed, terms.data, touchedOn, setKept]);
 
   // The error below stays while a refetch runs (Try again, the network coming back, back to the
   // tab) instead of the skeleton: with no data yet, TanStack puts the query back to pending, which
@@ -188,20 +198,28 @@ export default function RulesPage() {
   }
 
   const current = terms.data;
+  const readsAsCurrent = (d: RulesDraft) =>
+    sameRules(rulesOf(d.text, current.locked_rules), current.rules);
+  /**
+   * The draft goes on, on its own version: it changes something, or it was set back to where it
+   * started while this version is still the one showing (touchedOn).
+   */
+  const goesOn = (d: RulesDraft) =>
+    changesSomething(d, current) || (touchedOn === current.version && !readsAsCurrent(d));
   const own = typed !== null && changesSomething(typed, current);
   /** The rules as typed, while they change something; else null. */
   const draft = own ? typed.text : null;
+  const going = typed !== null && goesOn(typed);
   // A draft that reads as the published rules stays as typed (a blank line just typed before the
-  // next rule); one that only repeats an older version gives way to the published rules.
+  // next rule), and so does one set back to where it started while it is being typed; one that
+  // only repeats an older version gives way to the published rules.
   const text =
-    typed !== null && (own || sameRules(rulesOf(typed.text, current.locked_rules), current.rules))
-      ? typed.text
-      : textFromRules(current.rules);
+    typed !== null && (going || readsAsCurrent(typed)) ? typed.text : textFromRules(current.rules);
   const lines = rulesFromText(text);
   const rules = withoutLocked(lines, current.locked_rules);
   const rulesError = rulesProblem(lines) ?? rulesProblem(rules);
   const unchanged = sameRules(rules, current.rules);
-  const basedOn = own ? typed.base : current.version;
+  const basedOn = typed !== null && going ? typed.base : current.version;
   const stale409 = isApiError(publish.error, 'TERMS_VERSION_CHANGED');
   /** Someone else published since this draft was started: refused by the API, or seen on a refetch. */
   const stale = stale409 || basedOn !== current.version;
@@ -218,10 +236,11 @@ export default function RulesPage() {
       kept.clear();
       return;
     }
-    // A draft that changes nothing has no version of its own: the next one starts on the
-    // published rules.
+    setTouchedOn(current.version);
+    // A draft that changes nothing (and is not being typed back) has no version of its own: the
+    // next one starts on the published rules.
     kept.setDraft((before) =>
-      before && changesSomething(before, current)
+      before && goesOn(before)
         ? { ...before, text }
         : { text, base: current.version, from: current.rules },
     );

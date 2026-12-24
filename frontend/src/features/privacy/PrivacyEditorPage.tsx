@@ -98,6 +98,13 @@ export default function PrivacyEditorPage() {
   const [showRestored, setShowRestored] = useState(kept.restored);
   const [reloading, setReloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  /**
+   * The version showing when the notice was last edited: while it is still the one showing, a
+   * draft set back to where it started stays as typed. It gives way only on Reload, when another
+   * version arrives, or on coming back to the page, never in the middle of typing (review of #354,
+   * round 5: a trailing space already swapped the editor to a colleague's notice).
+   */
+  const [touchedOn, setTouchedOn] = useState<string | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const restoredRef = useRef<HTMLDivElement>(null);
   const tryAgain = useRetry(notice, titleRef);
@@ -131,13 +138,18 @@ export default function PrivacyEditorPage() {
   }, [failed]);
 
   // Someone else published exactly this text: it changes nothing now, so it moves onto their
-  // version and a later one can't bring it back as a change.
+  // version and a later one can't bring it back as a change. A draft set back to where it started
+  // goes once another version is showing (the editor already shows that version: goesOn).
   useEffect(() => {
     const now = notice.data;
-    if (!typed || !now || typed.base === now.version) return;
+    if (!typed || !now) return;
     const nowText = normalise(shownText(now));
-    if (normalise(typed.text) === nowText) setKept({ ...typed, base: now.version, from: nowText });
-  }, [typed, notice.data, setKept]);
+    if (normalise(typed.text) === nowText) {
+      if (typed.base !== now.version) setKept({ ...typed, base: now.version, from: nowText });
+    } else if (touchedOn !== now.version && !changesSomething(typed, now)) {
+      setKept(null);
+    }
+  }, [typed, notice.data, touchedOn, setKept]);
 
   // The error below stays while a refetch runs (Try again, the network coming back, back to the
   // tab) instead of the skeleton: with no data yet, TanStack puts the query back to pending, which
@@ -191,15 +203,21 @@ export default function PrivacyEditorPage() {
 
   const current = notice.data;
   const currentText = shownText(current);
+  const readsAsCurrent = (d: NoticeDraft) => normalise(d.text) === normalise(currentText);
+  /**
+   * The draft goes on, on its own version: it changes something, or it was set back to where it
+   * started while this version is still the one showing (touchedOn).
+   */
+  const goesOn = (d: NoticeDraft) =>
+    changesSomething(d, current) || (touchedOn === current.version && !readsAsCurrent(d));
   const own = typed !== null && changesSomething(typed, current);
   /** The text as typed, while it changes something; else null. */
   const draft = own ? typed.text : null;
+  const going = typed !== null && goesOn(typed);
   // A draft that reads as the notice showing stays as typed (spaces just typed before the next
-  // word); one that only repeats an older version gives way to the current notice.
-  const text =
-    typed !== null && (own || normalise(typed.text) === normalise(currentText))
-      ? typed.text
-      : currentText;
+  // word), and so does one set back to where it started while it is being typed; one that only
+  // repeats an older version gives way to the current notice.
+  const text = typed !== null && (going || readsAsCurrent(typed)) ? typed.text : currentText;
   const cleaned = normalise(text);
   const problem = !cleaned
     ? 'Write the privacy notice before you publish it.'
@@ -213,7 +231,7 @@ export default function PrivacyEditorPage() {
   // and for the built-in notice before the first publication (reviewer, 24 Dec 2026), which
   // becomes the first version only after an edit.
   const unchanged = sameAsCurrent;
-  const basedOn = own ? typed.base : current.version;
+  const basedOn = typed !== null && going ? typed.base : current.version;
   const stale409 = isApiError(publish.error, 'PRIVACY_VERSION_CHANGED');
   const stale = stale409 || basedOn !== current.version;
   const publishOff = problem !== null || unchanged || stale;
@@ -231,10 +249,11 @@ export default function PrivacyEditorPage() {
       kept.clear();
       return;
     }
-    // A draft that changes nothing has no version of its own: the next one starts on the notice
-    // showing now.
+    setTouchedOn(current.version);
+    // A draft that changes nothing (and is not being typed back) has no version of its own: the
+    // next one starts on the notice showing now.
     kept.setDraft((before) =>
-      before && changesSomething(before, current)
+      before && goesOn(before)
         ? { ...before, text: next }
         : { text: next, base: current.version, from: normalise(currentText) },
     );

@@ -355,7 +355,7 @@ describe('Booking rules — break it', () => {
  * Reload, and Save does not send it.
  */
 describe('Booking rules — a rule changed back after a colleague’s save is shown (editors-r2-1)', () => {
-  it('only that rule: it shows Ravi’s 45 at once, nothing to save, nothing out of date', async () => {
+  it('only that rule: it stays as set (Save off) while on this version; signed out and back, it gives way to Ravi’s 45 and nothing is sent', async () => {
     const bodies = patchBodies();
     const view = open();
     const slot = await length();
@@ -364,11 +364,19 @@ describe('Booking rules — a rule changed back after a colleague’s save is sh
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     expect(await screen.findByRole('alert')).toHaveTextContent(STALE);
     expect(slot).toHaveValue('90');
+    // Set back to where it started: not cut short in the middle of a change (round 5).
     await view.user.selectOptions(slot, '60');
-    expect(slot).toHaveValue('45');
+    expect(slot).toHaveValue('60');
+    expect(saveBar()).toHaveTextContent('Reload the rules before saving');
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+    await act(() => view.router.navigate('/login?next=%2Fadmin%2Fsettings', { replace: true }));
+    view.unmount();
+    open();
+    const again = await length();
+    expect(again).toHaveValue('45');
     expect(saveBar()).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(sessionStorage.getItem(KEY)).toBeNull();
+    await waitFor(() => expect(sessionStorage.getItem(KEY)).toBeNull());
     expect(bodies).toEqual([]);
     expect(db.settings.slot_duration_mins).toBe(45);
   });
@@ -414,7 +422,7 @@ describe('Booking rules — a rule changed back after a colleague’s save is sh
     expect(saveBar()).not.toBeInTheDocument();
   });
 
-  it('a kept draft comes back after Ravi’s save: the rule set back gives way to his value', async () => {
+  it('a kept draft comes back after Ravi’s save: the rule set back gives way to his value on Reload', async () => {
     const view = open();
     await view.user.selectOptions(await length(), '90');
     await act(() => view.router.navigate('/login?next=%2Fadmin%2Fsettings', { replace: true }));
@@ -424,6 +432,10 @@ describe('Booking rules — a rule changed back after a colleague’s save is sh
     const slot = await length();
     expect(slot).toHaveValue('90');
     await again.user.selectOptions(slot, '60');
+    expect(slot).toHaveValue('60');
+    expect(saveBar()).toHaveTextContent('Reload the rules before saving');
+    await again.user.click(screen.getByRole('button', { name: 'Reload the rules' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(slot).toHaveValue('45');
     expect(saveBar()).not.toBeInTheDocument();
   });
@@ -450,8 +462,10 @@ describe('Booking rules — a rule changed back after a colleague’s save is sh
 /*
  * Round 3 (editors-r3-1): the starting-value check (editors-r2-1) cut typing short. While Ravi's
  * save of the same rule shows, a keystroke that passed through the starting value dropped the edit
- * and the box jumped to his value. Typed rules give way only on a final change: on leaving the box,
- * on Reload, or when the server's rules change. Select pills still give way at once.
+ * and the box jumped to his value. Round 5 (editors-r4-2 to -r4-4): leaving the box dropped it,
+ * which took the Reload being pressed away, and arrow keys through a select were still cut short.
+ * One rule for every rule now: set back to where it started, it gives way only on Reload, when the
+ * server's rules change again, or on coming back to the page; never on a keystroke or a blur.
  */
 describe('Booking rules — typing while a colleague’s save of the same rule shows (editors-r3-1)', () => {
   async function staleRenewal(view: ReturnType<typeof open>) {
@@ -477,15 +491,15 @@ describe('Booking rules — typing while a colleague’s save of the same rule s
     expect(screen.queryByText('Approved access must last 1 to 60 months.')).not.toBeInTheDocument();
   });
 
-  it('renewal typed back to where it started gives way to his 12 when the box is left', async () => {
+  it('renewal typed back and the box left: it stays (still on this version), Save off until Reload', async () => {
     const view = open();
     const box = await staleRenewal(view);
     await view.user.clear(box);
     await view.user.type(box, '6');
-    expect(box).toHaveValue(6);
     await view.user.tab();
-    expect(box).toHaveValue(12);
-    expect(saveBar()).not.toBeInTheDocument();
+    expect(box).toHaveValue(6);
+    expect(screen.getByRole('alert')).toHaveTextContent(STALE);
+    expect(saveBar()).toHaveTextContent('Reload the rules before saving');
   });
 
   it('renewal typed back to where it started, then Reload: his 12 shows and nothing is sent', async () => {
@@ -524,24 +538,39 @@ describe('Booking rules — typing while a colleague’s save of the same rule s
     expect(saveBar()).toHaveTextContent('Reload the rules before saving');
   });
 
-  it('the only edit typed back, then Reload: the box gives way as the Reload is pressed; focus on the heading, nothing sent', async () => {
+  it('the only edit typed back, then Reload, in the browser’s order (blur first): the press lands; focus on the heading, nothing sent (editors-r4-2, -r4-3)', async () => {
     const bodies = patchBodies();
     const view = open();
     const box = await staleRenewal(view);
     box.focus();
     fireEvent.change(box, { target: { value: '6' } });
     expect(box).toHaveValue(6);
-    expect(saveBar()).toBeInTheDocument();
-    // Leaving the box for Reload ends the edit: nothing is left, so the message (and the Reload
-    // being pressed) goes, and focus moves to the heading instead of <body>.
-    await view.user.click(screen.getByRole('button', { name: 'Reload the rules' }));
+    // A mouse press blurs the box first, and React renders before the button takes focus.
+    act(() => {
+      box.blur();
+    });
+    const reload = screen.getByRole('button', { name: 'Reload the rules' });
+    expect(reload).toBeInTheDocument();
+    await view.user.click(reload);
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(box).toHaveValue(12);
     expect(saveBar()).not.toBeInTheDocument();
     expect(document.activeElement).not.toBe(document.body);
-    expect(screen.getByRole('heading', { level: 1, name: 'Booking rules' })).toHaveFocus();
+    expect(heading()).toHaveFocus();
     expect(bodies).toEqual([]);
     await waitFor(() => expect(sessionStorage.getItem(KEY)).toBeNull());
+  });
+
+  it('Save pressed after typing back, in the browser’s order: the bar stays under the press (Save is off until Reload)', async () => {
+    const view = open();
+    const box = await staleRenewal(view);
+    box.focus();
+    fireEvent.change(box, { target: { value: '6' } });
+    act(() => {
+      box.blur();
+    });
+    expect(saveBar()).toHaveTextContent('Reload the rules before saving');
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('a typed rule that is a real change stays when the box is left, and Save stays off until Reload', async () => {
@@ -566,7 +595,27 @@ describe('Booking rules — typing while a colleague’s save of the same rule s
     expect(saveBar()).not.toBeInTheDocument();
   });
 
-  it('a select pill still gives way at once (editors-r2-1 kept)', async () => {
+  it('a select stepped through where it started from the keyboard keeps going (editors-r4-4)', async () => {
+    const view = open();
+    await length();
+    const select = reminder();
+    await view.user.selectOptions(select, '45');
+    raviSaves({ expiry_reminder_days: 60 }, '2026-12-11T14:25:00+05:30');
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(STALE);
+    // ArrowUp on a closed select in Chrome, Edge and Firefox on Windows: a change per press.
+    select.focus();
+    fireEvent.change(select, { target: { value: '30' } });
+    expect(select).toHaveValue('30');
+    expect(screen.getByRole('alert')).toHaveTextContent(STALE);
+    fireEvent.change(select, { target: { value: '21' } });
+    expect(select).toHaveValue('21');
+    expect(screen.getByRole('alert')).toHaveTextContent(STALE);
+    expect(saveBar()).toHaveTextContent('Reload the rules before saving');
+  });
+
+  it('a select set back to where it started gives way on Reload (editors-r2-1 kept)', async () => {
+    const bodies = patchBodies();
     const view = open();
     const slot = await length();
     await view.user.selectOptions(slot, '90');
@@ -574,6 +623,25 @@ describe('Booking rules — typing while a colleague’s save of the same rule s
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     await screen.findByRole('alert');
     await view.user.selectOptions(slot, '60');
+    expect(slot).toHaveValue('60');
+    await view.user.click(screen.getByRole('button', { name: 'Reload the rules' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(slot).toHaveValue('45');
+    expect(saveBar()).not.toBeInTheDocument();
+    expect(bodies).toEqual([]);
+  });
+
+  it('a select set back to where it started gives way when the server changes again', async () => {
+    const view = open();
+    const slot = await length();
+    await view.user.selectOptions(slot, '90');
+    raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    await screen.findByRole('alert');
+    await view.user.selectOptions(slot, '60');
+    raviSaves({ expiry_reminder_days: 14 }, '2026-12-11T14:30:00+05:30');
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    await waitFor(() => expect(slot).toHaveValue('45'));
+    expect(saveBar()).not.toBeInTheDocument();
   });
 });

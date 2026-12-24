@@ -297,3 +297,47 @@ describe('Privacy notice — break it', () => {
     expect((await editor()).value).toBe('## Mine\nMy draft.');
   });
 });
+
+/*
+ * Round 4 (editors-r4-1): the same on the notice, and sooner: a trailing space or a blank line
+ * already reads as the starting text, so the editor swapped to a colleague's notice mid-typing.
+ */
+describe('Privacy notice — typing back to the starting text while a colleague’s notice shows (editors-r4-1)', () => {
+  async function typedBack(view: ReturnType<typeof open>) {
+    const box = await editor();
+    await view.user.type(box, ' Call us');
+    publishedElsewhere('## Theirs\nTheir notice.');
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.privacy }));
+    expect(await screen.findByText(STALE)).toBeVisible();
+    await view.user.type(box, '{Backspace}'.repeat(7));
+    return box;
+  }
+
+  it('the typed text stays (trailing space and all), and the message stays', async () => {
+    const view = open();
+    const box = await typedBack(view);
+    expect(box).toHaveValue(`${DEFAULT_NOTICE} `);
+    expect(screen.getByText(STALE)).toBeVisible();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
+    await view.user.type(box, 'Write to us');
+    expect(box).toHaveValue(`${DEFAULT_NOTICE} Write to us`);
+  });
+
+  it('typed back, then Reload: the editor shows their notice', async () => {
+    const view = open();
+    const box = await typedBack(view);
+    await view.user.click(screen.getByRole('button', { name: 'Reload the notice' }));
+    await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
+    expect(box).toHaveValue('## Theirs\nTheir notice.');
+    expect(heading()).toHaveFocus();
+  });
+
+  it('typed back, then the server changes again: it gives way to the newest notice', async () => {
+    const view = open();
+    const box = await typedBack(view);
+    publishedElsewhere('## Newest\nNewest notice.');
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.privacy }));
+    await waitFor(() => expect(box).toHaveValue('## Newest\nNewest notice.'));
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument();
+  });
+});

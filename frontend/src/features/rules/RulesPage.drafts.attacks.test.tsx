@@ -336,3 +336,61 @@ describe('Rules & regulations — break it', () => {
     expect(screen.getByText(RESTORED)).toBeVisible();
   });
 });
+
+/*
+ * Round 4 (editors-r4-1): once a refetch had shown a colleague's version, a keystroke that brought
+ * the text back to where it started swapped the editor for their rules, mid-typing: the next
+ * letters went onto the end of their last rule and the out-of-date message went. A draft set back
+ * to where it started gives way only on Reload or when the server's version changes again, never
+ * in the middle of typing.
+ */
+describe('Rules & regulations — typing back to the starting text while a colleague’s version shows (editors-r4-1)', () => {
+  async function typedBack(view: ReturnType<typeof open>) {
+    const box = await editor();
+    await view.user.type(box, '{Enter}No food');
+    publishMockTerms(['Their rule.'], 'Ravi Kumar', mockNow());
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.terms }));
+    expect(await screen.findByText(STALE)).toBeVisible();
+    await view.user.type(box, '{Backspace}'.repeat(7));
+    return box;
+  }
+
+  it('the typed text stays, the message stays, and the next letters go where the caret is', async () => {
+    const view = open();
+    const box = await typedBack(view);
+    expect(box).toHaveValue(`${V1}\n`);
+    expect(screen.getByText(STALE)).toBeVisible();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
+    await view.user.type(box, 'No drinks');
+    expect(box).toHaveValue(`${V1}\nNo drinks`);
+    expect(screen.getByText(STALE)).toBeVisible();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('typed back, then Reload: the editor shows their rules, nothing is left to publish', async () => {
+    const view = open();
+    const box = await typedBack(view);
+    await view.user.click(screen.getByRole('button', { name: 'Reload the rules' }));
+    await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
+    expect(box).toHaveValue('Their rule.');
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(heading()).toHaveFocus();
+    await waitFor(() => expect(sessionStorage.getItem(KEY)).toBeNull());
+  });
+
+  it('typed back, then the server changes again: it gives way to the newest rules', async () => {
+    const view = open();
+    const box = await typedBack(view);
+    publishMockTerms(['Newest rule.'], 'Ravi Kumar', mockNow());
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.terms }));
+    await waitFor(() => expect(box).toHaveValue('Newest rule.'));
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument();
+  });
+
+  it('typed back, then the page left: nothing is kept or asked about', async () => {
+    const view = open();
+    await typedBack(view);
+    await waitFor(() => expect(sessionStorage.getItem(KEY)).toBeNull());
+    await leave(view.router);
+  });
+});

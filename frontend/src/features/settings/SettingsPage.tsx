@@ -139,34 +139,22 @@ function valuesOf(settings: Settings | SettingsPatch, keys: string[]): SettingsP
 }
 
 /**
- * Rules typed into a box, a character at a time: on the way to "60" the renewal box reads "6",
- * and a time box passes through other times. Set back to where they started they give way only
- * when the edit is over: on leaving the box, on Reload, or when the server's rules change (review
- * of #354, round 4: the box jumped to a colleague's value in the middle of typing).
- */
-const TYPED: readonly string[] = ['opening_time', 'closing_time', 'verification_validity_months'];
-
-/**
  * The draft without the rules that already hold the edited value on `server`, or `null` when none
  * is left. A rule changed and changed back used to stay in the kept draft: after someone else
  * saved it came back as a change, and Save put the old value back over theirs (review of #354,
- * 24 Dec 2026). Rules in `typing` are still being typed: they stay even when they read as where
- * they started.
+ * 24 Dec 2026). A rule set back to where it started goes only when `final`: on Reload, once the
+ * server's rules have changed since the last edit, or on coming back to the page, never in the
+ * middle of a change (review of #354, round 5: typing and arrow keys through a select were cut
+ * short, and a blur that dropped it took the Reload being pressed away).
  */
-function settled(
-  draft: SettingsDraft,
-  server: Settings,
-  typing: readonly string[] = [],
-): SettingsDraft | null {
+function settled(draft: SettingsDraft, server: Settings, final = true): SettingsDraft | null {
   const from: Record<string, unknown> = draft.from ?? {};
   // Also a rule set back to the value it was first changed from (editors-r2-1): once someone else
   // has saved another value it would otherwise stay as an edit and Save would put the old one back.
   const edits = Object.fromEntries(
     Object.entries(changedSettings(server, draft.edits)).filter(
       ([key, value]) =>
-        typing.includes(key) ||
-        !(key in from) ||
-        JSON.stringify(value) !== JSON.stringify(from[key]),
+        !final || !(key in from) || JSON.stringify(value) !== JSON.stringify(from[key]),
     ),
   ) as SettingsPatch;
   const keys = Object.keys(edits);
@@ -234,15 +222,16 @@ export default function SettingsPage() {
     me ? `settings:${me.id}` : null,
     (value) => isSettingsDraft(value) && Object.keys(value.edits).length > 0,
   );
-  const draft = kept.draft ?? EMPTY_DRAFT;
-  const { edits } = draft;
-  /** The renewal box as typed, while it is an edit. */
-  const validityText = 'verification_validity_months' in edits ? draft.validityText : null;
   const keptDraft = kept.draft;
   const setKept = kept.setDraft;
   const [showRestored, setShowRestored] = useState(kept.restored);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [reloading, setReloading] = useState(false);
+  /**
+   * The rules' version (`updated_at`) showing when they were last edited: while it is still the
+   * one showing, a rule set back to where it started stays as set (`settled` is not final).
+   */
+  const [touchedOn, setTouchedOn] = useState<string | null>(null);
   const staleBanner = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const restoredRef = useRef<HTMLDivElement>(null);
@@ -300,20 +289,14 @@ export default function SettingsPage() {
   // Someone else saved the value edited here (or a kept draft came back with one): that rule is
   // no longer an edit, so their next change can't bring it back as one. Not while a save is on its
   // way: what is left of the draft is worked out when it comes back (draftAfterSave).
-  // A rule being typed gives way only when the server's rules change (or a kept draft comes
-  // back), not on each keystroke (TYPED).
   const saving = save.isPending;
-  const seen = useRef<Settings | undefined>(undefined);
   useEffect(() => {
     const now = settings.data;
-    if (!now || saving) return;
-    const serverChanged = seen.current !== now;
-    seen.current = now;
-    if (!keptDraft) return;
-    const left = settled(keptDraft, now, serverChanged ? [] : TYPED);
+    if (!keptDraft || !now || saving) return;
+    const left = settled(keptDraft, now, touchedOn !== now.updated_at);
     if (left && Object.keys(left.edits).length === Object.keys(keptDraft.edits).length) return;
     setKept(left);
-  }, [keptDraft, settings.data, saving, setKept]);
+  }, [keptDraft, settings.data, saving, touchedOn, setKept]);
 
   // The error below stays while a refetch runs (Try again, the network coming back, back to the
   // tab) instead of the skeleton: with no data yet, TanStack puts the query back to pending, which
@@ -369,6 +352,17 @@ export default function SettingsPage() {
   }
 
   const server = settings.data;
+  // What the page shows of the draft: a rule set back to where it started is already gone here
+  // once that is final (the effect above then drops it from the draft too). Not while a save is
+  // on its way: the next edit builds on these, and a rule put back meanwhile must stay
+  // (draftAfterSave works out what is left).
+  const draft =
+    (keptDraft &&
+      (saving ? keptDraft : settled(keptDraft, server, touchedOn !== server.updated_at))) ??
+    EMPTY_DRAFT;
+  const { edits } = draft;
+  /** The renewal box as typed, while it is an edit. */
+  const validityText = 'verification_validity_months' in edits ? draft.validityText : null;
   const value: Settings = { ...server, ...edits };
   const changedKeys = Object.keys(changedSettings(server, edits)) as Key[];
   const changedRules = new Set(changedKeys.map((key) => RULE_OF[key] ?? key)).size;
@@ -394,43 +388,31 @@ export default function SettingsPage() {
     // While a save is on its way the server's value is about to change: a rule set back to it is
     // still a change from what is being saved (draftAfterSave works out what is left).
     const onItsWay = sending.current || save.isPending;
+    setTouchedOn(server.updated_at);
     kept.setDraft((current) => {
       const before = current ?? EMPTY_DRAFT;
       const next = { ...before, ...patch };
       // A draft with nothing left to save has no version of its own: it starts again on what the
       // server has now.
-      const live = onItsWay || (before.base !== null && settled(before, server, TYPED) !== null);
+      const live =
+        onItsWay ||
+        (before.base !== null && settled(before, server, touchedOn !== server.updated_at) !== null);
       // Each rule changed for the first time starts from the value showing now.
       const from: Record<string, unknown> = live ? { ...before.from } : {};
       for (const key of Object.keys(next.edits)) if (!(key in from)) from[key] = server[key as Key];
       if (onItsWay) return { ...next, from, base: before.base ?? server.updated_at };
-      // A rule set back to its saved value, or to where it started, is dropped (settled); one
-      // being typed only when the box is left (TYPED).
+      // A rule set back to its saved value is dropped (settled); one set back to where it started
+      // stays until Reload or a change on the server (not final).
       return settled(
         { ...next, from, base: live ? before.base : server.updated_at },
         server,
-        TYPED,
+        false,
       );
     });
   }
 
   function set<K extends Key>(key: K, next: Settings[K]) {
     update({ edits: { ...edits, [key]: next } });
-  }
-
-  /**
-   * Leaving a box ends that edit: a typed rule that reads as where it started gives way (to a
-   * colleague's newer value, if there is one). Not while a save is on its way (draftAfterSave).
-   */
-  function settleTyped() {
-    if (sending.current || save.isPending) return;
-    kept.setDraft((current) => {
-      if (!current) return current;
-      const left = settled(current, server);
-      return left && Object.keys(left.edits).length === Object.keys(current.edits).length
-        ? current
-        : left;
-    });
   }
 
   function discard() {
@@ -648,7 +630,6 @@ export default function SettingsPage() {
               label="Courts are open from"
               value={value.opening_time}
               onChange={(v) => set('opening_time', v)}
-              onBlur={settleTyped}
               invalid={orderError || !value.opening_time}
               changed={isChanged('opening_time')}
             />
@@ -659,7 +640,6 @@ export default function SettingsPage() {
                 label="Courts close at"
                 value={value.closing_time}
                 onChange={(v) => set('closing_time', v)}
-                onBlur={settleTyped}
                 invalid={orderError || !value.closing_time}
                 changed={isChanged('closing_time')}
               />
@@ -799,7 +779,6 @@ export default function SettingsPage() {
               min={VALIDITY_MIN}
               max={VALIDITY_MAX}
               onChange={setValidity}
-              onBlur={settleTyped}
               invalid={validityError !== undefined}
               changed={isChanged('verification_validity_months')}
             />
