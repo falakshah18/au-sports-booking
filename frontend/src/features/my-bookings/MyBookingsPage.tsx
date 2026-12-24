@@ -6,8 +6,8 @@ import { couldntRefresh, getErrorMessage, useMyBookings } from '@/lib/api';
 import { addDays, toIstDateString } from '@/lib/time';
 import { cancelInfo } from '@/features/booking/bookingUtils';
 import { useServerNow } from '@/features/booking/hooks';
-import { TryAgainButton } from '@/features/booking/TryAgainButton';
-import { useTryAgain } from '@/features/booking/useTryAgain';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
 import { CancelledBookingRow, DayGroup, PastBookingRow, UpcomingBookingRow } from './BookingCards';
 import { groupByDay, newestBookingFirst } from './bookingDays';
 
@@ -63,7 +63,7 @@ export default function MyBookingsPage() {
   const titleRef = useRef<HTMLHeadingElement>(null);
   // Try again goes once it works: focus moves to the title, not <body>; one that fails says
   // "still" (review of #354).
-  const retry = useTryAgain(query, titleRef);
+  const retry = useLoadFailure(query);
 
   const upcoming = data?.upcoming ?? [];
   const past = data?.past ?? [];
@@ -127,7 +127,7 @@ export default function MyBookingsPage() {
             : "We couldn't load your bookings."
         }
         text={getErrorMessage(retry.error)}
-        action={<TryAgainButton retry={retry} fallback={titleRef} />}
+        action={<TryAgainButton retry={retry} focusTarget={() => titleRef.current} />}
       />
     );
   } else if (tab === 'upcoming') {
@@ -223,7 +223,7 @@ export default function MyBookingsPage() {
               {retry.failedAgain ? "Still couldn't" : "Couldn't"} refresh your bookings. This list
               may be out of date.
             </span>
-            <TryAgainButton retry={retry} fallback={titleRef} />
+            <TryAgainButton retry={retry} focusTarget={() => titleRef.current} />
           </div>
         )}
       </div>

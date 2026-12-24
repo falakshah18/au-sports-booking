@@ -17,8 +17,8 @@ import {
 import { useSession } from '@/auth/useSession';
 import { BackLink } from '@/components/BackLink';
 import { Banner, Button, Checkbox, Skeleton } from '@/components/ui';
-import { useTryAgain } from '@/features/booking/useTryAgain';
-import { TryAgainButton } from '@/features/booking/TryAgainButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import { cn } from '@/lib/cn';
 import { ApiError } from '@/lib/api/client';
 import { acceptTerms } from '@/lib/api/endpoints';
@@ -59,7 +59,7 @@ export default function TermsPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Try again goes once it works: focus moves to the heading, not <body>; one that fails says
   // "still" (review of #354).
-  const retry = useTryAgain(terms, headingRef);
+  const retry = useLoadFailure(terms);
   const { me } = useSession();
   const gate = me ? mustAcceptBeforePhotos(me) : false;
   const stage = me && gate ? gateKey(me) : null;
@@ -125,7 +125,7 @@ export default function TermsPage() {
                 : "The terms and conditions didn't load."
             }
             text={getErrorMessage(retry.error)}
-            action={<TryAgainButton retry={retry} fallback={headingRef} />}
+            action={<TryAgainButton retry={retry} focusTarget={() => headingRef.current} />}
           />
         </div>
       ) : !terms.data ? (
