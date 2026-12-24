@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,7 +51,10 @@ describe('error page when a page cannot load', () => {
     offline(true);
     renderFailing(CHUNK_ERRORS[0]);
     await screen.findByRole('heading', { level: 1, name: "You're offline" });
-    expect(staticTitle.textContent).toBe("You're offline · Ahmedabad University Sports Booking");
+    // useDocumentTitle writes in an effect, which can run a task after the heading appears.
+    await waitFor(() =>
+      expect(staticTitle.textContent).toBe("You're offline · Ahmedabad University Sports Booking"),
+    );
     expect(document.querySelectorAll('title')).toHaveLength(1);
   });
 
@@ -66,7 +69,9 @@ describe('error page when a page cannot load', () => {
       expect(screen.getByText(/Connect to the internet/)).toBeInTheDocument();
       expect(screen.queryByText(/sports office/i)).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-      expect(document.title).toBe("You're offline · Ahmedabad University Sports Booking");
+      await waitFor(() =>
+        expect(document.title).toBe("You're offline · Ahmedabad University Sports Booking"),
+      );
     },
   );
 

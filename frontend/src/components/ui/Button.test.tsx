@@ -150,6 +150,30 @@ describe('Button double tap (a button that can show loading)', () => {
     expect(onClick).toHaveBeenCalledTimes(2);
   });
 
+  /* After every commit React's scheduler hands the thread back (to paint and take input) and runs
+     passive effects on a later task, so a tap can land after the result is on screen but before
+     a useEffect has run. The test above flaked that way in CI (#357): its second click came
+     between the "Refused" commit and the release, and counted once. */
+  it('frees the button in the commit that shows the result, not a task later', async () => {
+    const onClick = vi.fn();
+    render(<Refused onClick={onClick} />);
+    const button = screen.getByRole('button', { name: 'Agree and continue' });
+    // A mutation observer runs right after the commit's task, before the scheduler's next one.
+    const retried = new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!screen.queryByText('Refused')) return;
+        observer.disconnect();
+        fireEvent.click(button);
+        resolve();
+      });
+      observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+    });
+    fireEvent.click(button);
+    await screen.findByText('Refused');
+    await retried;
+    expect(onClick).toHaveBeenCalledTimes(2);
+  });
+
   it('a render in the same task as the tap (a message shown at once) keeps the latch', () => {
     const onClick = vi.fn();
     render(<Refused onClick={onClick} now />);
