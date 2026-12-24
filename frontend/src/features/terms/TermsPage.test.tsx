@@ -11,6 +11,7 @@ import { findUser } from '@/mocks/rules';
 import { MOCK_TERMS, publishMockTerms } from '@/mocks/terms';
 import { api } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
+import { createTestQueryClient } from '@/test/utils';
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
@@ -376,6 +377,26 @@ describe('Terms and conditions page — refreshes that fail', () => {
       await screen.findByText("The terms and conditions still didn't load."),
     ).toBeInTheDocument();
     expect(tryAgain).toHaveFocus();
+  });
+
+  it('opened while rules that failed earlier load again: the skeleton, not the notice (round 5)', async () => {
+    const queryClient = createTestQueryClient();
+    await queryClient.prefetchQuery({
+      queryKey: queryKeys.terms,
+      queryFn: () => Promise.reject(new Error('offline')),
+    });
+    expect(queryClient.getQueryState(queryKeys.terms)?.status).toBe('error');
+    server.use(
+      http.get(api('/terms'), async () => {
+        await delay(200);
+        return undefined;
+      }),
+    );
+    renderApp('/terms', { persona: 'student_new', queryClient });
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText("The terms and conditions didn't load.")).not.toBeInTheDocument();
+    expect(await screen.findByText(/To book and use the sports facilities/)).toBeInTheDocument();
+    expect(screen.queryByText("The terms and conditions didn't load.")).not.toBeInTheDocument();
   });
 
   it('rules that never loaded: a refetch on its own keeps the notice, not a skeleton', async () => {

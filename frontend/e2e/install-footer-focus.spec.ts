@@ -18,7 +18,24 @@ const DELAY_MS = 4000;
 
 /** The browser members the page script below uses (the e2e project has no DOM types). */
 interface PageDocument {
-  activeElement: { closest: (selector: string) => unknown } | null;
+  activeElement: { closest: (selector: string) => unknown; blur: () => void } | null;
+}
+
+/** An element as the scroll check below sees it. */
+interface Box {
+  parentElement: Box | null;
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+}
+
+/** How far the box that scrolls the sign-in page (not the window: it is a full-height box) is down. */
+function scrolledBy(button: ReturnType<typeof footerButton>) {
+  return button.evaluate((element) => {
+    let box = (element as unknown as Box).parentElement;
+    while (box && box.scrollHeight <= box.clientHeight + 2) box = box.parentElement;
+    return box ? box.scrollTop : -1;
+  });
 }
 
 async function open(page: Page) {
@@ -74,3 +91,38 @@ test('the card that appears by itself takes no focus', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(card).toBeFocused();
 });
+
+/*
+ * Round 5 (student-r4-3): Safari on an iPhone does not focus a tapped button, so focus came into
+ * the card from <body> and closing it went to the sign-in heading, scrolling up to it. Here the
+ * taps are clicks that move no focus (dispatchEvent), as Safari's do, with the page scrolled down
+ * to the footer.
+ */
+for (const how of ['Close', 'Escape'] as const) {
+  test(`tapped with no focus, then ${how}: focus back on "Install the app", the page not scrolled`, async ({
+    page,
+  }) => {
+    // Short enough that the sign-in page scrolls, and scrolled down to the footer.
+    await page.setViewportSize({ width: 393, height: 420 });
+    await open(page);
+    const button = footerButton(page);
+    await button.evaluate((element) => {
+      let box = (element as unknown as Box).parentElement;
+      while (box && box.scrollHeight <= box.clientHeight + 2) box = box.parentElement;
+      if (box) box.scrollTop = box.scrollHeight;
+    });
+    await page.evaluate(() =>
+      (globalThis as unknown as { document: PageDocument }).document.activeElement?.blur(),
+    );
+    const before = await scrolledBy(button);
+    expect(before).toBeGreaterThan(0);
+    await button.dispatchEvent('click');
+    const card = cardOf(page);
+    await expect(card).toBeFocused();
+    if (how === 'Close') await card.getByRole('button', { name: 'Close' }).dispatchEvent('click');
+    else await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    await expect(button).toBeFocused();
+    expect(await scrolledBy(button)).toBe(before);
+  });
+}

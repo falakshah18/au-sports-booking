@@ -228,15 +228,18 @@ export default function InstallSheetPanel({
   }, []);
 
   // Closing with focus inside (Close, Install, Escape): focus goes back where it came from, else to
-  // the page, never to <body>. A layout effect, so this runs before the card leaves the page and
-  // takes focus with it.
+  // the page, never to <body>. "Install the app" focuses itself before it asks for the card, so it
+  // is where focus came from also after a tap in Safari (which does not focus a tapped button). A
+  // layout effect, so this runs before the card leaves the page and takes focus with it.
   useLayoutEffect(() => {
     const panel = panelRef.current;
     return () => {
       if (!panel?.contains(document.activeElement)) return;
+      // Without scrolling: the footer button (or the heading) is where the reader was, and the
+      // heading is at the top of a page that may be scrolled down (round 5, student-r4-3).
       const back = cameFrom.current;
-      if (back?.isConnected) back.focus();
-      else focusMainContent();
+      if (back?.isConnected) back.focus({ preventScroll: true });
+      else focusMainContent({ preventScroll: true });
     };
   }, []);
 

@@ -403,4 +403,59 @@ describe('Book a court and the Back button (real browser history)', () => {
     expect(document.activeElement).not.toBe(document.body);
     expect(heading).toHaveFocus();
   });
+
+  /*
+   * Round 5 (student-r4-2 / shared-r4-1): the toast's own "return focus" sent focus back to where
+   * Undo was reached from. On My bookings that was the row's Cancel, which the undo removes (focus
+   * fell to <body>); on Book a court it was a bottom tab or the heading, and undo() then left it
+   * there instead of moving to the court just freed. undo() alone owns focus now.
+   */
+  it("Undo reached by Tab from the row's Cancel on My bookings: focus on the heading, not <body> (round 5)", async () => {
+    const { user } = renderAppInBrowser();
+    await goToBook(user);
+    await bookFourPm(user);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(await findTab('My bookings'));
+    const heading = await screen.findByRole('heading', { level: 1, name: 'My bookings' });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
+    const row = within(list).getByRole('heading', { name: '4:00 – 5:00 PM' }).closest('li')!;
+    within(row).getByRole('button', { name: 'Cancel' }).focus();
+    screen.getByRole('button', { name: 'Undo' }).focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(list).queryByRole('heading', { name: '4:00 – 5:00 PM' })).toBeNull(),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading).toHaveFocus();
+  });
+
+  it('Undo reached by Tab from a bottom tab on Book a court: focus goes to the court just freed (round 5)', async () => {
+    const { user } = renderAppInBrowser();
+    await goToBook(user);
+    await bookFourPm(user);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await findSlotCell('4:00 PM, Yours, Court 1');
+    (await findTab('Profile')).focus();
+    screen.getByRole('button', { name: 'Undo' }).focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
+  });
+
+  it('Undo tapped (Safari: focus stays on <body>) on Book a court: focus goes to the court just freed (round 5)', async () => {
+    const { user } = renderAppInBrowser();
+    await goToBook(user);
+    await bookFourPm(user);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await findSlotCell('4:00 PM, Yours, Court 1');
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
+  });
 });

@@ -58,7 +58,7 @@ if (typeof document !== 'undefined') {
 }
 
 /** What a dialog opening now was opened from: the control just tapped, else what has focus. */
-function openerNow(): HTMLElement | null {
+export function openerNow(): HTMLElement | null {
   if (tapped?.isConnected) return tapped;
   return document.activeElement as HTMLElement | null;
 }

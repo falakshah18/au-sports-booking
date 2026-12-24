@@ -1,4 +1,4 @@
-import { act, configure, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { delay, http, HttpResponse } from 'msw';
@@ -931,6 +931,80 @@ describe('BookPage — desktop (SD01)', () => {
     expect(await screen.findByText('Your 4:00 PM booking is cancelled.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
+
+  // Round 5 (student-r4-2 / shared-r4-1): the toast put focus back where it came from (this rail
+  // Cancel, which the undo then removes) and undo() then saw no lost focus: it ended on <body>,
+  // not on the court just freed. undo() alone owns focus now.
+  it("Undo reached from the rail's Cancel: focus goes to the court just freed, not <body> (round 5)", async () => {
+    desktop();
+    const { user } = renderBook();
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    const rail = screen.getByRole('complementary', { name: 'Your day and the colour key' });
+    const row = (await within(rail).findByText(byWholeText('4:00 – 5:00 PM · Court 1'))).closest(
+      'li',
+    )!;
+    within(row).getByRole('button', { name: 'Cancel' }).focus();
+    screen.getByRole('button', { name: 'Undo' }).focus(); // Tab from the rail's Cancel
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus();
+  });
+
+  /* Trying to break the one owner of focus for Undo (round 5). */
+  async function bookAndDone(user: ReturnType<typeof userEvent.setup>) {
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    return findSlotCell('4:00 PM, Yours, Court 1');
+  }
+
+  it('Undo, then focus moved elsewhere while it runs: focus stays there once it is through', async () => {
+    const { user } = renderBook();
+    await bookAndDone(user);
+    server.use(
+      http.post(api('/bookings/:id/cancel'), async () => {
+        await delay(300);
+        return undefined;
+      }),
+    );
+    screen.getByRole('button', { name: 'Undo' }).focus();
+    await user.keyboard('{Enter}');
+    // Straight away, while the request runs: on the court, not <body>.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^4:00 PM, Yours, Court 1/ })).toHaveFocus(),
+    );
+    const tile = sportTile('Squash');
+    tile.focus();
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(tile).toHaveFocus();
+  });
+
+  it('Undo clicked while focus is elsewhere (Safari: a click moves no focus): focus stays there', async () => {
+    const { user } = renderBook();
+    await bookAndDone(user);
+    const tile = sportTile('Squash');
+    tile.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(tile).toHaveFocus();
+  });
+
+  it('Undo that fails: the error says so and focus stays on the court (never <body>)', async () => {
+    const { user } = renderBook();
+    await bookAndDone(user);
+    server.use(http.post(api('/bookings/:id/cancel'), () => apiError(500, 'SERVER_ERROR', 'x')));
+    screen.getByRole('button', { name: 'Undo' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(/Something went wrong on our side/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^4:00 PM, Yours, Court 1/ })).toHaveFocus();
+  });
 });
 
 /*
@@ -1151,6 +1225,76 @@ describe('BookPage — times that fail after a switch of sport (round 4)', () =>
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
     expect(await findBoard('Table tennis')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus();
+  });
+
+  /*
+   * Round 5 (student-r4-1): a failure from before counted as one now. TanStack keeps the error
+   * count when it asks again, so a page that opened (or a sport picked again) while the request
+   * ran showed "We couldn't load…" before anything had failed. Only a failure this page has shown
+   * stays up while it is asked for again.
+   */
+  it('sports that failed elsewhere (Profile) and load again: the skeleton, not the notice (round 5)', async () => {
+    const queryClient = createTestQueryClient();
+    await queryClient.prefetchQuery({
+      queryKey: queryKeys.sports,
+      queryFn: () => Promise.reject(new Error('offline')),
+    });
+    expect(queryClient.getQueryState(queryKeys.sports)?.status).toBe('error');
+    server.use(
+      http.get(api('/sports'), async () => {
+        await delay(200);
+        return undefined;
+      }),
+    );
+    renderBook('/book', makeMe(), queryClient);
+    expect(screen.getByText('Loading times')).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load the sports.")).not.toBeInTheDocument();
+    expect(await findSlotCell(FOUR_PM)).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load the sports.")).not.toBeInTheDocument();
+  });
+
+  it('a sport whose times failed earlier, picked again: the last board while they load, not the notice (round 5)', async () => {
+    const { user } = renderBook();
+    await switchToFailingSport(user);
+    await user.click(sportTile('Badminton'));
+    expect(await findSlotCell(FOUR_PM)).toBeInTheDocument();
+    server.resetHandlers();
+    server.use(
+      http.get(api('/slots'), async () => {
+        await delay(200);
+        return undefined;
+      }),
+    );
+    await user.click(ttTile());
+    expect(screen.queryByText("We couldn't load the times.")).not.toBeInTheDocument();
+    expect(await findBoard('Table tennis')).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load the times.")).not.toBeInTheDocument();
+  });
+
+  // TanStack cancels the first sport's request as the sport changes, so this passed before too; the
+  // rule itself (Try again belongs to the sport it was pressed for) is in useTryAgain.test.tsx.
+  it('Try again on one sport, then another sport picked while it runs: that one loads, with no notice (round 5)', async () => {
+    const { user } = renderBook();
+    const tryAgain = await switchToFailingSport(user);
+    server.resetHandlers();
+    server.use(
+      http.get(api('/slots'), async ({ request }) => {
+        const sportId = new URL(request.url).searchParams.get('sport_id');
+        if (sportId === '1') return undefined;
+        await delay(400);
+        return sportId === '4' ? undefined : HttpResponse.error();
+      }),
+    );
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    await user.click(sportTile('Squash'));
+    expect(screen.queryByText("We couldn't load the times.")).not.toBeInTheDocument();
+    expect(await findBoard('Squash')).toBeInTheDocument();
+    // The first sport's retry ends (it fails): it says nothing about Squash.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 450)));
+    expect(screen.queryByText(/couldn't load the times/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Still couldn't/)).not.toBeInTheDocument();
+    expect(await findBoard('Squash')).toBeInTheDocument();
   });
 
   it('sports that never loaded: a refetch on its own keeps the notice, not a skeleton', async () => {

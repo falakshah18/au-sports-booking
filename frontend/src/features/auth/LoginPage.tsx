@@ -327,11 +327,14 @@ export default function LoginPage() {
               {(install || installGuide) && (
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(event) => {
                     if (!install) {
                       // The steps card (iPhone and co.): focus moves into it, so it is read out.
                       // It takes focus itself as it opens; one already showing (by itself, or
-                      // asked for before) is focused here (InstallSheetPanel).
+                      // asked for before) is focused here (InstallSheetPanel). Focus is put on
+                      // this button first: Safari does not focus a tapped one, and the card sends
+                      // focus back to where it came from as it closes (round 5, student-r4-3).
+                      event.currentTarget.focus({ preventScroll: true });
                       requestInstallSheet();
                       document.querySelector<HTMLElement>('[data-install-card]')?.focus();
                       return;

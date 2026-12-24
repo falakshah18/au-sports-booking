@@ -136,6 +136,52 @@ describe('the install popup in the app', () => {
     expect(button).toHaveFocus();
   });
 
+  /*
+   * Round 5 (student-r4-3): Safari on an iPhone does not focus a tapped button, so focus came into
+   * the card from <body> and closing it sent focus to the sign-in heading (scrolling up to it), not
+   * back to "Install the app". These tap without focusing the button first.
+   */
+  it.each([
+    [
+      'Close',
+      (sheet: HTMLElement) => fireEvent.click(within(sheet).getByRole('button', { name: 'Close' })),
+    ],
+    ['Escape', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' })],
+  ])(
+    'iPhone, tapped (focus on <body>): %s puts focus back on "Install the app", without scrolling (round 5)',
+    async (_, close) => {
+      stubDevice(PHONES.iphone);
+      renderApp('/login', { persona: 'signed_out' });
+      await signInHeading();
+      const button = screen.getByRole('button', { name: 'Install the app' });
+      expect(document.activeElement).toBe(document.body);
+      const focusCalls = vi.spyOn(button, 'focus');
+      fireEvent.click(button);
+      const sheet = await screen.findByRole('dialog', { name: INSTALL_TITLE });
+      await vi.waitFor(() => expect(sheet).toHaveFocus());
+      focusCalls.mockClear();
+      close(sheet);
+      expect(screen.queryByRole('dialog', { name: INSTALL_TITLE })).not.toBeInTheDocument();
+      expect(button).toHaveFocus();
+      expect(focusCalls).toHaveBeenCalledWith({ preventScroll: true });
+    },
+  );
+
+  it('iPhone, the card already up by itself, then tapped (focus on <body>): Close puts focus back on the button (round 5)', async () => {
+    stubDevice(PHONES.iphone);
+    renderApp('/login', { persona: 'signed_out' });
+    await signInHeading();
+    await passTime(INSTALL_SHEET_DELAY_MS);
+    const sheet = await screen.findByRole('dialog', { name: INSTALL_TITLE });
+    const button = screen.getByRole('button', { name: 'Install the app' });
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(sheet).toHaveFocus());
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: INSTALL_TITLE })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
   it('iPhone: the card already up by itself takes focus once "Install the app" is pressed', async () => {
     stubDevice(PHONES.iphone);
     renderApp('/login', { persona: 'signed_out' });

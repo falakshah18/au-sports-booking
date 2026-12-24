@@ -15,6 +15,7 @@ import { useSession } from '@/auth/useSession';
 import { sportMeta } from '@/components/brand/sportMeta';
 import { Banner, ButtonLink, EmptyState, Skeleton, useToast } from '@/components/ui';
 import { isSheetEntry, sheetEntryGoingOff } from '@/components/ui/useCloseOnBack';
+import { focusMainContent, openerNow } from '@/components/ui/useFocusTrap';
 import {
   couldntRefresh,
   getErrorMessage,
@@ -119,7 +120,8 @@ export default function BookPage() {
   // Try again on the errors and the "Couldn't refresh" line: they go once it works, so focus moves
   // to the heading instead of <body>; one that fails says "still" (review of #354).
   const sportsTry = useTryAgain(sportsQuery, headingRef);
-  const slotsTry = useTryAgain(slotsQuery, headingRef);
+  // Per sport and day: a failure (or a Try again) for one says nothing about the next.
+  const slotsTry = useTryAgain(slotsQuery, headingRef, `${sportId}/${viewDate ?? ''}`);
   // The times asked for failed: no board, not even the last sport's or day's (`keepPreviousData`),
   // until they are in, also while they are asked for again (round 4 of the review).
   const grid = slotsTry.failed ? undefined : slotsQuery.data;
@@ -383,22 +385,45 @@ export default function BookPage() {
     setFocusTick((tick) => tick + 1);
   }
 
+  /** Book a court is on screen: an Undo pressed in the toast can end after the student left. */
+  const onPage = useRef(false);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
+
+  /** Focus lost: on <body>, or on an element that has left the page. */
+  const focusLost = () => {
+    const active = document.activeElement;
+    return !active || active === document.body || !active.isConnected;
+  };
+
+  /**
+   * Focus to the court `booking` was on (the heading if it is not on the board, the sheet if one is
+   * open), or once Book a court has gone (the toast followed the student to another page), that
+   * page's heading, without scrolling.
+   */
+  function focusCourtOf(booking: Booking) {
+    if (!onPage.current) {
+      focusMainContent({ preventScroll: true });
+      return;
+    }
+    pendingFocus.current = { field: 'done', key: slotKey(booking.venue_id, booking.start_time) };
+    setFocusTick((tick) => tick + 1);
+  }
+
   async function undo(booking: Booking) {
     if (undoInFlight.current) return;
     undoInFlight.current = true;
     try {
       await cancelBooking.mutateAsync({ bookingId: booking.id });
       toast.show({ message: 'Booking undone. The court is free again.', icon: Undo2 });
-      // From "You're in!", or from the toast (which has gone, taking focus with it): focus goes to
-      // the court just freed, else the heading, never <body>. Focus the student moved elsewhere
-      // meanwhile stays where it is.
-      const focusLost = !document.activeElement || document.activeElement === document.body;
-      if (successShown.current === booking.id || focusLost) {
-        pendingFocus.current = {
-          field: 'done',
-          key: slotKey(booking.venue_id, booking.start_time),
-        };
-        setFocusTick((tick) => tick + 1);
+      // From "You're in!" (its Undo goes with it), or focus lost meanwhile: focus goes to the court
+      // just freed, else the heading, never <body>. Focus the student moved elsewhere stays.
+      if ((onPage.current && successShown.current === booking.id) || focusLost()) {
+        focusCourtOf(booking);
       }
       setSuccess((current) => (current?.booking.id === booking.id ? null : current));
     } catch (error) {
@@ -406,6 +431,20 @@ export default function BookPage() {
     } finally {
       undoInFlight.current = false;
     }
+  }
+
+  /**
+   * Undo in the toast. The toast closes as it is pressed, taking focus with it: this alone moves
+   * focus (round 5, student-r4-2: the toast also returned it, to the control Undo was reached from,
+   * such as a Cancel the undo then removes, and the move to the freed court never came). Straight
+   * away, so focus is never on <body> while the request runs: to the court (it reads "Free" once
+   * the undo is through), or on another page, its heading. Only if focus was on Undo, or on <body>
+   * (a tap in Safari, which does not focus buttons): focus elsewhere stays.
+   */
+  function undoFromToast(booking: Booking) {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === openerNow()) focusCourtOf(booking);
+    void undo(booking);
   }
 
   // The Undo toast on screen, if any: one at a time (a new booking replaces the old one's).
@@ -425,9 +464,9 @@ export default function BookPage() {
       message: `Booked. Undo within ${Math.max(1, Math.round(ms / 60_000))} min`,
       icon: CircleCheck,
       duration: Math.min(ms, UNDO_TOAST_MS),
-      // returnFocus: the toast follows the student to other pages, where nothing else moves focus
-      // off it as it goes (review of #354); here undo() then moves it on to the freed court.
-      action: { label: 'Undo', onClick: () => void undo(booking), returnFocus: true },
+      // No returnFocus: undoFromToast moves focus itself, here and on the pages the toast follows
+      // the student to (round 5).
+      action: { label: 'Undo', onClick: () => undoFromToast(booking) },
     });
   }
 

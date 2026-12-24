@@ -21,9 +21,8 @@ beforeEach(() => {
   ensureMockCsrfCookie();
 });
 
-function renderPage(me: Me = makeMe()) {
+function renderPage(me: Me = makeMe(), queryClient = createTestQueryClient()) {
   const user = userEvent.setup();
-  const queryClient = createTestQueryClient();
   renderRoutes(
     [
       { path: '/my-bookings', element: <MyBookingsPage /> },
@@ -484,6 +483,46 @@ describe('MyBookingsPage — Try again keeps focus and says what happened', () =
     expect(tryAgain).toHaveFocus();
     await refetch;
     expect(tryAgain).toHaveFocus();
+  });
+
+  it('opened while bookings that failed earlier (on Book a court) load again: the skeleton, not the notice (round 5)', async () => {
+    // Book a court asks for them too, even where it does not show them: a failure there is not one
+    // this page has had.
+    const queryClient = createTestQueryClient();
+    await queryClient.prefetchQuery({
+      queryKey: queryKeys.myBookings,
+      queryFn: () => Promise.reject(new Error('offline')),
+    });
+    expect(queryClient.getQueryState(queryKeys.myBookings)?.status).toBe('error');
+    server.use(
+      http.get(api('/me/bookings'), async () => {
+        await delay(200);
+        return undefined;
+      }),
+    );
+    renderPage(makeMe(), queryClient);
+    expect(screen.getByText('Loading your bookings')).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load your bookings.")).not.toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Upcoming bookings' })).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load your bookings.")).not.toBeInTheDocument();
+  });
+
+  it('opened while bookings that failed earlier load again, and they fail: the notice says why', async () => {
+    const queryClient = createTestQueryClient();
+    await queryClient.prefetchQuery({
+      queryKey: queryKeys.myBookings,
+      queryFn: () => Promise.reject(new Error('offline')),
+    });
+    server.use(
+      http.get(api('/me/bookings'), async () => {
+        await delay(100);
+        return HttpResponse.error();
+      }),
+    );
+    renderPage(makeMe(), queryClient);
+    expect(screen.getByText('Loading your bookings')).toBeInTheDocument();
+    expect(await screen.findByText("We couldn't load your bookings.")).toBeInTheDocument();
+    expect(screen.getByText(/We couldn't reach the server/)).toBeInTheDocument();
   });
 
   it('"Couldn\'t refresh": a refetch on its own that works while Try again has focus: focus goes to the heading', async () => {
