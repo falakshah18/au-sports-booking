@@ -40,8 +40,8 @@ export interface ButtonProps extends ButtonVisualProps, Omit<ComponentProps<'but
  * `setTimeout(0)` after `mutate()`, so the render with `loading` comes a task after the tap: a
  * fast second tap used to send the write twice (raters, 22 Dec 2026). The latch covers that gap;
  * once `loading` shows, it blocks clicks itself. A reply fast enough to land in the same render
- * as the pending state (a refusal) never shows `loading`; that later render frees the button, so
- * "try again" works at once.
+ * as the pending state (a refusal) never shows `loading`; that later render frees the button as
+ * it commits, so "try again" works at once.
  */
 export const LATCH_MS = 300;
 
@@ -75,15 +75,18 @@ export function Button({
   useLayoutEffect(() => {
     loadingNow.current = loading;
   }, [loading]);
+  // The releases below are layout effects, so they happen in the commit that shows the result.
+  // React runs passive effects (useEffect) on a later task, after handing the thread back to paint
+  // and take input, so a tap on a result already on screen was ignored (a CI flake, 25 Dec 2026).
   // The action finished (or never started): taps count again.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!loading) unlatch.current?.();
   }, [loading]);
   useEffect(() => () => unlatch.current?.(), []);
   // A task has passed since the tap (`tick`, queued before the action's own timers) and this
   // render has `loading` off: whatever the tap started has reported back.
   const ticked = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (latched.current && ticked.current && !loadingNow.current) unlatch.current?.();
   });
 
