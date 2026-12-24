@@ -55,6 +55,8 @@ function GoogleG() {
 /** Ahmedabad University's official sports page (Office of the Dean of Students). */
 const SPORTS_PAGE_URL =
   'https://ahduni.edu.in/academics/schools-centres/office-of-the-dean-of-students/student-life/sports-and-athletics/';
+const CLEF_PAGE_URL =
+  'https://ahduni.edu.in/academics/schools-centres/centre-for-learning-futures/';
 /** Help points from the Sports Handbook 2026-27: bookings and equipment go through the Help Desk. */
 const HELP_DESK_PHONE = '079 6191 1001';
 const SPORTS_OFFICE_EMAIL = 'sports@ahduni.edu.in';
@@ -315,46 +317,76 @@ export default function LoginPage() {
                 </a>
               </dd>
             </dl>
-            <div className="mt-1.5 flex flex-wrap items-baseline gap-x-[18px] gap-y-1 leading-5 pointer-coarse:mt-0 pointer-coarse:gap-y-6 pointer-coarse:py-3">
-              <a
-                href={SPORTS_PAGE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={linkClass}
-              >
-                Sports at Ahmedabad University
-              </a>
-              {(install || installGuide) && (
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    if (!install) {
-                      // The steps card (iPhone and co.): focus moves into it, so it is read out.
-                      // It takes focus itself as it opens; one already showing (by itself, or
-                      // asked for before) is focused here (InstallSheetPanel). Focus is put on
-                      // this button first: Safari does not focus a tapped one, and the card sends
-                      // focus back to where it came from as it closes (round 5, student-r4-3).
-                      event.currentTarget.focus({ preventScroll: true });
-                      requestInstallSheet();
-                      document.querySelector<HTMLElement>('[data-install-card]')?.focus();
-                      return;
-                    }
-                    // The browser's dialog uses the event up and this button goes: focus moves to
-                    // the next link first, so it never falls to <body> (WCAG 2.4.3).
-                    privacyLink.current?.focus();
-                    void install();
-                  }}
+            <div className="mt-1.5 border-t border-white/12 pt-1.5 pointer-coarse:mt-0 pointer-coarse:pt-0 lg:border-line-strong">
+              {/* Both footer rows wrap (24 Dec 2026): on one nowrap line, "Sports at Ahmedabad
+                  University" + "Install the app" + "Privacy · Terms" is wider than a phone (and
+                  than the 400px desktop column), so Privacy/Terms were squeezed or clipped off
+                  the edge. Wrapped, each line keeps the 44px touch pitch on coarse pointers:
+                  this row's py-3 + 24px gap match each link's ::after hit area. */}
+              <div className="flex flex-wrap items-baseline gap-x-[18px] gap-y-1 leading-5 pointer-coarse:gap-y-6 pointer-coarse:py-3">
+                <a
+                  href={SPORTS_PAGE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className={linkClass}
                 >
-                  Install the app
-                </button>
-              )}
-              <Link ref={privacyLink} to="/privacy" className={`${linkClass} ml-auto`}>
-                Privacy
-              </Link>
-              <p className="hidden text-white/45 lg:block lg:basis-full lg:pt-1 lg:text-slate">
-                © {new Date().getFullYear()} Ahmedabad University
-              </p>
+                  Sports at Ahmedabad University
+                </a>
+                {(install || installGuide) && (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      if (!install) {
+                        // The steps card (iPhone and co.): focus moves into it, so it is read out.
+                        // It takes focus itself as it opens; one already showing (by itself, or
+                        // asked for before) is focused here (InstallSheetPanel). Focus is put on
+                        // this button first: Safari does not focus a tapped one, and the card sends
+                        // focus back to where it came from as it closes (round 5, student-r4-3).
+                        event.currentTarget.focus({ preventScroll: true });
+                        requestInstallSheet();
+                        document.querySelector<HTMLElement>('[data-install-card]')?.focus();
+                        return;
+                      }
+                      // The browser's dialog uses the event up and this button goes: focus moves to
+                      // the next link first, so it never falls to <body> (WCAG 2.4.3).
+                      privacyLink.current?.focus();
+                      void install();
+                    }}
+                    className={linkClass}
+                  >
+                    Install the app
+                  </button>
+                )}
+                <div className="ml-auto flex shrink-0 items-baseline gap-2.5 whitespace-nowrap">
+                  <Link ref={privacyLink} to="/privacy" className={linkClass}>
+                    Privacy
+                  </Link>
+                  <span aria-hidden="true" className="text-white/35 lg:text-slate/60">
+                    ·
+                  </span>
+                  <Link to="/terms" className={linkClass}>
+                    Terms
+                  </Link>
+                </div>
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-white/12 pt-1.5 leading-5 pointer-coarse:mt-0 pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:border-t-0 pointer-coarse:pt-0 lg:border-line-strong">
+                <p>
+                  <span>Developed by </span>
+                  <a
+                    href={CLEF_PAGE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`${linkClass} font-semibold`}
+                  >
+                    CLeF
+                  </a>
+                </p>
+                {/* ml-auto: right-aligned on the same line, and still right-aligned when the
+                    row wraps on a very narrow phone. */}
+                <p className="ml-auto text-right text-white/60 lg:text-slate">
+                  Centre for Learning Futures
+                </p>
+              </div>
             </div>
           </footer>
         </div>

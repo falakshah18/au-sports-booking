@@ -173,14 +173,15 @@ describe('CourtsTimesBoard', () => {
     expect(screen.queryByRole('button', { name: /Earlier/ })).not.toBeInTheDocument();
   });
 
-  it('says "No more times today." when every hour is over', () => {
+  it('says "Today’s booking hours have ended." when every hour is over', () => {
     const { table } = renderBoard({
       courts: [
         court(1, 'Court 1', [slot(8, 'past'), slot(9, 'past')]),
         court(2, 'Court 2', [slot(8, 'past'), slot(9, 'past')]),
       ],
     });
-    expect(within(table).getAllByText('No more times today.')).toHaveLength(2);
+    expect(within(table).getAllByText('Today’s booking hours have ended.')).toHaveLength(2);
+    expect(within(table).queryByText('No more times today.')).toBeNull();
     expect(within(table).getByRole('columnheader', { name: 'Times' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Earlier times (2)' })).toBeInTheDocument();
   });

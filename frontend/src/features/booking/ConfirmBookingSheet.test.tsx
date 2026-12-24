@@ -1,7 +1,7 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { CourtSlots, Slot } from '@/lib/api/types';
+import { MAX_COMPANIONS, type CourtSlots, type Slot } from '@/lib/api/types';
 import { axeViolations, labelInNameMismatch } from '@/test/a11y';
 import { makeMe, makeSession, renderWithProviders } from '@/test/utils';
 import type { QuotaSummary } from './bookingUtils';
@@ -122,9 +122,8 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     expect(within(dialog).queryByRole('button', { name: /Change/ })).not.toBeInTheDocument();
   });
 
-  it('a sport with no photo and no known place: no picture and no Where row', async () => {
+  it('a sport with no photo and no known place: no picture and no Where row', () => {
     const { dialog } = renderSheet({ sportName: 'Archery' });
-    const user = userEvent.setup();
     expect(dialog.querySelector('img')).toBeNull();
     expect(detailRows(dialog).map(([label]) => label)).toEqual([
       'Sport',
@@ -135,8 +134,8 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     ]);
     expect(within(dialog).getByText('Archery')).toBeInTheDocument();
     const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
-    expect(book).toBeDisabled();
-    await user.type(within(dialog).getByLabelText('How many people are coming with you?'), '0');
+    // The box starts at 0 (just you), so the booking can be sent straight away.
+    expect(within(dialog).getByLabelText('How many people are coming with you?')).toHaveValue('0');
     expect(book).toBeEnabled();
   });
 
@@ -160,10 +159,13 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
     // Named by its own text, so the name is exactly what is drawn.
     expect(book).not.toHaveAttribute('aria-label');
-    expect(book).toBeDisabled();
+    expect(book).toBeEnabled();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
     await user.click(within(dialog).getByRole('button', { name: 'More people' }));
     await user.click(within(dialog).getByRole('button', { name: 'More people' }));
-    expect(within(dialog).getByText('Total party size: 3 (you + 2).')).toBeInTheDocument();
+    expect(input).toHaveValue('2');
+    // No range or party-size sentence under the stepper (24 Dec 2026).
+    expect(within(dialog).queryByText(/whole number|Total party size/)).toBeNull();
     await user.click(book);
     expect(onConfirm).toHaveBeenCalledWith(2);
     expect(onConfirm).toHaveBeenCalledTimes(1);
@@ -173,42 +175,129 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('supports + / - stepper and any non-negative number for any sport (#348)', async () => {
+  it('books for just you (0) without touching the stepper', async () => {
+    const { dialog, onConfirm } = renderSheet();
+    const user = userEvent.setup();
+    await user.click(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' }));
+    expect(onConfirm).toHaveBeenCalledWith(0);
+  });
+
+  it('supports + / - stepper and typing any non-negative whole number for any sport (#348)', async () => {
     const { dialog, onConfirm } = renderSheet();
     const user = userEvent.setup();
     const input = within(dialog).getByLabelText('How many people are coming with you?');
     const minus = within(dialog).getByRole('button', { name: 'Fewer people' });
     const plus = within(dialog).getByRole('button', { name: 'More people' });
-    await user.click(minus);
-    expect(input).toHaveValue(0);
+    expect(input).toHaveValue('0');
     expect(minus).toBeDisabled();
-    expect(within(dialog).getByText('Total party size: 1 (just you).')).toBeInTheDocument();
+    expect(plus).toBeEnabled();
     await user.click(plus);
-    expect(input).toHaveValue(1);
+    expect(input).toHaveValue('1');
     expect(minus).toBeEnabled();
+    // The count reaches screen readers even though no sentence is drawn under the box.
+    expect(within(dialog).getByText('1 person coming with you.')).toHaveClass('sr-only');
+    await user.click(minus);
+    expect(input).toHaveValue('0');
+    expect(minus).toBeDisabled();
+    expect(within(dialog).getByText('Just you.')).toHaveClass('sr-only');
+    // Clearing the box still leaves a whole number (0), never an empty/invalid state.
     await user.clear(input);
+    expect(input).toHaveValue('0');
     await user.type(input, '25');
-    expect(within(dialog).getByText('Total party size: 26 (you + 25).')).toBeInTheDocument();
+    expect(input).toHaveValue('25');
     await user.click(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' }));
     expect(onConfirm).toHaveBeenCalledWith(25);
   });
 
-  it('rejects a count that would overflow the stored party size (#348)', async () => {
+  it('keeps only a whole number in the box: no decimals, signs or letters', async () => {
     const { dialog } = renderSheet();
     const user = userEvent.setup();
     const input = within(dialog).getByLabelText('How many people are coming with you?');
+    fireEvent.change(input, { target: { value: '1.5' } });
+    expect(input).toHaveValue('0');
+    await user.type(input, '12');
+    expect(input).toHaveValue('12');
+    fireEvent.change(input, { target: { value: '-3' } });
+    fireEvent.change(input, { target: { value: '3e2' } });
+    expect(input).toHaveValue('12');
+  });
+
+  it('caps a typed count at the stored party-size limit (#348)', async () => {
+    const { dialog, onConfirm } = renderSheet();
+    const user = userEvent.setup();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
     const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
-    await user.type(input, '2147483647');
-    expect(
-      within(dialog).getByText('Enter a whole number from 0 to 2,14,74,83,646.'),
-    ).toBeInTheDocument();
-    expect(book).toBeDisabled();
     await user.clear(input);
-    await user.type(input, '2147483646');
-    expect(
-      within(dialog).getByText('Total party size: 2147483647 (you + 2147483646).'),
-    ).toBeInTheDocument();
+    await user.type(input, '2147483647');
+    expect(input).toHaveValue('2147483646');
+    expect(within(dialog).queryByText(/whole number|Total party size/)).toBeNull();
     expect(book).toBeEnabled();
+    await user.click(book);
+    expect(onConfirm).toHaveBeenCalledWith(2147483646);
+  });
+
+  it('normalises empty, zero and leading-zero input to 0', async () => {
+    const { dialog, onConfirm } = renderSheet();
+    const user = userEvent.setup();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
+    await user.clear(input);
+    expect(input).toHaveValue('0');
+    fireEvent.change(input, { target: { value: '000' } });
+    expect(input).toHaveValue('0');
+    fireEvent.change(input, { target: { value: '00012' } });
+    expect(input).toHaveValue('12');
+    fireEvent.change(input, { target: { value: '0' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' }));
+    expect(onConfirm).toHaveBeenLastCalledWith(0);
+  });
+
+  it('keeps the previous count when a pasted value has a letter or other non-digit', async () => {
+    const { dialog } = renderSheet();
+    const user = userEvent.setup();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
+    await user.type(input, '7');
+    expect(input).toHaveValue('7');
+    for (const bad of ['8a', 'a8', ' ', '8,0', '0x10', 'Infinity', 'NaN']) {
+      fireEvent.change(input, { target: { value: bad } });
+      expect(input).toHaveValue('7');
+    }
+  });
+
+  it('disables + at the storage limit and sends the maximum unchanged', async () => {
+    const { dialog, onConfirm } = renderSheet();
+    const user = userEvent.setup();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
+    const plus = within(dialog).getByRole('button', { name: 'More people' });
+    fireEvent.change(input, { target: { value: String(MAX_COMPANIONS) } });
+    expect(input).toHaveValue(String(MAX_COMPANIONS));
+    expect(plus).toBeDisabled();
+    await user.click(plus);
+    expect(input).toHaveValue(String(MAX_COMPANIONS));
+    await user.click(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' }));
+    expect(onConfirm).toHaveBeenCalledWith(MAX_COMPANIONS);
+  });
+
+  it('announces the count to screen readers, with the right singular and plural', async () => {
+    const { dialog } = renderSheet();
+    const user = userEvent.setup();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
+    const status = within(dialog).getByText('Just you.');
+    expect(status).toHaveAttribute('role', 'status');
+    expect(status).toHaveClass('sr-only');
+    await user.click(within(dialog).getByRole('button', { name: 'More people' }));
+    expect(within(dialog).getByText('1 person coming with you.')).toHaveAttribute('role', 'status');
+    await user.click(within(dialog).getByRole('button', { name: 'More people' }));
+    expect(within(dialog).getByText('2 people coming with you.')).toBeInTheDocument();
+    expect(input).toHaveValue('2');
+  });
+
+  it('shows no visible validation or total-party-size sentence', () => {
+    const { dialog } = renderSheet();
+    expect(dialog).not.toHaveTextContent(/whole number from 0|Total party size/);
+    // The helper line is the only sentence under the box, and it is not a live error.
+    expect(
+      within(dialog).getByText('Enter 0 if playing alone, or any tentative number for any sport.'),
+    ).toBeInTheDocument();
   });
 
   it.each([

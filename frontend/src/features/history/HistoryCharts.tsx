@@ -32,16 +32,24 @@ function ChartFigure({
   summary,
   bars,
   table,
+  className,
 }: {
   title: string;
   summary: string;
   bars: ReactNode;
   table: (className: string) => ReactNode;
+  /** Extra placement classes from the grid (e.g. the tall "Use by court" card spanning both rows). */
+  className?: string;
 }) {
   const [showTable, setShowTable] = useState(false);
   const tableId = useId();
   return (
-    <figure className="m-0 flex min-w-0 flex-col rounded-au border border-line bg-white p-4 md:p-5">
+    <figure
+      className={cn(
+        'm-0 flex min-w-0 flex-col rounded-au border border-line bg-white p-4 md:p-5',
+        className,
+      )}
+    >
       <figcaption>
         <h3 className="font-semibold text-ink">{title}</h3>
         <p className="mt-0.5 text-[0.9375rem] text-slate">{summary}</p>
@@ -222,7 +230,15 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
             </p>
           </li>
         </ul>
-        <div className="grid gap-4 xl:grid-cols-2">
+        {/* `items-start` so each card fits its own content: the default stretch left a big blank
+            area inside the shorter "Bookings per month" card whenever a card in its row was taller
+            (and expanded further with "Show the numbers"). From xl, "Use by court" (the long list
+            of every court) takes the right column across both rows, with "Bookings per month" and
+            "Busiest hours" stacked on the left, so no row has an orphaned half-width card. The rows
+            are `auto 1fr`: opening "Use by court"'s numbers grows only the second row instead of
+            sharing the extra height between both, so "Busiest hours" stays right under "Bookings
+            per month" and does not jump down. */}
+        <div className="grid items-start gap-4 xl:grid-cols-2 xl:grid-rows-[auto_1fr]">
           <ChartFigure
             title="Bookings per month"
             summary={
@@ -284,6 +300,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
 
           <ChartFigure
             title="Use by court"
+            className="xl:col-start-2 xl:row-span-2 xl:row-start-1"
             summary={
               topCourt
                 ? `Share of open court time that was booked (blocked times left out). Most used: ${topCourt.name} (${topCourt.useLabel}).`

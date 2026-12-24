@@ -13,10 +13,11 @@ export interface QuotaLineProps {
 }
 
 /**
- * The daily quota as one line at the top right of Book a court: "**2** Badminton bookings left
- * today" (per sport; the sport is named since 23 Dec 2026, raters read "1 left today" as the whole
- * day's limit) or "**Once** per court today" (per court). At zero it reads "Badminton: limit
- * reached for today" in amber; the board still shows. The rules live on Profile.
+ * The daily quota directly below the Book a court title: "**2** Badminton bookings left today"
+ * (per sport; the sport is named since 23 Dec 2026, raters read "1 left today" as the whole day's
+ * limit) or "**Once** per court today" (per court). At zero it reads "Badminton: limit reached
+ * for today" in amber; the board still shows. The rules live on Profile. It stays below the title
+ * on every screen width (24 Dec 2026).
  */
 export function QuotaLine({ summary, when, sportName, loading, className }: QuotaLineProps) {
   if (!summary) {

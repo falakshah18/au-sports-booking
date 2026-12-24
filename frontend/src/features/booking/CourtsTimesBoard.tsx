@@ -226,8 +226,7 @@ export function CourtsTimesBoard({
             onFocus={keepClearOfCourtNames}
           >
             <caption className="sr-only">
-              {sportName}: courts and times. Each cell says whether the slot is available or
-              booked.
+              {sportName}: courts and times. Each cell says whether the slot is available or booked.
             </caption>
             <thead>
               <tr>
@@ -300,7 +299,9 @@ export function CourtsTimesBoard({
                     );
                   })}
                   {columns.length === 0 && (
-                    <td className="px-3 py-3 text-sm text-slate">No more times today.</td>
+                    <td className="px-3 py-3 text-sm text-slate">
+                      Today’s booking hours have ended.
+                    </td>
                   )}
                 </tr>
               ))}
