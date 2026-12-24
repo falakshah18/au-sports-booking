@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { mockNow } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
+import { renderApp } from '@/test/app';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import MyBookingsPage from './MyBookingsPage';
 
@@ -630,6 +631,74 @@ describe('MyBookingsPage — cancel your booking (S10)', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
+  /*
+   * Round 5b (same class as staff-r4-6): Escape closed the panel even when something else had
+   * already used it (the user menu marks its Escape used in the capture phase; a sheet, the install
+   * card). It now closes only on an Escape from inside the panel that nothing used.
+   */
+  it('an Escape something else already used (the user menu, a sheet) leaves the panel open (round 5b)', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    const keepIt = within(panel).getByRole('button', { name: 'Keep it' });
+    expect(keepIt).toHaveFocus();
+    // Another element takes this Escape first (as the user menu does, listening in the capture phase).
+    const usedElsewhere = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') event.preventDefault();
+    };
+    document.addEventListener('keydown', usedElsewhere, true);
+    try {
+      await user.keyboard('{Escape}');
+    } finally {
+      document.removeEventListener('keydown', usedElsewhere, true);
+    }
+    expect(screen.getByRole('group', { name: 'Cancel this booking?' })).toBeInTheDocument();
+    expect(keepIt).toHaveFocus();
+    // The next Escape, used by nothing, works like "Keep it".
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
+  it('the whole app: Escape that closes the user menu leaves the panel open (round 5b)', async () => {
+    const { user } = renderApp('/my-bookings', { persona: 'student_approved' });
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }, { timeout: 15_000 }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    const keepIt = within(panel).getByRole('button', { name: 'Keep it' });
+    expect(keepIt).toHaveFocus();
+    // Opened with a click that moves no focus (Safari): focus stays on "Keep it".
+    const menuButton = screen.getByRole('button', { name: /Account menu/ });
+    fireEvent.click(menuButton);
+    expect(menuButton).toHaveAttribute('aria-expanded', 'true');
+    expect(keepIt).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('group', { name: 'Cancel this booking?' })).toBeInTheDocument();
+    expect(keepIt).toHaveFocus();
+  });
+
+  it('an Escape from outside the panel leaves it open (round 5b)', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await screen.findByRole('group', { name: 'Cancel this booking?' });
+    const heading = screen.getByRole('heading', { level: 1, name: 'My bookings' });
+    heading.focus();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('group', { name: 'Cancel this booking?' })).toBeInTheDocument();
+  });
+
+  it('Escape inside the panel is marked used, so the install card or a sheet leaves it alone (round 5b)', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    // dispatchEvent answers false once a listener has called preventDefault.
+    const notUsed = fireEvent.keyDown(within(panel).getByRole('button', { name: 'Keep it' }), {
+      key: 'Escape',
+    });
+    expect(notUsed).toBe(false);
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
   });
 
   it('keeps the panel open with the reason when the cancel fails for another reason', async () => {

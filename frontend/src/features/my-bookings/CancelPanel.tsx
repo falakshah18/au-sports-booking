@@ -47,10 +47,15 @@ export function CancelPanel({ booking, id, onKeep, onDone, className }: CancelPa
 
   useEffect(() => {
     keepRef.current?.focus();
-    // Escape works like "Keep it" while focus is inside the panel.
+    // Escape works like "Keep it", but only one from inside the panel (the listener is on the
+    // panel's own element, so only keys from its DOM reach it) that nothing used first. It took every Escape that reached it: one that
+    // closed the user menu (which marks its Escape used, listening first) closed the panel too
+    // (round 5b, as staff-r4-6 in the Block courts panel). Marked used here in turn, so the install
+    // card and other listeners further out leave it alone.
     const panel = panelRef.current;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
       event.stopPropagation();
       keepLatest.current();
     }
