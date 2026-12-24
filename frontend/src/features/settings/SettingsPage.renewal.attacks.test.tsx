@@ -97,14 +97,14 @@ describe('Renewal months box: what it refuses', () => {
     const bar = screen.getByRole('region', { name: 'Unsaved changes' });
     const save = within(bar).getByRole('button', { name: 'Save changes' });
 
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
     expect(within(bar).getByText('Fix the highlighted rule before saving.')).toBeVisible();
     expect(within(bar).queryByText(/You changed/)).not.toBeInTheDocument();
 
     await user.clear(box);
     await user.type(box, '9');
 
-    expect(save).toBeEnabled();
+    expect(save).not.toHaveAttribute('aria-disabled');
     expect(
       within(bar).queryByText('Fix the highlighted rule before saving.'),
     ).not.toBeInTheDocument();
@@ -125,14 +125,19 @@ describe('Renewal months box: what it refuses', () => {
     expect(
       await screen.findByText('Opening time must be before closing time.'),
     ).toBeInTheDocument();
-    expect(within(bar).getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(within(bar).getByRole('button', { name: 'Save changes' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(within(bar).getByText('Fix the highlighted rule before saving.')).toBeVisible();
 
     // Closing 09:00 is after opening 08:00: Save is back on.
     await user.clear(closing);
     await user.type(closing, '09:00');
 
-    expect(within(bar).getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    expect(within(bar).getByRole('button', { name: 'Save changes' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
     expect(within(bar).getByText('You changed 1 rule')).toBeVisible();
   });
 

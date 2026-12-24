@@ -76,13 +76,13 @@ describe('Rules & regulations — a draft that changes nothing is not kept', () 
   ])('%s: no prompt on leaving, nothing kept, nothing "back" on return', async (_what, text) => {
     const view = open();
     setText(await editor(), text);
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     expect(sessionStorage.getItem(KEY)).toBeNull();
     await leave(view.router);
     const again = await comeBack(view);
     await waitFor(() => expect(again.value).toBe(V1));
     expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
-    expect(discardButton()).toBeDisabled();
+    expect(discardButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('a letter typed and deleted leaves nothing behind', async () => {
@@ -91,7 +91,7 @@ describe('Rules & regulations — a draft that changes nothing is not kept', () 
     await view.user.type(box, 'x{Backspace}');
     expect(box.value).toBe(V1);
     expect(sessionStorage.getItem(KEY)).toBeNull();
-    expect(discardButton()).toBeDisabled();
+    expect(discardButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('a real change is kept, and putting the text back drops the kept copy', async () => {
@@ -113,7 +113,7 @@ describe('Rules & regulations — a draft that changes nothing is not kept', () 
     const box = await editor();
     await view.user.type(box, '{Enter}Bring water.');
     expect(box.value).toBe(`${V1}\nBring water.`);
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
   });
 });
 
@@ -128,7 +128,7 @@ describe('Rules & regulations — two Super admins', () => {
     await waitFor(() => expect(again.value).toBe('Their rule.'));
     expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
     expect(screen.queryByText(STALE)).not.toBeInTheDocument();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     expect(adminMockTerms().rules).toEqual(['Their rule.']);
   });
 
@@ -152,7 +152,7 @@ describe('Rules & regulations — two Super admins', () => {
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.terms }));
     await waitFor(() => expect(box.value).toBe('Their rule.'));
     expect(screen.queryByText(STALE)).not.toBeInTheDocument();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('409, then the text changed back to what it was: Reload shows their rules, not mine', async () => {
@@ -166,7 +166,7 @@ describe('Rules & regulations — two Super admins', () => {
     await view.user.click(screen.getByRole('button', { name: 'Reload the rules' }));
     await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
     expect(box.value).toBe('Their rule.');
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     await waitFor(() => expect(sessionStorage.getItem(KEY)).toBeNull());
   });
 
@@ -182,7 +182,7 @@ describe('Rules & regulations — two Super admins', () => {
     expect(again.value).toBe('My draft rule.');
     expect(screen.getByText(RESTORED)).toBeVisible();
     expect(await screen.findByText(STALE)).toBeVisible();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('a colleague publishes exactly my text: nothing is left to publish, and their next version does not bring it back', async () => {
@@ -198,7 +198,7 @@ describe('Rules & regulations — two Super admins', () => {
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.terms }));
     await waitFor(() => expect(box.value).toBe('Newer rule.'));
     expect(screen.queryByText(STALE)).not.toBeInTheDocument();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
   });
 });
 
@@ -236,7 +236,7 @@ describe('Rules & regulations — a background refetch that fails', () => {
       { timeout: 5_000 },
     );
     expect(screen.getByText(STALE)).toBeVisible();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     expect(box.value).toBe('My draft rule.');
   });
 });

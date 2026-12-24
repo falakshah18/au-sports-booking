@@ -12,6 +12,7 @@ import { couldntRefresh, useSettings } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Settings, SettingsChangedDetails, SettingsPatch } from '@/lib/api/types';
 import { formatLongDate, formatTime, hhmmToMinutes } from '@/lib/time';
+import { useLoadError } from '@/lib/useLoadError';
 import { useSessionDraft } from '@/lib/useSessionDraft';
 import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
@@ -22,6 +23,7 @@ import {
 } from './validityMonths';
 import { PillNumber, PillSelect, PillTime, RuleSentence, type PillOption } from './RuleParts';
 import { changedSettings, editsLeftAfterSave } from './settingsPatch';
+import { KeepFocus } from './KeepFocus';
 import { StickySaveBar } from './StickySaveBar';
 import { keepFocusOnPage, useRetry } from './useRetry';
 
@@ -137,18 +139,34 @@ function valuesOf(settings: Settings | SettingsPatch, keys: string[]): SettingsP
 }
 
 /**
+ * Rules typed into a box, a character at a time: on the way to "60" the renewal box reads "6",
+ * and a time box passes through other times. Set back to where they started they give way only
+ * when the edit is over: on leaving the box, on Reload, or when the server's rules change (review
+ * of #354, round 4: the box jumped to a colleague's value in the middle of typing).
+ */
+const TYPED: readonly string[] = ['opening_time', 'closing_time', 'verification_validity_months'];
+
+/**
  * The draft without the rules that already hold the edited value on `server`, or `null` when none
  * is left. A rule changed and changed back used to stay in the kept draft: after someone else
  * saved it came back as a change, and Save put the old value back over theirs (review of #354,
- * 24 Dec 2026).
+ * 24 Dec 2026). Rules in `typing` are still being typed: they stay even when they read as where
+ * they started.
  */
-function settled(draft: SettingsDraft, server: Settings): SettingsDraft | null {
+function settled(
+  draft: SettingsDraft,
+  server: Settings,
+  typing: readonly string[] = [],
+): SettingsDraft | null {
   const from: Record<string, unknown> = draft.from ?? {};
   // Also a rule set back to the value it was first changed from (editors-r2-1): once someone else
   // has saved another value it would otherwise stay as an edit and Save would put the old one back.
   const edits = Object.fromEntries(
     Object.entries(changedSettings(server, draft.edits)).filter(
-      ([key, value]) => !(key in from) || JSON.stringify(value) !== JSON.stringify(from[key]),
+      ([key, value]) =>
+        typing.includes(key) ||
+        !(key in from) ||
+        JSON.stringify(value) !== JSON.stringify(from[key]),
     ),
   ) as SettingsPatch;
   const keys = Object.keys(edits);
@@ -230,6 +248,9 @@ export default function SettingsPage() {
   const restoredRef = useRef<HTMLDivElement>(null);
   const warningsRef = useRef<HTMLDivElement>(null);
   const tryAgain = useRetry(settings, titleRef);
+  /** The load error, also while a refetch (Try again, reconnect, back to the tab) runs. */
+  const loadError = useLoadError(settings);
+  const heading = () => titleRef.current;
   /** Set from the tap on Save until the request settles: `save.isPending` arrives a task later. */
   const sending = useRef(false);
 
@@ -279,18 +300,25 @@ export default function SettingsPage() {
   // Someone else saved the value edited here (or a kept draft came back with one): that rule is
   // no longer an edit, so their next change can't bring it back as one. Not while a save is on its
   // way: what is left of the draft is worked out when it comes back (draftAfterSave).
+  // A rule being typed gives way only when the server's rules change (or a kept draft comes
+  // back), not on each keystroke (TYPED).
   const saving = save.isPending;
+  const seen = useRef<Settings | undefined>(undefined);
   useEffect(() => {
     const now = settings.data;
-    if (!keptDraft || !now || saving) return;
-    const left = settled(keptDraft, now);
+    if (!now || saving) return;
+    const serverChanged = seen.current !== now;
+    seen.current = now;
+    if (!keptDraft) return;
+    const left = settled(keptDraft, now, serverChanged ? [] : TYPED);
     if (left && Object.keys(left.edits).length === Object.keys(keptDraft.edits).length) return;
     setKept(left);
   }, [keptDraft, settings.data, saving, setKept]);
 
-  // A Try again on the error below keeps it on screen (its button keeps focus) instead of the
-  // skeleton: with no data yet, TanStack puts the query back to pending while it runs.
-  if (settings.isPending && !tryAgain.retrying) {
+  // The error below stays while a refetch runs (Try again, the network coming back, back to the
+  // tab) instead of the skeleton: with no data yet, TanStack puts the query back to pending, which
+  // took the focused Try again away (review of #354, rounds 3 and 4).
+  if (settings.isPending && !loadError && !tryAgain.retrying) {
     return (
       <div>
         <PageHeader title="Booking rules" />
@@ -308,25 +336,32 @@ export default function SettingsPage() {
       <div>
         {/* The same heading as the page's: it keeps focus when Try again works. */}
         <PageHeader title="Booking rules" titleRef={titleRef} />
-        <Banner
-          tone="danger"
-          title={
-            tryAgain.failedAgain
-              ? "Still couldn't load the booking rules"
-              : "We couldn't load the booking rules"
-          }
-          text={tryAgain.retrying ? 'Trying again…' : getErrorMessage(settings.error)}
-          action={
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={tryAgain.retrying}
-              onClick={(event) => void tryAgain.retry(event)}
-            >
-              Try again
-            </Button>
-          }
-        />
+        {/* Gone when the rules load, by Try again or by themselves: focus goes to the heading. */}
+        <KeepFocus target={heading}>
+          <Banner
+            tone="danger"
+            title={
+              tryAgain.failedAgain
+                ? "Still couldn't load the booking rules"
+                : "We couldn't load the booking rules"
+            }
+            text={
+              tryAgain.retrying || settings.isFetching
+                ? 'Trying again…'
+                : getErrorMessage(loadError ?? settings.error)
+            }
+            action={
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={tryAgain.retrying || settings.isFetching}
+                onClick={(event) => void tryAgain.retry(event)}
+              >
+                Try again
+              </Button>
+            }
+          />
+        </KeepFocus>
         {/* A kept draft waits in this tab's storage: closing the tab would lose it. */}
         <UnsavedChangesGuard when={keptDraft !== null} holdLinks={false} what="the booking rules" />
       </div>
@@ -364,18 +399,38 @@ export default function SettingsPage() {
       const next = { ...before, ...patch };
       // A draft with nothing left to save has no version of its own: it starts again on what the
       // server has now.
-      const live = onItsWay || (before.base !== null && settled(before, server) !== null);
+      const live = onItsWay || (before.base !== null && settled(before, server, TYPED) !== null);
       // Each rule changed for the first time starts from the value showing now.
       const from: Record<string, unknown> = live ? { ...before.from } : {};
       for (const key of Object.keys(next.edits)) if (!(key in from)) from[key] = server[key as Key];
       if (onItsWay) return { ...next, from, base: before.base ?? server.updated_at };
-      // A rule set back to its saved value, or to where it started, is dropped (settled).
-      return settled({ ...next, from, base: live ? before.base : server.updated_at }, server);
+      // A rule set back to its saved value, or to where it started, is dropped (settled); one
+      // being typed only when the box is left (TYPED).
+      return settled(
+        { ...next, from, base: live ? before.base : server.updated_at },
+        server,
+        TYPED,
+      );
     });
   }
 
   function set<K extends Key>(key: K, next: Settings[K]) {
     update({ edits: { ...edits, [key]: next } });
+  }
+
+  /**
+   * Leaving a box ends that edit: a typed rule that reads as where it started gives way (to a
+   * colleague's newer value, if there is one). Not while a save is on its way (draftAfterSave).
+   */
+  function settleTyped() {
+    if (sending.current || save.isPending) return;
+    kept.setDraft((current) => {
+      if (!current) return current;
+      const left = settled(current, server);
+      return left && Object.keys(left.edits).length === Object.keys(current.edits).length
+        ? current
+        : left;
+    });
   }
 
   function discard() {
@@ -474,85 +529,101 @@ export default function SettingsPage() {
           {formatLongDate(server.updated_at)}.
         </p>
       )}
+      {/* Gone when a refresh works, by Try again or by itself: focus goes to the heading. */}
       {couldntRefresh(settings) ? (
-        <div
-          role="status"
-          className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
-        >
-          {/* Each try changes the words, so a screen reader reads every outcome. */}
-          <span>
-            {tryAgain.retrying || reloading
-              ? 'Trying again…'
-              : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the rules as last loaded.`}
-          </span>
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={tryAgain.retrying}
-            onClick={(event) => void tryAgain.retry(event)}
+        <KeepFocus target={heading}>
+          <div
+            role="status"
+            className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
           >
-            Try again
-          </Button>
-        </div>
+            {/* Each try changes the words, so a screen reader reads every outcome. */}
+            <span>
+              {tryAgain.retrying || reloading
+                ? 'Trying again…'
+                : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the rules as last loaded.`}
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={tryAgain.retrying}
+              onClick={(event) => void tryAgain.retry(event)}
+            >
+              Try again
+            </Button>
+          </div>
+        </KeepFocus>
       ) : null}
 
+      {/* These go away by their own button, or when a refetch makes them unnecessary: focus in
+          them then goes to the heading, never <body> (review of #354, round 4). */}
       {showRestored && changedRules > 0 && (
-        <div ref={restoredRef}>
-          <Banner
-            tone="info"
-            className="mb-5"
-            title="Your unsaved changes are back"
-            text="We kept the changes you hadn't saved when you were signed out or left the page. Check them, then save or discard."
-            onDismiss={() => {
-              keepFocusOnPage(restoredRef.current, titleRef.current);
-              setShowRestored(false);
-            }}
-          />
-        </div>
+        <KeepFocus target={heading}>
+          <div ref={restoredRef}>
+            <Banner
+              tone="info"
+              className="mb-5"
+              title="Your unsaved changes are back"
+              text="We kept the changes you hadn't saved when you were signed out or left the page. Check them, then save or discard."
+              onDismiss={() => {
+                keepFocusOnPage(restoredRef.current, titleRef.current);
+                setShowRestored(false);
+              }}
+            />
+          </div>
+        </KeepFocus>
       )}
       {stale ? (
-        <div ref={staleBanner} tabIndex={-1} role="alert" className="mb-5 rounded-au outline-none">
-          <Banner
-            tone="warn"
-            title="Not saved"
-            text={
-              <>
-                {messageForCode('SETTINGS_CHANGED')}
-                {who.name || who.at ? (
-                  <>
-                    {' '}
-                    Saved{who.name ? ` by ${who.name}` : ''}
-                    {who.at ? ` on ${formatLongDate(who.at)} at ${formatTime(who.at)}` : ''}.
-                  </>
-                ) : null}
-              </>
-            }
-            action={
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={reloading}
-                onClick={() => void reload()}
-              >
-                Reload the rules
-              </Button>
-            }
-          />
-        </div>
+        <KeepFocus target={heading}>
+          <div
+            ref={staleBanner}
+            tabIndex={-1}
+            role="alert"
+            className="mb-5 rounded-au outline-none"
+          >
+            <Banner
+              tone="warn"
+              title="Not saved"
+              text={
+                <>
+                  {messageForCode('SETTINGS_CHANGED')}
+                  {who.name || who.at ? (
+                    <>
+                      {' '}
+                      Saved{who.name ? ` by ${who.name}` : ''}
+                      {who.at ? ` on ${formatLongDate(who.at)} at ${formatTime(who.at)}` : ''}.
+                    </>
+                  ) : null}
+                </>
+              }
+              action={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={reloading}
+                  onClick={() => void reload()}
+                >
+                  Reload the rules
+                </Button>
+              }
+            />
+          </div>
+        </KeepFocus>
       ) : null}
       {warnings.length > 0 && (
-        <div ref={warningsRef}>
-          <Banner
-            tone="warn"
-            className="mb-5"
-            title="Saved — please note"
-            text={warnings.join(' ')}
-            onDismiss={() => {
-              keepFocusOnPage(warningsRef.current, titleRef.current);
-              setWarnings([]);
-            }}
-          />
-        </div>
+        <KeepFocus target={heading}>
+          <div ref={warningsRef}>
+            <Banner
+              tone="warn"
+              className="mb-5"
+              title="Saved — please note"
+              text={warnings.join(' ')}
+              onDismiss={() => {
+                keepFocusOnPage(warningsRef.current, titleRef.current);
+                setWarnings([]);
+              }}
+            />
+          </div>
+        </KeepFocus>
       )}
       {save.error && !stale409 ? (
         <Banner
@@ -577,6 +648,7 @@ export default function SettingsPage() {
               label="Courts are open from"
               value={value.opening_time}
               onChange={(v) => set('opening_time', v)}
+              onBlur={settleTyped}
               invalid={orderError || !value.opening_time}
               changed={isChanged('opening_time')}
             />
@@ -587,6 +659,7 @@ export default function SettingsPage() {
                 label="Courts close at"
                 value={value.closing_time}
                 onChange={(v) => set('closing_time', v)}
+                onBlur={settleTyped}
                 invalid={orderError || !value.closing_time}
                 changed={isChanged('closing_time')}
               />
@@ -726,6 +799,7 @@ export default function SettingsPage() {
               min={VALIDITY_MIN}
               max={VALIDITY_MAX}
               onChange={setValidity}
+              onBlur={settleTyped}
               invalid={validityError !== undefined}
               changed={isChanged('verification_validity_months')}
             />

@@ -1,3 +1,4 @@
+import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -140,7 +141,7 @@ describe('Rules & regulations — after publishing', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(
       within(screen.getByRole('main')).getByRole('button', { name: 'Publish new version' }),
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
     expect(document.activeElement).not.toBe(document.body);
     expect(heading()).toHaveFocus();
   });
@@ -166,5 +167,131 @@ describe('Rules & regulations — Reload that fails', () => {
     expect(notice).toHaveTextContent("Still couldn't refresh — showing the rules as last loaded.");
     expect(screen.getByText(/Someone else published new rules/)).toBeVisible();
     expect(reload).toHaveFocus();
+  });
+});
+
+/*
+ * Round 3 (editors-r3-3, -r3-4): automatic refetches (the network coming back, returning to the
+ * tab) still swapped the "We couldn't load" message for the skeleton, and a notice that went away
+ * on its own took the focused Try again with it, so focus fell to <body>. And (editors-r3-2) a
+ * refetch that shows a colleague's version turned the focused Publish off with `disabled`.
+ */
+describe('Rules & regulations — automatic refetches', () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  /** The device goes offline and comes back: TanStack refetches what is stale by itself. */
+  const reconnect = () =>
+    act(() => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+
+  it('could not load: a reconnect keeps the message and the focused Try again; once it loads, focus is on the heading', async () => {
+    const failing = failGets();
+    const view = open();
+    expect(
+      await screen.findByText("We couldn't load the rules & regulations", undefined, WAIT),
+    ).toBeVisible();
+    const again = screen.getByRole('button', { name: 'Try again' });
+    again.focus();
+    reconnect();
+    await waitFor(() =>
+      expect(view.queryClient.getQueryState(queryKeys.admin.terms)?.fetchStatus).toBe('fetching'),
+    );
+    expect(again).toBeInTheDocument();
+    expect(again).toHaveFocus();
+    await waitFor(
+      () => expect(view.queryClient.getQueryState(queryKeys.admin.terms)?.fetchStatus).toBe('idle'),
+      WAIT,
+    );
+    expect(again).toBeInTheDocument();
+    expect(again).toHaveFocus();
+    failing.on = false;
+    reconnect();
+    await editor();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+  });
+
+  it('"Couldn\'t refresh": the network coming back refreshes by itself; focus on Try again moves to the heading', async () => {
+    const view = open();
+    const { failing, notice } = await couldntRefresh(view);
+    within(notice).getByRole('button', { name: 'Try again' }).focus();
+    failing.on = false;
+    await act(() =>
+      view.queryClient.invalidateQueries({ queryKey: queryKeys.admin.terms, refetchType: 'none' }),
+    );
+    reconnect();
+    await waitFor(() => expect(notice).not.toBeInTheDocument(), WAIT);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+  });
+
+  it("a refetch that shows a colleague's rules keeps focus on Publish (aria-disabled, not disabled)", async () => {
+    const view = open();
+    setText(await editor(), 'My draft rule.');
+    const publish = within(screen.getByRole('main')).getByRole('button', {
+      name: 'Publish new version',
+    });
+    publish.focus();
+    publishMockTerms(['Their rule.'], 'Ravi Kumar', mockNow());
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.terms }));
+    expect(await screen.findByText(/Someone else published new rules/)).toBeVisible();
+    expect(publish).not.toBeDisabled();
+    expect(publish).toHaveAttribute('aria-disabled', 'true');
+    expect(publish).toHaveFocus();
+    await view.user.keyboard('{Enter}');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('"Your unsaved changes are back" going away by itself (a colleague published the same text) leaves focus on the heading', async () => {
+    const view = open();
+    setText(await editor(), 'Same rule.');
+    await act(() => view.router.navigate('/login?next=%2Fadmin%2Frules', { replace: true }));
+    view.unmount();
+    const again = open();
+    await editor();
+    const banner = screen.getByText(RESTORED).closest<HTMLElement>('[role="status"]')!;
+    within(banner).getByRole('button', { name: 'Dismiss' }).focus();
+    publishMockTerms(['Same rule.'], 'Ravi Kumar', mockNow());
+    await act(() => again.queryClient.refetchQueries({ queryKey: queryKeys.admin.terms }));
+    await waitFor(() => expect(screen.queryByText(RESTORED)).not.toBeInTheDocument());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+  });
+
+  it('could not load: going back to the tab refetches by itself; the message and focused Try again stay; once it loads, focus is on the heading', async () => {
+    const failing = failGets();
+    open();
+    expect(
+      await screen.findByText("We couldn't load the rules & regulations", undefined, WAIT),
+    ).toBeVisible();
+    const again = screen.getByRole('button', { name: 'Try again' });
+    again.focus();
+    failing.on = false;
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(screen.queryByText("We couldn't load the rules & regulations")).toBeVisible();
+    expect(again).toHaveFocus();
+    await editor();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+    act(() => focusManager.setFocused(undefined));
+  });
+
+  it('Discard turned off by a refetch (a colleague published exactly this text) keeps focus', async () => {
+    const view = open();
+    setText(await editor(), 'Same rule.');
+    const discard = screen.getByRole('button', { name: 'Discard changes' });
+    discard.focus();
+    publishMockTerms(['Same rule.'], 'Ravi Kumar', mockNow());
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.terms }));
+    await waitFor(() => expect(discard).toHaveAttribute('aria-disabled', 'true'));
+    expect(discard).not.toBeDisabled();
+    expect(discard).toHaveFocus();
+    await view.user.keyboard('{Enter}');
+    expect(await editor()).toHaveValue('Same rule.');
   });
 });

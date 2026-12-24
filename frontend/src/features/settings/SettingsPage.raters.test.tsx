@@ -82,7 +82,7 @@ describe('Booking rules — every time must be filled in', () => {
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(saveBar()).toHaveTextContent('Fix the highlighted rule before saving.');
-    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('only the empty box is marked invalid', async () => {
@@ -102,7 +102,7 @@ describe('Booking rules — every time must be filled in', () => {
     expect(
       await screen.findByText('Opening time must be before closing time.'),
     ).toBeInTheDocument();
-    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('the error is linked to the pills (a screen reader hears why)', async () => {
@@ -158,7 +158,7 @@ describe('Booking rules — two Super admins (optimistic concurrency)', () => {
     expect(banner).toHaveFocus();
     expect(length).toHaveValue('90');
     expect(saveBar()).toBeInTheDocument();
-    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
     expect(db.settings.slot_duration_mins).toBe(60);
 
     await user.click(within(banner).getByRole('button', { name: 'Reload the rules' }));
@@ -188,7 +188,7 @@ describe('Booking rules — two Super admins (optimistic concurrency)', () => {
     // A further edit must not hide the 409 and re-enable Save with the stale base.
     await user.selectOptions(length, '120');
     expect(screen.getByRole('alert')).toHaveTextContent('Someone else changed');
-    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('a refetch that shows a newer save while editing warns before Save is tried', async () => {
@@ -204,7 +204,7 @@ describe('Booking rules — two Super admins (optimistic concurrency)', () => {
     };
     await act(() => queryClient.refetchQueries());
     expect(await screen.findByRole('alert')).toHaveTextContent('Ravi Desai');
-    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 });
 

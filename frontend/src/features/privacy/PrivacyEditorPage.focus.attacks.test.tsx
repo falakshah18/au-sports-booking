@@ -1,9 +1,12 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { createQueryClient } from '@/lib/queryClient';
-import { resetDb } from '@/mocks/db';
+import { toIstDateString } from '@/lib/time';
+import { mockNow } from '@/mocks/clock';
+import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
@@ -41,6 +44,20 @@ function failGets() {
     http.get(api('/admin/privacy'), () => (failing.on ? HttpResponse.error() : undefined)),
   );
   return failing;
+}
+
+/** Someone else publishes from another device: the open page doesn't know yet. */
+function publishedElsewhere(body: string) {
+  const day = toIstDateString(mockNow());
+  const taken = new Set(db.privacyVersions.map((row) => row.version));
+  let version = day;
+  for (let n = 2; taken.has(version); n++) version = `${day}.${n}`;
+  db.privacyVersions.push({
+    version,
+    body,
+    published_at: mockNow().toISOString(),
+    published_by_name: 'Ravi Kumar',
+  });
 }
 
 /** Press a button from the keyboard: focus it, then Enter. */
@@ -140,7 +157,102 @@ describe('Privacy notice — after publishing', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(
       within(screen.getByRole('main')).getAllByRole('button', { name: 'Publish new version' })[0],
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+  });
+});
+
+/*
+ * Round 3 (editors-r3-3, -r3-4): automatic refetches (the network coming back, returning to the
+ * tab) still swapped the "We couldn't load" message for the skeleton, and a notice that went away
+ * on its own took the focused Try again with it, so focus fell to <body>. And (editors-r3-2) a
+ * refetch that shows a colleague's version turned the focused Publish off with `disabled`.
+ */
+describe('Privacy notice — automatic refetches', () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  /** The device goes offline and comes back: TanStack refetches what is stale by itself. */
+  const reconnect = () =>
+    act(() => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+
+  it('could not load: a reconnect keeps the message and the focused Try again; once it loads, focus is on the heading', async () => {
+    const failing = failGets();
+    const view = open();
+    expect(
+      await screen.findByText("We couldn't load the privacy notice", undefined, WAIT),
+    ).toBeVisible();
+    const again = screen.getByRole('button', { name: 'Try again' });
+    again.focus();
+    reconnect();
+    await waitFor(() =>
+      expect(view.queryClient.getQueryState(queryKeys.admin.privacy)?.fetchStatus).toBe('fetching'),
+    );
+    expect(again).toBeInTheDocument();
+    expect(again).toHaveFocus();
+    await waitFor(
+      () =>
+        expect(view.queryClient.getQueryState(queryKeys.admin.privacy)?.fetchStatus).toBe('idle'),
+      WAIT,
+    );
+    expect(again).toBeInTheDocument();
+    expect(again).toHaveFocus();
+    failing.on = false;
+    reconnect();
+    await editor();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+  });
+
+  it('"Couldn\'t refresh": the network coming back refreshes by itself; focus on Try again moves to the heading', async () => {
+    const view = open();
+    const { failing, notice } = await couldntRefresh(view);
+    within(notice).getByRole('button', { name: 'Try again' }).focus();
+    failing.on = false;
+    await act(() =>
+      view.queryClient.invalidateQueries({
+        queryKey: queryKeys.admin.privacy,
+        refetchType: 'none',
+      }),
+    );
+    reconnect();
+    await waitFor(() => expect(notice).not.toBeInTheDocument(), WAIT);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+  });
+
+  it("a refetch that shows a colleague's notice keeps focus on Publish (aria-disabled, not disabled)", async () => {
+    const view = open();
+    setText(await editor(), '## Mine\nMy draft.');
+    const publish = within(screen.getByRole('main')).getAllByRole('button', {
+      name: 'Publish new version',
+    })[0];
+    publish.focus();
+    publishedElsewhere('## Theirs\nTheir notice.');
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.privacy }));
+    expect(await screen.findByText(/Someone else published a new privacy notice/)).toBeVisible();
+    expect(publish).not.toBeDisabled();
+    expect(publish).toHaveAttribute('aria-disabled', 'true');
+    expect(publish).toHaveFocus();
+    await view.user.keyboard('{Enter}');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('"Your unsaved changes are back" going away by itself (a colleague published the same text) leaves focus on the heading', async () => {
+    const view = open();
+    setText(await editor(), '## Same\nSame text.');
+    await act(() => view.router.navigate('/login?next=%2Fadmin%2Fprivacy', { replace: true }));
+    view.unmount();
+    const again = open();
+    await editor();
+    const banner = screen.getByText(RESTORED).closest<HTMLElement>('[role="status"]')!;
+    within(banner).getByRole('button', { name: 'Dismiss' }).focus();
+    publishedElsewhere('## Same\nSame text.');
+    await act(() => again.queryClient.refetchQueries({ queryKey: queryKeys.admin.privacy }));
+    await waitFor(() => expect(screen.queryByText(RESTORED)).not.toBeInTheDocument());
     expect(document.activeElement).not.toBe(document.body);
     expect(heading()).toHaveFocus();
   });

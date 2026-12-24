@@ -16,7 +16,9 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { couldntRefresh } from '@/lib/api/queries';
 import type { AdminPrivacy } from '@/lib/api/types';
 import { formatShortDate } from '@/lib/time';
+import { useLoadError } from '@/lib/useLoadError';
 import { useSessionDraft } from '@/lib/useSessionDraft';
+import { KeepFocus } from '@/features/settings/KeepFocus';
 import { keepFocusOnPage, useRetry } from '@/features/settings/useRetry';
 import { DEFAULT_NOTICE } from './defaultNotice';
 import { NoticeBody } from './NoticeBody';
@@ -99,7 +101,25 @@ export default function PrivacyEditorPage() {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const restoredRef = useRef<HTMLDivElement>(null);
   const tryAgain = useRetry(notice, titleRef);
+  /** The load error, also while a refetch (Try again, reconnect, back to the tab) runs. */
+  const loadError = useLoadError(notice);
+  const heading = () => titleRef.current;
   const sending = useRef(false);
+  const publishRef = useRef<HTMLButtonElement>(null);
+  /**
+   * Set when a publication worked with focus in the confirm: the confirm gives focus back to
+   * Publish as it closes, and Publish is off now (nothing left to publish). The effect below then
+   * moves it to the heading (round 3 rule; Publish is aria-disabled, so it can hold focus).
+   */
+  const toHeading = useRef(false);
+  useEffect(() => {
+    if (!toHeading.current || confirming) return;
+    toHeading.current = false;
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || focused === publishRef.current) {
+      titleRef.current?.focus();
+    }
+  });
   const problemRef = useRef<HTMLDivElement>(null);
   const failed = Boolean(publish.error) && !confirming;
 
@@ -119,9 +139,10 @@ export default function PrivacyEditorPage() {
     if (normalise(typed.text) === nowText) setKept({ ...typed, base: now.version, from: nowText });
   }, [typed, notice.data, setKept]);
 
-  // A Try again on the error below keeps it on screen (its button keeps focus) instead of the
-  // skeleton: with no data yet, TanStack puts the query back to pending while it runs.
-  if (notice.isPending && !tryAgain.retrying) {
+  // The error below stays while a refetch runs (Try again, the network coming back, back to the
+  // tab) instead of the skeleton: with no data yet, TanStack puts the query back to pending, which
+  // took the focused Try again away (review of #354, rounds 3 and 4).
+  if (notice.isPending && !loadError && !tryAgain.retrying) {
     return (
       <div aria-busy="true">
         <PageHeader title="Privacy notice" />
@@ -136,25 +157,32 @@ export default function PrivacyEditorPage() {
       <div>
         {/* The same heading as the editor's: it keeps focus when Try again works. */}
         <PageHeader title="Privacy notice" titleRef={titleRef} />
-        <Banner
-          tone="danger"
-          title={
-            tryAgain.failedAgain
-              ? "Still couldn't load the privacy notice"
-              : "We couldn't load the privacy notice"
-          }
-          text={tryAgain.retrying ? 'Trying again…' : getErrorMessage(notice.error)}
-          action={
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={tryAgain.retrying}
-              onClick={(event) => void tryAgain.retry(event)}
-            >
-              Try again
-            </Button>
-          }
-        />
+        {/* Gone when it loads, by Try again or by itself: focus goes to the heading. */}
+        <KeepFocus target={heading}>
+          <Banner
+            tone="danger"
+            title={
+              tryAgain.failedAgain
+                ? "Still couldn't load the privacy notice"
+                : "We couldn't load the privacy notice"
+            }
+            text={
+              tryAgain.retrying || notice.isFetching
+                ? 'Trying again…'
+                : getErrorMessage(loadError ?? notice.error)
+            }
+            action={
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={tryAgain.retrying || notice.isFetching}
+                onClick={(event) => void tryAgain.retry(event)}
+              >
+                Try again
+              </Button>
+            }
+          />
+        </KeepFocus>
         {/* A kept draft waits in this tab's storage: closing the tab would lose it. */}
         <UnsavedChangesGuard when={typed !== null} holdLinks={false} what="the privacy notice" />
       </div>
@@ -188,6 +216,7 @@ export default function PrivacyEditorPage() {
   const basedOn = own ? typed.base : current.version;
   const stale409 = isApiError(publish.error, 'PRIVACY_VERSION_CHANGED');
   const stale = stale409 || basedOn !== current.version;
+  const publishOff = problem !== null || unchanged || stale;
   /** The built-in notice is showing, untouched: say why Publish is off (not once out of date). */
   const firstHint = current.body === null && sameAsCurrent && !stale;
 
@@ -248,6 +277,7 @@ export default function PrivacyEditorPage() {
           const focused = document.activeElement;
           if (!focused || focused === document.body || focused.closest('[role="alertdialog"]')) {
             titleRef.current?.focus();
+            toHeading.current = true;
           }
           setConfirming(false);
           kept.clear();
@@ -280,68 +310,77 @@ export default function PrivacyEditorPage() {
             }.`
           : 'The built-in notice is showing. Publishing saves your text as the first version.'}
       </p>
+      {/* Gone when a refresh works, by Try again or by itself: focus goes to the heading. */}
       {couldntRefresh(notice) ? (
-        <div
-          role="status"
-          className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
-        >
-          {/* Each try changes the words, so a screen reader reads every outcome. */}
-          <span>
-            {tryAgain.retrying || reloading
-              ? 'Trying again…'
-              : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the notice as last loaded.`}
-          </span>
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={tryAgain.retrying}
-            onClick={(event) => void tryAgain.retry(event)}
+        <KeepFocus target={heading}>
+          <div
+            role="status"
+            className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
           >
-            Try again
-          </Button>
-        </div>
+            {/* Each try changes the words, so a screen reader reads every outcome. */}
+            <span>
+              {tryAgain.retrying || reloading
+                ? 'Trying again…'
+                : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the notice as last loaded.`}
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={tryAgain.retrying}
+              onClick={(event) => void tryAgain.retry(event)}
+            >
+              Try again
+            </Button>
+          </div>
+        </KeepFocus>
       ) : null}
+      {/* These go away by their own button, or when a refetch makes them unnecessary: focus in
+          them then goes to the heading, never <body> (review of #354, round 4). */}
       {showRestored && draft !== null && (
-        <div ref={restoredRef}>
-          <Banner
-            tone="info"
-            className="mb-5"
-            title="Your unsaved changes are back"
-            text="We kept the changes you hadn't published when you were signed out or left the page. Check them, then publish or discard."
-            onDismiss={() => {
-              keepFocusOnPage(restoredRef.current, titleRef.current);
-              setShowRestored(false);
-            }}
-          />
-        </div>
+        <KeepFocus target={heading}>
+          <div ref={restoredRef}>
+            <Banner
+              tone="info"
+              className="mb-5"
+              title="Your unsaved changes are back"
+              text="We kept the changes you hadn't published when you were signed out or left the page. Check them, then publish or discard."
+              onDismiss={() => {
+                keepFocusOnPage(restoredRef.current, titleRef.current);
+                setShowRestored(false);
+              }}
+            />
+          </div>
+        </KeepFocus>
       )}
       {stale || failed ? (
-        <div
-          ref={problemRef}
-          tabIndex={-1}
-          role={stale ? 'alert' : undefined}
-          className="mb-5 rounded-au outline-none"
-        >
-          {stale ? (
-            <Banner
-              tone="warn"
-              title="Not published"
-              text="Someone else published a new privacy notice since you opened this page. Reload to see it; your changes stay in the editor."
-              action={
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={reloading}
-                  onClick={() => void reload()}
-                >
-                  Reload the notice
-                </Button>
-              }
-            />
-          ) : (
-            <Banner tone="danger" title="Not published" text={getErrorMessage(publish.error)} />
-          )}
-        </div>
+        <KeepFocus target={heading}>
+          <div
+            ref={problemRef}
+            tabIndex={-1}
+            role={stale ? 'alert' : undefined}
+            className="mb-5 rounded-au outline-none"
+          >
+            {stale ? (
+              <Banner
+                tone="warn"
+                title="Not published"
+                text="Someone else published a new privacy notice since you opened this page. Reload to see it; your changes stay in the editor."
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={reloading}
+                    onClick={() => void reload()}
+                  >
+                    Reload the notice
+                  </Button>
+                }
+              />
+            ) : (
+              <Banner tone="danger" title="Not published" text={getErrorMessage(publish.error)} />
+            )}
+          </div>
+        </KeepFocus>
       ) : null}
 
       {/* minmax(0,1fr): a long word or link wraps instead of widening the column (raters). */}
@@ -359,10 +398,15 @@ export default function PrivacyEditorPage() {
             onChange={(event) => edit(event.target.value)}
           />
           <div className="mt-4 flex flex-wrap gap-3">
+            {/* aria-disabled, not disabled: a refetch can turn these off while they have focus
+                (a colleague's version), and a disabled button drops focus to <body> (review of
+                #354, round 4). Off, they read as unavailable and a tap does nothing. */}
             <Button
-              disabled={problem !== null || unchanged || stale}
+              ref={publishRef}
+              aria-disabled={publishOff || undefined}
               aria-describedby={firstHint ? 'privacy-first-hint' : undefined}
               onClick={() => {
+                if (publishOff) return;
                 publish.reset();
                 setConfirming(true);
               }}
@@ -371,10 +415,11 @@ export default function PrivacyEditorPage() {
             </Button>
             <Button
               variant="secondary"
-              disabled={draft === null}
+              aria-disabled={draft === null || undefined}
               onClick={() => {
+                if (draft === null) return;
                 edit(null);
-                // Discarding disables this button; put focus somewhere stable first.
+                // Discarding turns this button off; put focus somewhere stable first.
                 titleRef.current?.focus();
               }}
             >

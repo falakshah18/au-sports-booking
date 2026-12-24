@@ -41,7 +41,10 @@ describe('Rules & regulations', () => {
       screen.getByText(new RegExp(`Version ${MOCK_TERMS.version} \\(the first version\\)`)),
     ).toBeVisible();
     expect(previewRules()).toEqual(EDITABLE);
-    expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Publish new version' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('numbers the preview like the student terms page: an <ol>, numbers drawn, no checkmarks', async () => {
@@ -140,11 +143,17 @@ describe('Rules & regulations', () => {
     const editor = await screen.findByRole('textbox', { name: /The rules/ });
     await user.clear(editor);
     expect(await screen.findByText('Write at least one rule.')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Publish new version' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     await user.click(editor);
     await user.paste('x'.repeat(501));
     expect(screen.getByText(/Rule 1 is too long/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Publish new version' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('"Discard changes" goes back to the published text', async () => {
@@ -229,7 +238,10 @@ describe('Rules & regulations', () => {
         'Rule 2 has a hidden character that is not plain text (such as a tab). Retype that rule.',
       ),
     ).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Publish new version' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(seen).toEqual([]);
   });
 
@@ -484,12 +496,12 @@ describe('Rules & regulations — review of #354, 23 Dec 2026', () => {
     setText(editor, 'My draft rule, edited.');
     setText(editor, 'My draft rule, edited.\nAnd one more.');
     expect(screen.getByText(STALE)).toBeVisible();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
 
     await user.click(screen.getByRole('button', { name: 'Reload the rules' }));
     await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
     expect(editor.value).toBe('My draft rule, edited.\nAnd one more.');
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
     await confirmPublish(user);
     expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
     expect(adminMockTerms().rules).toEqual(['My draft rule, edited.', 'And one more.']);
@@ -505,10 +517,10 @@ describe('Rules & regulations — review of #354, 23 Dec 2026', () => {
     await user.click(screen.getByRole('button', { name: 'Discard changes' }));
     expect(screen.getByText(STALE)).toBeVisible();
     setText(editor, 'Another try.');
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     await user.click(screen.getByRole('button', { name: 'Reload the rules' }));
     await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
   });
 
   it('a refusal that is not a 409 (500) is still cleared by the next edit, as before', async () => {
@@ -531,7 +543,7 @@ describe('Rules & regulations — review of #354, 23 Dec 2026', () => {
     fail = false;
     setText(editor, 'Bring water and a towel.');
     expect(screen.queryByText('Not published')).not.toBeInTheDocument();
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
     await confirmPublish(user);
     expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
   });

@@ -1,4 +1,5 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { queryKeys } from '@/lib/api/queryKeys';
@@ -158,5 +159,192 @@ describe('Booking rules — Reload that fails', () => {
     expect(notice).toHaveTextContent("Still couldn't refresh — showing the rules as last loaded.");
     expect(screen.getByRole('alert')).toHaveTextContent('Someone else changed the booking rules');
     expect(reload).toHaveFocus();
+  });
+});
+
+/*
+ * Round 3 (editors-r3-2): Save was turned off with the native `disabled` while it had focus when
+ * a background refetch showed a colleague's save, and a disabled button drops focus to <body>.
+ * Save is aria-disabled now: it keeps focus, says why, and a tap does nothing.
+ */
+describe('Booking rules — Save turned off under focus by a refetch (editors-r3-2)', () => {
+  it('keeps focus, is aria-disabled (not disabled), and a press sends nothing', async () => {
+    let patches = 0;
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'PATCH') patches++;
+    });
+    const view = open();
+    await view.user.selectOptions(await length(), '90');
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    save.focus();
+    db.settings = {
+      ...db.settings,
+      expiry_reminder_days: 14,
+      updated_by_name: 'Ravi Desai',
+      updated_at: '2026-12-11T14:25:00+05:30',
+    };
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed');
+    expect(save).not.toBeDisabled();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(save).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent(
+      'Reload the rules before saving',
+    );
+    await view.user.keyboard('{Enter}');
+    await view.user.click(save);
+    expect(patches).toBe(0);
+  });
+});
+
+/*
+ * Round 3 (editors-r3-3, -r3-4): automatic refetches (the network coming back, returning to the
+ * tab) still swapped the "We couldn't load" message for the skeleton, and a notice that went away
+ * on its own took the focused Try again with it, so focus fell to <body>. And (editors-r3-2) a
+ * refetch that shows a colleague's version turned the focused Publish off with `disabled`.
+ */
+describe('Booking rules — automatic refetches', () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  /** The device goes offline and comes back: TanStack refetches what is stale by itself. */
+  const reconnect = () =>
+    act(() => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+
+  it('could not load: a reconnect keeps the message and the focused Try again; once it loads, focus is on the heading', async () => {
+    const failing = failGets();
+    const view = open();
+    expect(
+      await screen.findByText("We couldn't load the booking rules", undefined, WAIT),
+    ).toBeVisible();
+    const again = screen.getByRole('button', { name: 'Try again' });
+    again.focus();
+    reconnect();
+    await waitFor(() =>
+      expect(view.queryClient.getQueryState(queryKeys.admin.settings)?.fetchStatus).toBe(
+        'fetching',
+      ),
+    );
+    expect(again).toBeInTheDocument();
+    expect(again).toHaveFocus();
+    await waitFor(
+      () =>
+        expect(view.queryClient.getQueryState(queryKeys.admin.settings)?.fetchStatus).toBe('idle'),
+      WAIT,
+    );
+    expect(again).toBeInTheDocument();
+    expect(again).toHaveFocus();
+    failing.on = false;
+    reconnect();
+    await length();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+  });
+
+  it('"Couldn\'t refresh": the network coming back refreshes by itself; focus on Try again moves to the heading', async () => {
+    const view = open();
+    const { failing, notice } = await couldntRefresh(view);
+    within(notice).getByRole('button', { name: 'Try again' }).focus();
+    failing.on = false;
+    await act(() =>
+      view.queryClient.invalidateQueries({
+        queryKey: queryKeys.admin.settings,
+        refetchType: 'none',
+      }),
+    );
+    reconnect();
+    await waitFor(() => expect(notice).not.toBeInTheDocument(), WAIT);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+  });
+
+  it('"Your unsaved changes are back" going away by itself (Ravi saved the same value) leaves focus on the heading', async () => {
+    const view = open();
+    await view.user.selectOptions(await length(), '90');
+    await act(() => view.router.navigate('/login?next=%2Fadmin%2Fsettings', { replace: true }));
+    view.unmount();
+    const again = open();
+    await length();
+    const banner = screen.getByText(RESTORED).closest<HTMLElement>('[role="status"]')!;
+    within(banner).getByRole('button', { name: 'Dismiss' }).focus();
+    db.settings = {
+      ...db.settings,
+      slot_duration_mins: 90,
+      updated_by_name: 'Ravi Desai',
+      updated_at: '2026-12-11T14:25:00+05:30',
+    };
+    await act(() => again.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    await waitFor(() => expect(screen.queryByText(RESTORED)).not.toBeInTheDocument());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+  });
+
+  it('the stale message going away by itself (Ravi saved the same value) moves focus off its Reload to the heading', async () => {
+    const view = open();
+    const slot = await length();
+    await view.user.selectOptions(slot, '90');
+    db.settings = {
+      ...db.settings,
+      expiry_reminder_days: 14,
+      updated_by_name: 'Ravi Desai',
+      updated_at: '2026-12-11T14:25:00+05:30',
+    };
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    const alert = await screen.findByRole('alert');
+    within(alert).getByRole('button', { name: 'Reload the rules' }).focus();
+    db.settings = {
+      ...db.settings,
+      slot_duration_mins: 90,
+      updated_at: '2026-12-11T14:30:00+05:30',
+    };
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+  });
+
+  it('the save bar going away by itself (Ravi saved the same value) with focus on Save: focus goes to the heading', async () => {
+    const view = open();
+    await view.user.selectOptions(await length(), '90');
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    save.focus();
+    db.settings = {
+      ...db.settings,
+      slot_duration_mins: 90,
+      updated_by_name: 'Ravi Desai',
+      updated_at: '2026-12-11T14:25:00+05:30',
+    };
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    await waitFor(() => expect(save).not.toBeInTheDocument());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading()).toHaveFocus();
+  });
+
+  it('Discard while a save is on its way: aria-disabled, keeps focus, and does nothing', async () => {
+    let release: () => void = () => {};
+    server.use(
+      http.patch(api('/admin/settings'), async () => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return undefined;
+      }),
+    );
+    const view = open();
+    await view.user.selectOptions(await length(), '90');
+    const discard = screen.getByRole('button', { name: 'Discard' });
+    // Save by mouse in Safari (no focus on Save): focus stays on Discard.
+    discard.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(discard).toHaveAttribute('aria-disabled', 'true'));
+    expect(discard).not.toBeDisabled();
+    expect(discard).toHaveFocus();
+    await view.user.keyboard('{Enter}');
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
+    release();
+    expect(await screen.findByText(/Booking rules saved/, undefined, WAIT)).toBeVisible();
+    expect(db.settings.slot_duration_mins).toBe(90);
   });
 });

@@ -90,13 +90,13 @@ describe('Privacy notice — the untouched built-in notice is not published', ()
     open();
     const box = await editor();
     expect(box.value).toBe(DEFAULT_NOTICE);
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     const hint = screen.getByText(FIRST_HINT);
     expect(hint).toBeVisible();
     expect(publishButton()).toHaveAccessibleDescription(FIRST_HINT);
 
     setText(box, `${DEFAULT_NOTICE}\n\nOne more paragraph.`);
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
     expect(screen.queryByText(FIRST_HINT)).not.toBeInTheDocument();
   });
 
@@ -104,7 +104,7 @@ describe('Privacy notice — the untouched built-in notice is not published', ()
     open();
     const box = await editor();
     setText(box, `  ${DEFAULT_NOTICE.replace(/\n/g, '  \r\n')}\n\n\n`);
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText(FIRST_HINT)).toBeVisible();
   });
 
@@ -117,14 +117,14 @@ describe('Privacy notice — the untouched built-in notice is not published', ()
     await view.user.click(discardButton());
     expect(screen.getByText(STALE)).toBeVisible();
     expect(screen.queryByText(FIRST_HINT)).not.toBeInTheDocument();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('once a version is published the hint does not show (that text already is on record)', async () => {
     publishedElsewhere('## Published\nThe current text.');
     open();
     await editor();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByText(FIRST_HINT)).not.toBeInTheDocument();
   });
 });
@@ -140,7 +140,7 @@ describe('Privacy notice — a draft that changes nothing is not kept', () => {
     await waitFor(() => expect(again.value).toBe('## Theirs\nTheir notice.'));
     expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
     expect(screen.queryByText(STALE)).not.toBeInTheDocument();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     expect(db.privacyVersions.map((row) => row.body)).toEqual(['## Theirs\nTheir notice.']);
   });
 
@@ -159,7 +159,7 @@ describe('Privacy notice — a draft that changes nothing is not kept', () => {
     const again = await editor();
     await waitFor(() => expect(again.value).toBe('## Newer\nNewer text.'));
     expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
-    expect(discardButton()).toBeDisabled();
+    expect(discardButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('no-op draft open while a refetch shows a newer version: the editor moves to it', async () => {
@@ -171,7 +171,7 @@ describe('Privacy notice — a draft that changes nothing is not kept', () => {
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.privacy }));
     await waitFor(() => expect(box.value).toBe('## Theirs\nTheir notice.'));
     expect(screen.queryByText(STALE)).not.toBeInTheDocument();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('409, then the text put back: Reload shows their notice, and Publish stays off', async () => {
@@ -186,7 +186,7 @@ describe('Privacy notice — a draft that changes nothing is not kept', () => {
     await view.user.click(screen.getByRole('button', { name: 'Reload the notice' }));
     await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
     expect(box.value).toBe('## Theirs\nTheir notice.');
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     expect(db.privacyVersions.at(-1)!.body).toBe('## Theirs\nTheir notice.');
   });
 });
@@ -227,7 +227,7 @@ describe('Privacy notice — Reload offline', () => {
       WAIT,
     );
     expect(screen.getByText(STALE)).toBeVisible();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     expect(box.value).toBe('## Mine\nMy draft.');
   });
 });

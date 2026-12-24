@@ -1,5 +1,6 @@
 import { Check, CircleAlert, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { KeepFocus } from './KeepFocus';
 
 export interface StickySaveBarProps {
   /** Shown only when > 0. */
@@ -24,6 +25,12 @@ export interface StickySaveBarProps {
  * left of the screen together with the app bar and tabs (WCAG 2.4.11 / 1.4.10). `data-action-bar`
  * lifts toasts above it; `data-save-bar` widens the page's scroll padding so a focused field is
  * never under it (index.css).
+ *
+ * Review of #354, round 4: Save and Discard are aria-disabled when off, not `disabled`: a refetch
+ * that shows a colleague's save turns Save off while it may have focus, and a disabled button
+ * drops focus to <body>. They stay focusable, read as unavailable, and a tap does nothing. The
+ * bar going away (the last change set back, or saved elsewhere) with focus in it moves focus to
+ * the page heading.
  */
 export function StickySaveBar({
   count,
@@ -34,8 +41,9 @@ export function StickySaveBar({
   blockedReason,
 }: StickySaveBarProps) {
   if (count <= 0) return null;
+  const blocked = Boolean(blockedReason);
   return (
-    <>
+    <KeepFocus target={() => null}>
       <div aria-hidden="true" className="h-32 sm:h-24 [@media(max-height:500px)]:hidden" />
       <div
         role="region"
@@ -80,8 +88,10 @@ export function StickySaveBar({
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={onDiscard}
-                disabled={saving}
+                onClick={() => {
+                  if (!saving) onDiscard();
+                }}
+                aria-disabled={saving || undefined}
                 className="flex-1 sm:flex-none"
               >
                 Discard
@@ -89,9 +99,11 @@ export function StickySaveBar({
               <Button
                 size="sm"
                 leadingIcon={Check}
-                onClick={onSave}
+                onClick={() => {
+                  if (!blocked) onSave();
+                }}
                 loading={saving ?? false}
-                disabled={Boolean(blockedReason)}
+                aria-disabled={blocked || undefined}
                 className="flex-1 sm:flex-none"
               >
                 Save changes
@@ -100,6 +112,6 @@ export function StickySaveBar({
           </div>
         </div>
       </div>
-    </>
+    </KeepFocus>
   );
 }

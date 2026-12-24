@@ -240,7 +240,7 @@ describe('Booking rules — a background refetch that fails', () => {
       WAIT,
     );
     expect(screen.getByRole('alert')).toHaveTextContent(STALE);
-    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 });
 
@@ -444,5 +444,136 @@ describe('Booking rules — a rule changed back after a colleague’s save is sh
     await view.user.click(saveButton());
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
     expect(db.settings.slot_duration_mins).toBe(90);
+  });
+});
+
+/*
+ * Round 3 (editors-r3-1): the starting-value check (editors-r2-1) cut typing short. While Ravi's
+ * save of the same rule shows, a keystroke that passed through the starting value dropped the edit
+ * and the box jumped to his value. Typed rules give way only on a final change: on leaving the box,
+ * on Reload, or when the server's rules change. Select pills still give way at once.
+ */
+describe('Booking rules — typing while a colleague’s save of the same rule shows (editors-r3-1)', () => {
+  async function staleRenewal(view: ReturnType<typeof open>) {
+    await length();
+    const box = renewal();
+    await view.user.clear(box);
+    await view.user.type(box, '9');
+    raviSaves({ verification_validity_months: 12 }, '2026-12-11T14:25:00+05:30');
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(STALE);
+    expect(box).toHaveValue(9);
+    return box;
+  }
+
+  it('renewal: typing 6 then 0 gives 60, not his 12 then 120', async () => {
+    const view = open();
+    const box = await staleRenewal(view);
+    await view.user.clear(box);
+    await view.user.type(box, '6');
+    expect(box).toHaveValue(6);
+    await view.user.type(box, '0');
+    expect(box).toHaveValue(60);
+    expect(screen.queryByText('Approved access must last 1 to 60 months.')).not.toBeInTheDocument();
+  });
+
+  it('renewal typed back to where it started gives way to his 12 when the box is left', async () => {
+    const view = open();
+    const box = await staleRenewal(view);
+    await view.user.clear(box);
+    await view.user.type(box, '6');
+    expect(box).toHaveValue(6);
+    await view.user.tab();
+    expect(box).toHaveValue(12);
+    expect(saveBar()).not.toBeInTheDocument();
+  });
+
+  it('renewal typed back to where it started, then Reload: his 12 shows and nothing is sent', async () => {
+    const bodies = patchBodies();
+    const view = open();
+    const box = await staleRenewal(view);
+    await view.user.selectOptions(reminder(), '14');
+    box.focus();
+    fireEvent.change(box, { target: { value: '6' } });
+    expect(box).toHaveValue(6);
+    await view.user.click(screen.getByRole('button', { name: 'Reload the rules' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(box).toHaveValue(12);
+    await view.user.click(saveButton());
+    expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
+    expect(bodies.at(-1)).toEqual({
+      expiry_reminder_days: 14,
+      based_on_updated_at: '2026-12-11T14:25:00+05:30',
+    });
+    expect(db.settings.verification_validity_months).toBe(12);
+  });
+
+  it('opening time: the hour passing through where it started does not jump to his time', async () => {
+    const view = open();
+    await length();
+    const opening = screen.getByLabelText('Courts are open from');
+    fireEvent.change(opening, { target: { value: '09:00' } });
+    raviSaves({ opening_time: '07:00' }, '2026-12-11T14:25:00+05:30');
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(STALE);
+    opening.focus();
+    fireEvent.change(opening, { target: { value: '08:00' } });
+    expect(opening).toHaveValue('08:00');
+    fireEvent.change(opening, { target: { value: '08:30' } });
+    expect(opening).toHaveValue('08:30');
+    expect(saveBar()).toHaveTextContent('Reload the rules before saving');
+  });
+
+  it('the only edit typed back, then Reload: the box gives way as the Reload is pressed; focus on the heading, nothing sent', async () => {
+    const bodies = patchBodies();
+    const view = open();
+    const box = await staleRenewal(view);
+    box.focus();
+    fireEvent.change(box, { target: { value: '6' } });
+    expect(box).toHaveValue(6);
+    expect(saveBar()).toBeInTheDocument();
+    // Leaving the box for Reload ends the edit: nothing is left, so the message (and the Reload
+    // being pressed) goes, and focus moves to the heading instead of <body>.
+    await view.user.click(screen.getByRole('button', { name: 'Reload the rules' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(box).toHaveValue(12);
+    expect(saveBar()).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.getByRole('heading', { level: 1, name: 'Booking rules' })).toHaveFocus();
+    expect(bodies).toEqual([]);
+    await waitFor(() => expect(sessionStorage.getItem(KEY)).toBeNull());
+  });
+
+  it('a typed rule that is a real change stays when the box is left, and Save stays off until Reload', async () => {
+    const view = open();
+    const box = await staleRenewal(view);
+    await view.user.clear(box);
+    await view.user.type(box, '24');
+    await view.user.tab();
+    expect(box).toHaveValue(24);
+    expect(saveBar()).toHaveTextContent('Reload the rules before saving');
+  });
+
+  it('a second refetch while typing back (the server changed again) gives way: a server change ends the edit', async () => {
+    const view = open();
+    const box = await staleRenewal(view);
+    box.focus();
+    fireEvent.change(box, { target: { value: '6' } });
+    expect(box).toHaveValue(6);
+    raviSaves({ expiry_reminder_days: 14 }, '2026-12-11T14:30:00+05:30');
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    await waitFor(() => expect(box).toHaveValue(12));
+    expect(saveBar()).not.toBeInTheDocument();
+  });
+
+  it('a select pill still gives way at once (editors-r2-1 kept)', async () => {
+    const view = open();
+    const slot = await length();
+    await view.user.selectOptions(slot, '90');
+    raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
+    await screen.findByRole('alert');
+    await view.user.selectOptions(slot, '60');
+    expect(slot).toHaveValue('45');
   });
 });

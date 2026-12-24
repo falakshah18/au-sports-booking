@@ -124,11 +124,11 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
     // More edits, of another rule and of the same one: still stale, Save still off.
     await user.selectOptions(ahead(), '2');
     expect(screen.getByRole('alert')).toHaveTextContent(STALE);
-    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
     expect(saveBar()).toHaveTextContent('Reload the rules before saving');
     await user.selectOptions(length(), '120');
     expect(screen.getByRole('alert')).toHaveTextContent(STALE);
-    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
 
     await user.click(
       within(screen.getByRole('alert')).getByRole('button', { name: 'Reload the rules' }),
@@ -137,7 +137,7 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
     expect(length()).toHaveValue('120');
     expect(ahead()).toHaveValue('2');
     expect(reminder()).toHaveValue('14');
-    expect(saveButton()).toBeEnabled();
+    expect(saveButton()).not.toHaveAttribute('aria-disabled');
     await user.click(saveButton());
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
     expect(db.settings).toMatchObject({
@@ -171,7 +171,7 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await user.selectOptions(length(), '45');
     expect(screen.getByRole('alert')).toHaveTextContent(STALE);
-    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('after Discard, the next edit is still known to be on old rules', async () => {
@@ -183,7 +183,7 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
     expect(saveBar()).not.toBeInTheDocument();
     await user.selectOptions(ahead(), '2');
     expect(screen.getByRole('alert')).toHaveTextContent(STALE);
-    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it.each([
@@ -198,7 +198,7 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
     fail = false;
     await user.selectOptions(ahead(), '2');
     expect(screen.queryByText('Not saved')).not.toBeInTheDocument();
-    expect(saveButton()).toBeEnabled();
+    expect(saveButton()).not.toHaveAttribute('aria-disabled');
     await user.click(saveButton());
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
   });

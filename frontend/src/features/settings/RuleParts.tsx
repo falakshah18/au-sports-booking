@@ -72,6 +72,7 @@ export function PillTime({
   label,
   value,
   onChange,
+  onBlur,
   invalid,
   changed,
   step = 900,
@@ -79,6 +80,8 @@ export function PillTime({
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** Leaving the box: the typed time is final. */
+  onBlur?: () => void;
   invalid?: boolean;
   changed?: boolean;
   step?: number;
@@ -93,6 +96,7 @@ export function PillTime({
       value={value}
       step={step}
       onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
       className={cn(
         pill,
         'min-w-0 max-w-full border-control px-3 py-1.5',
@@ -110,6 +114,7 @@ export function PillNumber({
   label,
   value,
   onChange,
+  onBlur,
   min,
   max,
   invalid,
@@ -118,6 +123,8 @@ export function PillNumber({
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** Leaving the box: the typed number is final. */
+  onBlur?: () => void;
   min: number;
   max: number;
   invalid?: boolean;
@@ -136,6 +143,7 @@ export function PillNumber({
       max={max}
       step={1}
       onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
       className={cn(
         pill,
         'w-20 min-w-0 max-w-full border-control px-3 py-1.5 tabular-nums',

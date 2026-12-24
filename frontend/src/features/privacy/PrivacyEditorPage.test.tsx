@@ -67,9 +67,9 @@ describe('PrivacyEditorPage', () => {
     expect(within(preview()).getByRole('heading', { level: 2, name: 'Who we are' })).toBeVisible();
     // Untouched, the built-in notice cannot be published: everyone already agreed to it, and a new
     // version would ask them again (reviewer, 24 Dec 2026). An edit makes it the first version.
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText('Edit the notice to publish it as the first version.')).toBeVisible();
-    expect(discardButton()).toBeDisabled();
+    expect(discardButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('updates the preview as the text changes', async () => {
@@ -86,7 +86,7 @@ describe('PrivacyEditorPage', () => {
   it('disables Publish for empty text and says why', async () => {
     const { box } = await openEditor();
     setText(box, ' \n \n');
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText('Write the privacy notice before you publish it.')).toBeVisible();
     expect(within(preview()).getByText('Nothing to show yet.')).toBeVisible();
   });
@@ -94,27 +94,27 @@ describe('PrivacyEditorPage', () => {
   it('disables Publish over 20,000 characters, and allows exactly 20,000', async () => {
     const { box } = await openEditor();
     setText(box, 'x'.repeat(20_001));
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     expect(
       screen.getByText('Keep the privacy notice to 20,000 characters or fewer.'),
     ).toBeVisible();
     setText(box, 'x'.repeat(20_000));
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
   });
 
   it('disables Publish when the text is the published one, even with extra spaces or Windows line endings', async () => {
     publishedElsewhere('## Published\nThe current text.');
     const { box } = await openEditor();
     expect(box.value).toBe('## Published\nThe current text.');
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     setText(box, '  ## Published  \r\nThe current text.   \n\n');
     // Only spacing changed: the API would store the same text.
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     // A new blank line is a new paragraph break, so it is a change.
     setText(box, '## Published\n\nThe current text.');
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
     setText(box, '## Published\nThe current text, changed.');
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
   });
 
   it('asks before publishing; "Keep editing" closes it and publishes nothing', async () => {
@@ -148,8 +148,8 @@ describe('PrivacyEditorPage', () => {
     ).toBeVisible();
     // The editor now holds the published text, unchanged, so Publish is off again.
     expect(box.value).toBe('## Mine\n\nMy text.');
-    expect(publishButton()).toBeDisabled();
-    expect(discardButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(discardButton()).toHaveAttribute('aria-disabled', 'true');
     expect(db.audit.filter((row) => row.action_type === 'PRIVACY_PUBLISHED')).toHaveLength(1);
   });
 
@@ -180,14 +180,14 @@ describe('PrivacyEditorPage', () => {
     ).toBeVisible();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(box.value).toBe('## Mine\nMy draft.');
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
 
     await user.click(screen.getByRole('button', { name: 'Reload the notice' }));
     await waitFor(() => expect(screen.queryByText('Not published')).not.toBeInTheDocument());
     // The draft is kept and now based on their version.
     expect(box.value).toBe('## Mine\nMy draft.');
     expect(screen.getByText(/^Version .* by Ravi Kumar\.$/)).toBeVisible();
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
 
     await confirmPublish(user);
     expect(await screen.findByText(/^Published version .*\.2\. It shows/)).toBeVisible();
@@ -200,10 +200,10 @@ describe('PrivacyEditorPage', () => {
   it('Discard changes goes back to the current text', async () => {
     const { box, user } = await openEditor();
     setText(box, 'Something else.');
-    expect(discardButton()).toBeEnabled();
+    expect(discardButton()).not.toHaveAttribute('aria-disabled');
     await user.click(discardButton());
     expect(box.value).toBe(DEFAULT_NOTICE);
-    expect(discardButton()).toBeDisabled();
+    expect(discardButton()).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('heading', { level: 1, name: 'Privacy notice' })).toHaveFocus();
   });
 
@@ -307,9 +307,9 @@ describe('PrivacyEditorPage — raters, 22 Dec 2026', () => {
 
   it('nothing published: the built-in notice is published as the first version once edited; then it cannot be published again untouched', async () => {
     const { box, user } = await openEditor();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     setText(box, `${DEFAULT_NOTICE}\n\nUpdated for the new term.`);
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
     await confirmPublish(user);
     expect(
       await screen.findByText(/^Published version .+\. It shows on the privacy notice now\.$/),
@@ -319,19 +319,19 @@ describe('PrivacyEditorPage — raters, 22 Dec 2026', () => {
     expect(db.privacyVersions[0].body).toMatch(/\n\nUpdated for the new term\.$/);
     // The built-in text is the published version now: the raters' rule applies.
     expect(await screen.findByText(/^Version .+, published /)).toBeVisible();
-    expect(publishButton()).toBeDisabled();
-    expect(discardButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(discardButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('a published version cannot be republished untouched: Publish waits for an edit, and goes off after Discard', async () => {
     publishedElsewhere('## Published\nThe current text.');
     const { box } = await openEditor();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     setText(box, '## Published\nThe current text.\nOne more line.');
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
     fireEvent.click(discardButton());
     expect(box.value).toBe('## Published\nThe current text.');
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('nothing published: putting the built-in text back is not an unsaved change, so leaving is not asked about', async () => {
@@ -339,7 +339,7 @@ describe('PrivacyEditorPage — raters, 22 Dec 2026', () => {
     setText(box, 'Something else.');
     setText(box, DEFAULT_NOTICE);
     // The built-in text is back as it was: nothing to publish, and nothing to lose by leaving.
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     await router.navigate('/admin');
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -445,12 +445,12 @@ describe('PrivacyEditorPage — review of #354, 23 Dec 2026', () => {
     setText(box, '## Mine\nMy draft, edited.');
     setText(box, '## Mine\nMy draft, edited again.');
     expect(screen.getByText(STALE)).toBeVisible();
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
 
     await user.click(screen.getByRole('button', { name: 'Reload the notice' }));
     await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
     expect(box.value).toBe('## Mine\nMy draft, edited again.');
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
     await confirmPublish(user);
     expect(await screen.findByText(/^Published version .*\.2\. It shows/)).toBeVisible();
     expect(db.privacyVersions.at(-1)!.body).toBe('## Mine\nMy draft, edited again.');
@@ -465,7 +465,7 @@ describe('PrivacyEditorPage — review of #354, 23 Dec 2026', () => {
     await user.click(discardButton());
     expect(screen.getByText(STALE)).toBeVisible();
     // The built-in text on screen is not what is published any more: it cannot be published.
-    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAttribute('aria-disabled', 'true');
     await user.click(screen.getByRole('button', { name: 'Reload the notice' }));
     await waitFor(() => expect(screen.queryByText(STALE)).not.toBeInTheDocument());
     expect(box.value).toBe('## Theirs\nTheir text.');
@@ -485,7 +485,7 @@ describe('PrivacyEditorPage — review of #354, 23 Dec 2026', () => {
     fail = false;
     setText(box, '## Mine\nMy text, again.');
     expect(screen.queryByText('Not published')).not.toBeInTheDocument();
-    expect(publishButton()).toBeEnabled();
+    expect(publishButton()).not.toHaveAttribute('aria-disabled');
     await confirmPublish(user);
     expect(await screen.findByText(/^Published version /)).toBeVisible();
   });

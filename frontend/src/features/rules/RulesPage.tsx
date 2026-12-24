@@ -17,7 +17,9 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { couldntRefresh } from '@/lib/api/queries';
 import type { AdminTerms } from '@/lib/api/types';
 import { formatShortDate } from '@/lib/time';
+import { useLoadError } from '@/lib/useLoadError';
 import { useSessionDraft } from '@/lib/useSessionDraft';
+import { KeepFocus } from '@/features/settings/KeepFocus';
 import { keepFocusOnPage, useRetry } from '@/features/settings/useRetry';
 import { useAdminTerms, usePublishTerms } from './queries';
 import { rulesFromText, rulesProblem, sameRules, textFromRules, withoutLocked } from './rulesModel';
@@ -84,11 +86,29 @@ export default function RulesPage() {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const restoredRef = useRef<HTMLDivElement>(null);
   const tryAgain = useRetry(terms, titleRef);
+  /** The load error, also while a refetch (Try again, reconnect, back to the tab) runs. */
+  const loadError = useLoadError(terms);
+  const heading = () => titleRef.current;
   /**
    * Set from the first tap until the request settles: `publish.isPending` (and the loading button)
    * only arrive with the next render, too late for a fast second tap.
    */
   const sending = useRef(false);
+  const publishRef = useRef<HTMLButtonElement>(null);
+  /**
+   * Set when a publication worked with focus in the confirm: the confirm gives focus back to
+   * Publish as it closes, and Publish is off now (nothing left to publish). The effect below then
+   * moves it to the heading (round 3 rule; Publish is aria-disabled, so it can hold focus).
+   */
+  const toHeading = useRef(false);
+  useEffect(() => {
+    if (!toHeading.current || confirming) return;
+    toHeading.current = false;
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || focused === publishRef.current) {
+      titleRef.current?.focus();
+    }
+  });
   /** The "Not published" message: brought into view and focused when a publish fails. */
   const problem = useRef<HTMLDivElement>(null);
   const failed = Boolean(publish.error) && !confirming;
@@ -113,9 +133,10 @@ export default function RulesPage() {
     }
   }, [typed, terms.data, setKept]);
 
-  // A Try again on the error below keeps it on screen (its button keeps focus) instead of the
-  // skeleton: with no data yet, TanStack puts the query back to pending while it runs.
-  if (terms.isPending && !tryAgain.retrying) {
+  // The error below stays while a refetch runs (Try again, the network coming back, back to the
+  // tab) instead of the skeleton: with no data yet, TanStack puts the query back to pending, which
+  // took the focused Try again away (review of #354, rounds 3 and 4).
+  if (terms.isPending && !loadError && !tryAgain.retrying) {
     return (
       <div aria-busy="true">
         <PageHeader title="Rules & regulations" />
@@ -130,25 +151,32 @@ export default function RulesPage() {
       <div>
         {/* The same heading as the editor's: it keeps focus when Try again works. */}
         <PageHeader title="Rules & regulations" titleRef={titleRef} />
-        <Banner
-          tone="danger"
-          title={
-            tryAgain.failedAgain
-              ? "Still couldn't load the rules & regulations"
-              : "We couldn't load the rules & regulations"
-          }
-          text={tryAgain.retrying ? 'Trying again…' : getErrorMessage(terms.error)}
-          action={
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={tryAgain.retrying}
-              onClick={(event) => void tryAgain.retry(event)}
-            >
-              Try again
-            </Button>
-          }
-        />
+        {/* Gone when it loads, by Try again or by itself: focus goes to the heading. */}
+        <KeepFocus target={heading}>
+          <Banner
+            tone="danger"
+            title={
+              tryAgain.failedAgain
+                ? "Still couldn't load the rules & regulations"
+                : "We couldn't load the rules & regulations"
+            }
+            text={
+              tryAgain.retrying || terms.isFetching
+                ? 'Trying again…'
+                : getErrorMessage(loadError ?? terms.error)
+            }
+            action={
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={tryAgain.retrying || terms.isFetching}
+                onClick={(event) => void tryAgain.retry(event)}
+              >
+                Try again
+              </Button>
+            }
+          />
+        </KeepFocus>
         {/* A kept draft waits in this tab's storage: closing the tab would lose it. */}
         <UnsavedChangesGuard
           when={typed !== null}
@@ -177,6 +205,7 @@ export default function RulesPage() {
   const stale409 = isApiError(publish.error, 'TERMS_VERSION_CHANGED');
   /** Someone else published since this draft was started: refused by the API, or seen on a refetch. */
   const stale = stale409 || basedOn !== current.version;
+  const publishOff = rulesError !== null || unchanged || stale;
 
   function edit(text: string | null) {
     // Not while a publication is on its way (a reset drops its toast and leaves `sending` set), and
@@ -235,6 +264,7 @@ export default function RulesPage() {
           const focused = document.activeElement;
           if (!focused || focused === document.body || focused.closest('[role="alertdialog"]')) {
             titleRef.current?.focus();
+            toHeading.current = true;
           }
           setConfirming(false);
           kept.clear();
@@ -270,68 +300,77 @@ export default function RulesPage() {
           : ' (the first version)'}
         .
       </p>
+      {/* Gone when a refresh works, by Try again or by itself: focus goes to the heading. */}
       {couldntRefresh(terms) ? (
-        <div
-          role="status"
-          className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
-        >
-          {/* Each try changes the words, so a screen reader reads every outcome. */}
-          <span>
-            {tryAgain.retrying || reloading
-              ? 'Trying again…'
-              : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the rules as last loaded.`}
-          </span>
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={tryAgain.retrying}
-            onClick={(event) => void tryAgain.retry(event)}
+        <KeepFocus target={heading}>
+          <div
+            role="status"
+            className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
           >
-            Try again
-          </Button>
-        </div>
+            {/* Each try changes the words, so a screen reader reads every outcome. */}
+            <span>
+              {tryAgain.retrying || reloading
+                ? 'Trying again…'
+                : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the rules as last loaded.`}
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={tryAgain.retrying}
+              onClick={(event) => void tryAgain.retry(event)}
+            >
+              Try again
+            </Button>
+          </div>
+        </KeepFocus>
       ) : null}
+      {/* These go away by their own button, or when a refetch makes them unnecessary: focus in
+          them then goes to the heading, never <body> (review of #354, round 4). */}
       {showRestored && draft !== null && (
-        <div ref={restoredRef}>
-          <Banner
-            tone="info"
-            className="mb-5"
-            title="Your unsaved changes are back"
-            text="We kept the changes you hadn't published when you were signed out or left the page. Check them, then publish or discard."
-            onDismiss={() => {
-              keepFocusOnPage(restoredRef.current, titleRef.current);
-              setShowRestored(false);
-            }}
-          />
-        </div>
+        <KeepFocus target={heading}>
+          <div ref={restoredRef}>
+            <Banner
+              tone="info"
+              className="mb-5"
+              title="Your unsaved changes are back"
+              text="We kept the changes you hadn't published when you were signed out or left the page. Check them, then publish or discard."
+              onDismiss={() => {
+                keepFocusOnPage(restoredRef.current, titleRef.current);
+                setShowRestored(false);
+              }}
+            />
+          </div>
+        </KeepFocus>
       )}
       {stale || failed ? (
-        <div
-          ref={problem}
-          tabIndex={-1}
-          role={stale ? 'alert' : undefined}
-          className="mb-5 rounded-au outline-none"
-        >
-          {stale ? (
-            <Banner
-              tone="warn"
-              title="Not published"
-              text="Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor."
-              action={
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={reloading}
-                  onClick={() => void reload()}
-                >
-                  Reload the rules
-                </Button>
-              }
-            />
-          ) : (
-            <Banner tone="danger" title="Not published" text={getErrorMessage(publish.error)} />
-          )}
-        </div>
+        <KeepFocus target={heading}>
+          <div
+            ref={problem}
+            tabIndex={-1}
+            role={stale ? 'alert' : undefined}
+            className="mb-5 rounded-au outline-none"
+          >
+            {stale ? (
+              <Banner
+                tone="warn"
+                title="Not published"
+                text="Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor."
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={reloading}
+                    onClick={() => void reload()}
+                  >
+                    Reload the rules
+                  </Button>
+                }
+              />
+            ) : (
+              <Banner tone="danger" title="Not published" text={getErrorMessage(publish.error)} />
+            )}
+          </div>
+        </KeepFocus>
       ) : null}
 
       {/* minmax(0,1fr): a long word or link in a rule wraps instead of widening the column and
@@ -370,9 +409,14 @@ export default function RulesPage() {
             onChange={(event) => edit(event.target.value)}
           />
           <div className="mt-4 flex flex-wrap gap-3">
+            {/* aria-disabled, not disabled: a refetch can turn these off while they have focus
+                (a colleague's version), and a disabled button drops focus to <body> (review of
+                #354, round 4). Off, they read as unavailable and a tap does nothing. */}
             <Button
-              disabled={rulesError !== null || unchanged || stale}
+              ref={publishRef}
+              aria-disabled={publishOff || undefined}
               onClick={() => {
+                if (publishOff) return;
                 publish.reset();
                 setConfirming(true);
               }}
@@ -381,10 +425,11 @@ export default function RulesPage() {
             </Button>
             <Button
               variant="secondary"
-              disabled={draft === null}
+              aria-disabled={draft === null || undefined}
               onClick={() => {
+                if (draft === null) return;
                 edit(null);
-                // Discarding disables this button; put focus somewhere stable first.
+                // Discarding turns this button off; put focus somewhere stable first.
                 titleRef.current?.focus();
               }}
             >
