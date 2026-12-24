@@ -63,12 +63,15 @@ function buttonRange(start: string, end: string): string {
  * appear, when they matter: the amber "already started" warning and "Cancelling is turned off…"
  * when the office has switched self-cancel off.
  */
-function parseCompanions(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const n = Number(trimmed);
-  if (!Number.isSafeInteger(n) || n < 0 || n > MAX_COMPANIONS) return null;
-  return n;
+/**
+ * Keeps the box a whole number from 0 to MAX_COMPANIONS: digits only, no leading zeros, and
+ * capped at the storage bound. The box always shows a number (0 = just you), so there is no
+ * empty/invalid state and no range sentence under it (24 Dec 2026, Naman).
+ */
+function wholeNumberText(raw: string): string {
+  const digits = raw.replace(/^0+(?=\d)/, '');
+  if (digits === '') return '0';
+  return Number(digits) > MAX_COMPANIONS ? String(MAX_COMPANIONS) : digits;
 }
 
 export function ConfirmBookingSheet({
@@ -88,9 +91,9 @@ export function ConfirmBookingSheet({
   onClose,
   onChange,
 }: ConfirmBookingSheetProps) {
-  const [companionsText, setCompanionsText] = useState('');
+  const [companionsText, setCompanionsText] = useState('0');
   const companionsInputId = useId();
-  const parsedCompanions = parseCompanions(companionsText);
+  const companions = Number(companionsText);
   const lines = confirmLines({ slot, settings, serverNow, quota, when });
   // A new error appears under the details: bring it into view in the scroll area (raters, 22 Dec
   // 2026: it rendered below the visible part of the sheet).
@@ -143,10 +146,8 @@ export function ConfirmBookingSheet({
         <Button
           fullWidth
           loading={submitting}
-          disabled={Boolean(unavailableText) || coolingDown || parsedCompanions === null}
-          onClick={() => {
-            if (parsedCompanions !== null) onConfirm(parsedCompanions);
-          }}
+          disabled={Boolean(unavailableText) || coolingDown}
+          onClick={() => onConfirm(companions)}
         >
           Book {court.name}, {buttonRange(slot.start, slot.end)}
         </Button>
@@ -167,46 +168,44 @@ export function ConfirmBookingSheet({
           <button
             type="button"
             aria-label="Fewer people"
-            disabled={parsedCompanions !== null && parsedCompanions <= 0}
-            onClick={() => {
-              const next = parsedCompanions === null ? 0 : Math.max(0, parsedCompanions - 1);
-              setCompanionsText(String(next));
-            }}
+            disabled={companions <= 0}
+            onClick={() => setCompanionsText(String(Math.max(0, companions - 1)))}
             className="inline-flex size-11 shrink-0 items-center justify-center rounded-au border border-line-strong bg-white text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Minus aria-hidden="true" size={18} strokeWidth={2} />
           </button>
           <input
             id={companionsInputId}
-            type="number"
+            type="text"
             inputMode="numeric"
-            min={0}
-            max={MAX_COMPANIONS}
-            step={1}
-            placeholder="0"
+            pattern="[0-9]*"
+            autoComplete="off"
             value={companionsText}
-            onChange={(e) => setCompanionsText(e.target.value)}
+            onChange={(e) => {
+              // Only digits: a decimal, sign or letter never enters the box.
+              if (/^\d*$/.test(e.target.value)) {
+                setCompanionsText(wholeNumberText(e.target.value));
+              }
+            }}
             className="h-11 min-w-0 flex-1 rounded-au border border-line-strong bg-white px-3 text-center text-[1rem] font-semibold text-ink tabular-nums focus:border-ink focus:outline-none"
           />
           <button
             type="button"
             aria-label="More people"
-            onClick={() => {
-              const next =
-                parsedCompanions === null ? 1 : Math.min(MAX_COMPANIONS, parsedCompanions + 1);
-              setCompanionsText(String(next));
-            }}
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-au border border-line-strong bg-white text-ink transition-colors hover:border-ink"
+            disabled={companions >= MAX_COMPANIONS}
+            onClick={() => setCompanionsText(String(Math.min(MAX_COMPANIONS, companions + 1)))}
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-au border border-line-strong bg-white text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus aria-hidden="true" size={18} strokeWidth={2} />
           </button>
         </div>
-        <p className="mt-2 text-[0.875rem] text-charcoal" aria-live="polite">
-          {parsedCompanions === null
-            ? `Enter a whole number from 0 to ${MAX_COMPANIONS.toLocaleString('en-IN')}.`
-            : parsedCompanions === 0
-              ? 'Total party size: 1 (just you).'
-              : `Total party size: ${1 + parsedCompanions} (you + ${parsedCompanions}).`}
+        {/* Screen readers still hear the count change when the stepper is tapped: the visible
+            range/party-size sentence under the box is gone (24 Dec 2026), so the count lives in
+            this visually hidden status instead of leaving the −/+ buttons silent (WCAG 4.1.3). */}
+        <p role="status" className="sr-only">
+          {companions === 0
+            ? 'Just you.'
+            : `${companions} ${companions === 1 ? 'person' : 'people'} coming with you.`}
         </p>
       </div>
       {lines.started && (

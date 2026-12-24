@@ -1,6 +1,10 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { useLoadError } from './useLoadError';
+import { useLoadFailure } from './useLoadFailure';
+
+/** What a staff page's notice shows: the merged hook's error (useLoadError before it). */
+const useLoadError = (query: Parameters<typeof useLoadFailure>[0], key?: string) =>
+  useLoadFailure(query, key).error;
 
 /* Review of #354, round 3: the load-error notice of a staff page, kept while its retry runs. */
 interface Q {
@@ -13,7 +17,7 @@ interface Q {
 /** A TanStack result as the hook gets it: errorUpdateCount is there, and ignored (round 5). */
 const q = (result: Q): Q => result;
 
-describe('useLoadError', () => {
+describe('useLoadFailure: the error a load-error notice shows', () => {
   const failure = new Error('offline');
   const start: Q = { data: undefined, error: failure, errorUpdateCount: 1 };
 

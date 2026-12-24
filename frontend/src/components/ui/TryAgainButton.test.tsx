@@ -2,13 +2,23 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { RetryButton } from './RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from './TryAgainButton';
 
 /*
  * "Try again" on the staff pages' load-error and "Couldn't refresh" notices (review of #354,
  * round 3): the button goes away with its notice when the retry works, which dropped keyboard
  * focus to <body>; a retry that failed again changed nothing on screen and said nothing.
+ * (RetryButton.test.tsx before the three Try again helpers were merged.)
  */
+
+const offline = new Error('offline');
+
+/** A query that failed, as useLoadFailure reads it; `refetch` is the retry. */
+function failing(refetch: () => Promise<{ isError: boolean }>) {
+  return { data: undefined, error: offline, refetch };
+}
+
 function Page({
   retry,
   target = false,
@@ -17,6 +27,13 @@ function Page({
   target?: boolean;
 }) {
   const [failed, setFailed] = useState(true);
+  const load = useLoadFailure(
+    failing(async () => {
+      const result = await retry();
+      if (!result.isError) setFailed(false);
+      return result;
+    }),
+  );
   return (
     <main id="main">
       <h1>Blocks</h1>
@@ -28,12 +45,9 @@ function Page({
       )}
       {failed ? (
         <div role="region" aria-label="Notice">
-          <RetryButton
-            onRetry={async () => {
-              const result = await retry();
-              if (!result.isError) setFailed(false);
-              return result;
-            }}
+          <TryAgainButton
+            retry={load}
+            failedText="Still couldn't load."
             focusTarget={target ? () => document.getElementById('section') : undefined}
           />
           <button type="button" onClick={() => setFailed(false)}>
@@ -47,7 +61,7 @@ function Page({
   );
 }
 
-describe('RetryButton', () => {
+describe('TryAgainButton (staff pages)', () => {
   it('moves focus to the page heading when the retry works and the notice goes', async () => {
     const user = userEvent.setup();
     render(<Page retry={() => Promise.resolve({ isError: false })} />);
@@ -122,6 +136,12 @@ describe('RetryButton', () => {
     // Tab went back to its first row (staff-r4-3).
     function Results() {
       const [failed, setFailed] = useState(true);
+      const load = useLoadFailure(
+        failing(() => {
+          setFailed(false);
+          return Promise.resolve({ isError: false });
+        }),
+      );
       return (
         <main id="main">
           <h1>History</h1>
@@ -130,11 +150,9 @@ describe('RetryButton', () => {
           </h2>
           <div id="results">
             {failed ? (
-              <RetryButton
-                onRetry={() => {
-                  setFailed(false);
-                  return Promise.resolve({ isError: false });
-                }}
+              <TryAgainButton
+                retry={load}
+                failedText="Still couldn't load."
                 focusTarget={() => document.getElementById('results')}
               />
             ) : (

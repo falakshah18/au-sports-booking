@@ -299,7 +299,9 @@ export function CourtsTimesBoard({
                     );
                   })}
                   {columns.length === 0 && (
-                    <td className="px-3 py-3 text-sm text-slate">No more times today.</td>
+                    <td className="px-3 py-3 text-sm text-slate">
+                      Today’s booking hours have ended.
+                    </td>
                   )}
                 </tr>
               ))}

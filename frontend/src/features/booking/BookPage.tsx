@@ -64,8 +64,8 @@ import { NoticeBanner } from './NoticeBanner';
 import { SlotsReadOnlyContext } from './slotsReadOnly';
 import { QuotaLine } from './QuotaCard';
 import { SportTiles } from './SportTiles';
-import { TryAgainButton } from './TryAgainButton';
-import { useTryAgain } from './useTryAgain';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
 
 /**
  * A "Change" link in the confirm sheet names the control that gets focus back; 'done' is "Done"
@@ -119,9 +119,9 @@ export default function BookPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Try again on the errors and the "Couldn't refresh" line: they go once it works, so focus moves
   // to the heading instead of <body>; one that fails says "still" (review of #354).
-  const sportsTry = useTryAgain(sportsQuery, headingRef);
+  const sportsTry = useLoadFailure(sportsQuery);
   // Per sport and day: a failure (or a Try again) for one says nothing about the next.
-  const slotsTry = useTryAgain(slotsQuery, headingRef, `${sportId}/${viewDate ?? ''}`);
+  const slotsTry = useLoadFailure(slotsQuery, `${sportId}/${viewDate ?? ''}`);
   // The times asked for failed: no board, not even the last sport's or day's (`keepPreviousData`),
   // until they are in, also while they are asked for again (round 4 of the review).
   const grid = slotsTry.failed ? undefined : slotsQuery.data;
@@ -548,7 +548,7 @@ export default function BookPage() {
             : "We couldn't load the sports."
         }
         text={getErrorMessage(sportsTry.error)}
-        action={<TryAgainButton retry={sportsTry} fallback={headingRef} />}
+        action={<TryAgainButton retry={sportsTry} focusTarget={() => headingRef.current} />}
       />
     );
   } else if (sportsQuery.isPending) {
@@ -569,7 +569,7 @@ export default function BookPage() {
           slotsTry.failedAgain ? "We still couldn't load the times." : "We couldn't load the times."
         }
         text={getErrorMessage(slotsTry.error)}
-        action={<TryAgainButton retry={slotsTry} fallback={headingRef} />}
+        action={<TryAgainButton retry={slotsTry} focusTarget={() => headingRef.current} />}
       />
     );
   } else if (!grid) {
@@ -660,7 +660,7 @@ export default function BookPage() {
               {slotsTry.failedAgain ? "Still couldn't refresh" : "Couldn't refresh"} — showing times
               from {formatTime(grid.server_time)}
             </span>
-            <TryAgainButton retry={slotsTry} fallback={headingRef} />
+            <TryAgainButton retry={slotsTry} focusTarget={() => headingRef.current} />
           </div>
         )}
       </div>
@@ -690,7 +690,7 @@ export default function BookPage() {
         aria-busy={(slotsQuery.isPlaceholderData && !slotsTry.failed) || undefined}
         className="mx-auto max-w-2xl lg:mx-0 lg:max-w-none"
       >
-        <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 lg:justify-start lg:gap-x-6">
+        <header>
           <h1
             ref={headingRef}
             tabIndex={-1}
@@ -705,6 +705,8 @@ export default function BookPage() {
               when={when}
               sportName={gridSport?.name ?? sport?.name}
               loading={quotaQuery.isPending}
+              // Directly below the title on every screen size (24 Dec 2026).
+              className="mt-1 text-[0.875rem] text-left"
             />
           )}
         </header>

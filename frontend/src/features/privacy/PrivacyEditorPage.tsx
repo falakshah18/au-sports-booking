@@ -16,10 +16,11 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { couldntRefresh } from '@/lib/api/queries';
 import type { AdminPrivacy } from '@/lib/api/types';
 import { formatShortDate } from '@/lib/time';
-import { useLoadError } from '@/lib/useLoadError';
 import { useSessionDraft } from '@/lib/useSessionDraft';
-import { KeepFocus } from '@/features/settings/KeepFocus';
-import { keepFocusOnPage, useRetry } from '@/features/settings/useRetry';
+import { KeepFocus } from '@/components/ui/KeepFocus';
+import { keepFocusOnPage } from '@/components/ui/focusHandOff';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
 import { DEFAULT_NOTICE } from './defaultNotice';
 import { NoticeBody } from './NoticeBody';
 import { useAdminPrivacy, usePublishPrivacy } from './queries';
@@ -107,9 +108,11 @@ export default function PrivacyEditorPage() {
   const [touchedOn, setTouchedOn] = useState<string | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const restoredRef = useRef<HTMLDivElement>(null);
-  const tryAgain = useRetry(notice, titleRef);
-  /** The load error, also while a refetch (Try again, reconnect, back to the tab) runs. */
-  const loadError = useLoadError(notice);
+  /**
+   * Try again on the load error and the "Couldn't refresh" line, and the load error itself,
+   * also while a refetch (Try again, reconnect, back to the tab) runs.
+   */
+  const load = useLoadFailure(notice);
   const heading = () => titleRef.current;
   const sending = useRef(false);
   const publishRef = useRef<HTMLButtonElement>(null);
@@ -154,7 +157,7 @@ export default function PrivacyEditorPage() {
   // The error below stays while a refetch runs (Try again, the network coming back, back to the
   // tab) instead of the skeleton: with no data yet, TanStack puts the query back to pending, which
   // took the focused Try again away (review of #354, rounds 3 and 4).
-  if (notice.isPending && !loadError && !tryAgain.retrying) {
+  if (notice.isPending && !load.failed && !load.trying) {
     return (
       <div aria-busy="true">
         <PageHeader title="Privacy notice" />
@@ -169,32 +172,22 @@ export default function PrivacyEditorPage() {
       <div>
         {/* The same heading as the editor's: it keeps focus when Try again works. */}
         <PageHeader title="Privacy notice" titleRef={titleRef} />
-        {/* Gone when it loads, by Try again or by itself: focus goes to the heading. */}
-        <KeepFocus target={heading}>
-          <Banner
-            tone="danger"
-            title={
-              tryAgain.failedAgain
-                ? "Still couldn't load the privacy notice"
-                : "We couldn't load the privacy notice"
-            }
-            text={
-              tryAgain.retrying || notice.isFetching
-                ? 'Trying again…'
-                : getErrorMessage(loadError ?? notice.error)
-            }
-            action={
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={tryAgain.retrying || notice.isFetching}
-                onClick={(event) => void tryAgain.retry(event)}
-              >
-                Try again
-              </Button>
-            }
-          />
-        </KeepFocus>
+        {/* Gone when it loads, by Try again or by itself: its Try again
+            hands focus to the heading. */}
+        <Banner
+          tone="danger"
+          title={
+            load.failedAgain
+              ? "Still couldn't load the privacy notice"
+              : "We couldn't load the privacy notice"
+          }
+          text={
+            load.trying || notice.isFetching
+              ? 'Trying again…'
+              : getErrorMessage(load.error ?? notice.error)
+          }
+          action={<TryAgainButton retry={load} focusTarget={heading} loading={notice.isFetching} />}
+        />
         {/* A kept draft waits in this tab's storage: closing the tab would lose it. */}
         <UnsavedChangesGuard when={typed !== null} holdLinks={false} what="the privacy notice" />
       </div>
@@ -265,7 +258,7 @@ export default function PrivacyEditorPage() {
     setReloading(false);
     // Offline or refused: the old notice is still all there is, so the message stays.
     if (!fresh.isSuccess) {
-      tryAgain.failed(fresh.errorUpdatedAt);
+      load.noteRetry(fresh);
       return;
     }
     publish.reset();
@@ -329,34 +322,26 @@ export default function PrivacyEditorPage() {
             }.`
           : 'The built-in notice is showing. Publishing saves your text as the first version.'}
       </p>
-      {/* Gone when a refresh works, by Try again or by itself: focus goes to the heading. */}
+      {/* Gone when a refresh works, by Try again or by itself: its Try again hands focus to
+          the heading. */}
       {couldntRefresh(notice) ? (
-        <KeepFocus target={heading}>
-          <div
-            role="status"
-            className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
-          >
-            {/* Each try changes the words, so a screen reader reads every outcome. */}
-            <span>
-              {tryAgain.retrying || reloading
-                ? 'Trying again…'
-                : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the notice as last loaded.`}
-            </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={tryAgain.retrying}
-              onClick={(event) => void tryAgain.retry(event)}
-            >
-              Try again
-            </Button>
-          </div>
-        </KeepFocus>
+        <div
+          role="status"
+          className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
+        >
+          {/* Each try changes the words, so a screen reader reads every outcome. */}
+          <span>
+            {load.trying || reloading
+              ? 'Trying again…'
+              : `${load.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the notice as last loaded.`}
+          </span>
+          <TryAgainButton retry={load} focusTarget={heading} />
+        </div>
       ) : null}
       {/* These go away by their own button, or when a refetch makes them unnecessary: focus in
           them then goes to the heading, never <body> (review of #354, round 4). */}
       {showRestored && draft !== null && (
-        <KeepFocus target={heading}>
+        <KeepFocus focusTarget={heading}>
           <div ref={restoredRef}>
             <Banner
               tone="info"
@@ -372,7 +357,7 @@ export default function PrivacyEditorPage() {
         </KeepFocus>
       )}
       {stale || failed ? (
-        <KeepFocus target={heading}>
+        <KeepFocus focusTarget={heading}>
           <div
             ref={problemRef}
             tabIndex={-1}

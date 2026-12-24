@@ -23,8 +23,8 @@ import { queryKeys } from '@/lib/api/queryKeys';
 import type { AuditEntry, AuditParams, ExportFormat, Role } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { withoutDeletedUserEmails } from '@/lib/deletedUser';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import {
   actionLabel,
   actorWords,
@@ -196,7 +196,7 @@ export default function AuditPage() {
     placeholderData: keepPreviousData,
   });
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const logError = useLoadError(log, JSON.stringify([params, page]));
+  const logLoad = useLoadFailure(log, JSON.stringify([params, page]));
 
   const currentRoles = useMemo(
     () => new Map<string, Role>((staff.data ?? []).map((m) => [m.id, m.role])),
@@ -278,7 +278,7 @@ export default function AuditPage() {
   let list;
   if (rangeError) {
     list = <Banner tone="info" text="Fix the dates above to see changes." />;
-  } else if (log.isPending && !logError) {
+  } else if (log.isPending && !logLoad.failed) {
     list = (
       <div className="flex flex-col gap-2" aria-busy="true">
         <Skeleton className="h-20 rounded-au" />
@@ -286,15 +286,16 @@ export default function AuditPage() {
         <Skeleton className="h-20 rounded-au" />
       </div>
     );
-  } else if (logError) {
+  } else if (logLoad.failed) {
     list = (
       <Banner
         tone="danger"
         title="We couldn't load the activity log"
-        text={getErrorMessage(logError)}
+        text={getErrorMessage(logLoad.error)}
         action={
-          <RetryButton
-            onRetry={() => log.refetch()}
+          <TryAgainButton
+            retry={logLoad}
+            failedText="Still couldn't load."
             // The list it refreshes ("Changes"), below the filters (round 4).
             focusTarget={() => headingRef.current}
           />

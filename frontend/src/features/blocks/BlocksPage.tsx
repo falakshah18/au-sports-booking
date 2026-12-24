@@ -3,8 +3,8 @@ import { useRef, useState } from 'react';
 import { Banner, Button, EmptyState, PageHeader, Sheet, Skeleton } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import { addDays } from '@/lib/time';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import { BlockCard } from './BlockCard';
 import { groupBlocks, type BlockDraft, type BlockGroup } from './blockModel';
 import { BlockPanel } from './BlockPanel';
@@ -55,8 +55,8 @@ export default function BlocksPage() {
     { enabled: showPast },
   );
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const upcomingError = useLoadError(upcoming, rules.today);
-  const pastError = useLoadError(past, rules.today);
+  const upcomingLoad = useLoadFailure(upcoming, rules.today);
+  const pastLoad = useLoadFailure(past, rules.today);
   const serverNow = rules.serverTime ? Date.parse(rules.serverTime) : undefined;
   const groups = groupBlocks(
     (upcoming.data ?? []).filter(
@@ -195,19 +195,20 @@ export default function BlocksPage() {
           >
             Coming up
           </h2>
-          {upcoming.isPending && !upcomingError ? (
+          {upcoming.isPending && !upcomingLoad.failed ? (
             <div className="flex flex-col gap-3" aria-busy="true">
               <Skeleton className="h-32 rounded-au" />
               <Skeleton className="h-32 rounded-au" />
             </div>
-          ) : upcomingError ? (
+          ) : upcomingLoad.failed ? (
             <Banner
               tone="danger"
               title="We couldn't load the blocks"
-              text={getErrorMessage(upcomingError)}
+              text={getErrorMessage(upcomingLoad.error)}
               action={
-                <RetryButton
-                  onRetry={() => upcoming.refetch()}
+                <TryAgainButton
+                  retry={upcomingLoad}
+                  failedText="Still couldn't load."
                   focusTarget={() => document.getElementById('blocks-coming-up')}
                 />
               }
@@ -265,17 +266,18 @@ export default function BlocksPage() {
                 >
                   Past 30 days
                 </h2>
-                {past.isPending && !pastError ? (
+                {past.isPending && !pastLoad.failed ? (
                   <Skeleton className="h-24 rounded-au" />
-                ) : pastError ? (
+                ) : pastLoad.failed ? (
                   // A failed or offline request is not "no blocks" (round 3, staff-r2-2).
                   <Banner
                     tone="danger"
                     title="We couldn't load past blocks"
-                    text={getErrorMessage(pastError)}
+                    text={getErrorMessage(pastLoad.error)}
                     action={
-                      <RetryButton
-                        onRetry={() => past.refetch()}
+                      <TryAgainButton
+                        retry={pastLoad}
+                        failedText="Still couldn't load."
                         focusTarget={() => document.getElementById('blocks-past')}
                       />
                     }

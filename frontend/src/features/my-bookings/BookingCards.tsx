@@ -169,7 +169,10 @@ export function UpcomingBookingRow({
   const panelId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const started = serverNow !== undefined && serverNow >= Date.parse(booking.start_time);
-  const canInvite = !started;
+  const ended = serverNow !== undefined && serverNow >= Date.parse(booking.end_time);
+  // Sharing remains useful while the court booking is in progress. Only hide it after the
+  // full booking duration ends (24 Dec 2026).
+  const canInvite = !ended;
   const canCancel = info?.canCancel ?? false;
 
   let cancelLine: string | null = null;

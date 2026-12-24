@@ -322,6 +322,57 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     }
   });
 
+  it('keeps Invite friends while a booking is in progress, and hides it after it ends', async () => {
+    server.use(
+      http.get(api('/me/bookings'), () =>
+        HttpResponse.json<MyBookings>({
+          upcoming: [
+            fakeBooking({
+              id: 'in-progress',
+              booking_date: '2026-12-11',
+              start_time: '2026-12-11T17:00:00+05:30',
+              end_time: '2026-12-11T18:00:00+05:30',
+            }),
+          ],
+          past: [],
+          server_time: '2026-12-11T17:30:00+05:30',
+        }),
+      ),
+    );
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
+    expect(within(list).getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['before the start', '2026-12-11T16:59:00+05:30', true],
+    ['exactly at the start', '2026-12-11T17:00:00+05:30', true],
+    ['just before the end', '2026-12-11T17:59:59+05:30', true],
+    ['exactly at the end', '2026-12-11T18:00:00+05:30', false],
+    ['after the end', '2026-12-11T18:30:00+05:30', false],
+  ])('shows Invite friends %s only while the booking is not over', async (_label, now, visible) => {
+    server.use(
+      http.get(api('/me/bookings'), () =>
+        HttpResponse.json<MyBookings>({
+          upcoming: [
+            fakeBooking({
+              booking_date: '2026-12-11',
+              start_time: '2026-12-11T17:00:00+05:30',
+              end_time: '2026-12-11T18:00:00+05:30',
+            }),
+          ],
+          past: [],
+          server_time: now,
+        }),
+      ),
+    );
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
+    const invite = within(list).queryByRole('button', { name: 'Invite friends' });
+    if (visible) expect(invite).toBeInTheDocument();
+    else expect(invite).not.toBeInTheDocument();
+  });
+
   it('hides Cancel when self-cancellation is turned off', async () => {
     const me = makeMe();
     renderPage({ ...me, settings: { ...me.settings, enable_self_cancellation: false } });

@@ -31,8 +31,8 @@ import type { ExportFormat, HistoryOutcome, HistoryParams, HistoryRow } from '@/
 import { officeReasonForStaff } from '@/lib/cancellationReason';
 import { isDeletedUserEmail } from '@/lib/deletedUser';
 import { addDays } from '@/lib/time';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import { monthStart, serverToday, weekStart, whenLabel } from './dates';
 import { HistoryCharts } from './HistoryCharts';
 import { downloadHistory, useHistory } from './queries';
@@ -195,7 +195,7 @@ export default function HistoryPage() {
   // A reversed custom range is never sent (the API would answer 422): it is flagged instead.
   const history = useHistory(params, { enabled: !rangeError });
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const historyError = useLoadError(history, JSON.stringify(params));
+  const historyLoad = useLoadFailure(history, JSON.stringify(params));
   const pages = history.data?.pages ?? [];
   const rows = pages.flatMap((p) => p.items);
   const total = pages[0]?.total ?? 0;
@@ -412,20 +412,21 @@ export default function HistoryPage() {
 
       {rangeError ? (
         <Banner tone="info" text="Fix the dates above to see bookings." />
-      ) : history.isPending && !historyError ? (
+      ) : history.isPending && !historyLoad.failed ? (
         <div className="flex flex-col gap-2" aria-busy="true">
           <Skeleton className="h-14 rounded-au" />
           <Skeleton className="h-14 rounded-au" />
           <Skeleton className="h-14 rounded-au" />
         </div>
-      ) : historyError ? (
+      ) : historyLoad.failed ? (
         <Banner
           tone="danger"
           title="We couldn't load the history"
-          text={getErrorMessage(historyError)}
+          text={getErrorMessage(historyLoad.error)}
           action={
-            <RetryButton
-              onRetry={() => history.refetch()}
+            <TryAgainButton
+              retry={historyLoad}
+              failedText="Still couldn't load."
               // The first booking it loaded, where the notice was, as "Show more" does for the rows
               // it adds: the h1 is above all the filters (round 4). Not the table: focusable, it
               // caught every click in a cell (round 5, staff-r4-3). Nothing found: the h1.

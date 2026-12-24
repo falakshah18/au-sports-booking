@@ -60,9 +60,14 @@ export const routes: RouteObject[] = [
 
       /* ── Privacy notice: public, works signed out ─────────────────────────── */
       {
-        path: 'privacy',
-        lazy: page(() => import('@/features/privacy/PrivacyPage')),
-        handle: { title: 'Privacy notice', screens: [] } satisfies RouteHandle,
+        element: <OnboardingLayout />,
+        children: [
+          {
+            path: 'privacy',
+            lazy: page(() => import('@/features/privacy/PrivacyPage')),
+            handle: { title: 'Privacy notice', screens: [] } satisfies RouteHandle,
+          },
+        ],
       },
 
       /* ── Student onboarding & status pages ───────────────────────────────── */

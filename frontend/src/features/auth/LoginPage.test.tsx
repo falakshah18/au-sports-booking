@@ -201,7 +201,7 @@ describe('LoginPage (S01)', () => {
     );
   });
 
-  it('links to Sports at Ahmedabad University in a new tab, and to the privacy notice', () => {
+  it('links to Sports, Privacy, Terms and CLeF with the final footer targets', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     const sports = screen.getByRole('link', { name: 'Sports at Ahmedabad University' });
     expect(sports.getAttribute('href')).toMatch(
@@ -210,14 +210,58 @@ describe('LoginPage (S01)', () => {
     expect(sports).toHaveAttribute('target', '_blank');
     expect(sports).toHaveAttribute('rel', 'noopener noreferrer');
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
+    expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
+    const clef = screen.getByRole('link', { name: 'CLeF' });
+    expect(clef).toHaveAttribute(
+      'href',
+      'https://ahduni.edu.in/academics/schools-centres/centre-for-learning-futures/',
+    );
+    expect(clef).toHaveAttribute('target', '_blank');
+    expect(clef).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByText('Centre for Learning Futures')).toBeInTheDocument();
   });
 
-  it('ends with the year and the University, inside main so nothing is skipped', () => {
+  it('ends with the organized CLeF credit inside main so nothing is skipped', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     const footer = document.querySelector('footer')!;
-    expect(footer).toHaveTextContent(`© ${new Date().getFullYear()} Ahmedabad University`);
+    expect(footer).toHaveTextContent('Developed by CLeF');
+    expect(footer).toHaveTextContent('Centre for Learning Futures');
+    expect(footer).not.toHaveTextContent(/© \d{4} Ahmedabad University/);
     expect(screen.getByRole('main')).toContainElement(footer);
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+  });
+
+  it('wraps the footer rows instead of squeezing them off narrow screens (24 Dec 2026)', () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    // With "Install the app" showing, one nowrap row is wider than a phone (and than the 400px
+    // desktop column): Privacy/Terms must wrap as a unit, pushed right by ml-auto, not clip.
+    const sports = screen.getByRole('link', { name: 'Sports at Ahmedabad University' });
+    expect(sports.parentElement).toHaveClass('flex-wrap');
+    const group = screen.getByRole('link', { name: 'Terms' }).parentElement!;
+    expect(group).toHaveClass('ml-auto', 'shrink-0', 'whitespace-nowrap');
+    const creditRow = screen.getByText('Centre for Learning Futures').closest('div')!;
+    expect(creditRow).toHaveClass('flex-wrap');
+    expect(screen.getByText('Centre for Learning Futures')).toHaveClass('ml-auto');
+  });
+  it('keeps the Privacy/Terms separator out of the accessible names', () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(screen.getByRole('link', { name: 'Privacy' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Terms' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Privacy' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
+    const separator = screen.getByText('·');
+    expect(separator).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('puts the CLeF credit on its own footer row, after the links', () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    const clef = screen.getByRole('link', { name: 'CLeF' });
+    const credit = clef.closest('p')!;
+    expect(credit).toHaveTextContent('Developed by CLeF');
+    expect(
+      credit.compareDocumentPosition(screen.getByRole('link', { name: 'Terms' })) &
+        Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy();
   });
 
   it('offers "Install the app" only once the browser says the app can be installed', async () => {

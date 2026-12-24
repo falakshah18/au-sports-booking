@@ -17,7 +17,7 @@ function Page() {
         Booking rules
       </h1>
       {shown ? (
-        <KeepFocus target={() => heading.current}>
+        <KeepFocus focusTarget={() => heading.current}>
           <p>Your unsaved changes are back</p>
           <button onClick={() => setShown(false)}>Dismiss</button>
         </KeepFocus>

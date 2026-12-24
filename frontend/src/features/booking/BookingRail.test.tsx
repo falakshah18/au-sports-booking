@@ -169,6 +169,53 @@ describe('BookingRail (desktop)', () => {
     expect(document.body.textContent).not.toMatch(/\d+ of \d+|spots? left|players?/i);
   });
 
+  it('keeps Invite friends while the booking has started but is still in progress', () => {
+    renderWithProviders(
+      <BookingRail
+        bookings={[booking]}
+        loading={false}
+        settings={SETTINGS}
+        serverNow={Date.parse('2026-12-11T17:30:00+05:30')}
+      />,
+      { session: makeSession(makeMe()) },
+    );
+    expect(screen.getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['before the start', '2026-12-11T16:59:00+05:30', true],
+    ['exactly at the start', '2026-12-11T17:00:00+05:30', true],
+    ['just before the end', '2026-12-11T17:59:59+05:30', true],
+    ['exactly at the end', '2026-12-11T18:00:00+05:30', false],
+    ['after the end', '2026-12-11T18:30:00+05:30', false],
+  ])('shows Invite friends %s only while the booking is not over', (_label, now, visible) => {
+    renderWithProviders(
+      <BookingRail
+        bookings={[booking]}
+        loading={false}
+        settings={SETTINGS}
+        serverNow={Date.parse(now)}
+      />,
+      { session: makeSession(makeMe()) },
+    );
+    const invite = screen.queryByRole('button', { name: 'Invite friends' });
+    if (visible) expect(invite).toBeInTheDocument();
+    else expect(invite).not.toBeInTheDocument();
+  });
+
+  it('keeps Invite friends when the server clock is unknown', () => {
+    renderWithProviders(
+      <BookingRail
+        bookings={[booking]}
+        loading={false}
+        settings={SETTINGS}
+        serverNow={undefined}
+      />,
+      { session: makeSession(makeMe()) },
+    );
+    expect(screen.getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
+  });
+
   it('hides Invite friends once the booking has ended', () => {
     renderWithProviders(
       <BookingRail

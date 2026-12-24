@@ -5,8 +5,8 @@ import { getErrorMessage } from '@/lib/api/errors';
 import type { ExportFormat, IsoDate } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatLongDate } from '@/lib/time';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import {
   barPercent,
   chartRange,
@@ -32,16 +32,24 @@ function ChartFigure({
   summary,
   bars,
   table,
+  className,
 }: {
   title: string;
   summary: string;
   bars: ReactNode;
   table: (className: string) => ReactNode;
+  /** Extra placement classes from the grid (e.g. the tall "Use by court" card spanning both rows). */
+  className?: string;
 }) {
   const [showTable, setShowTable] = useState(false);
   const tableId = useId();
   return (
-    <figure className="m-0 flex min-w-0 flex-col rounded-au border border-line bg-white p-4 md:p-5">
+    <figure
+      className={cn(
+        'm-0 flex min-w-0 flex-col rounded-au border border-line bg-white p-4 md:p-5',
+        className,
+      )}
+    >
       <figcaption>
         <h3 className="font-semibold text-ink">{title}</h3>
         <p className="mt-0.5 text-[0.9375rem] text-slate">{summary}</p>
@@ -118,7 +126,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
   const range = chartRange(today);
   const analytics = useAnalytics({ from_date: range.from, to_date: range.to });
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const analyticsError = useLoadError(analytics, `${range.from}|${range.to}`);
+  const analyticsLoad = useLoadFailure(analytics, `${range.from}|${range.to}`);
   const toast = useToast();
   const [downloading, setDownloading] = useState<ExportFormat | null>(null);
   const headingId = useId();
@@ -136,7 +144,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
   }
 
   let body: ReactNode;
-  if (analytics.isPending && !analyticsError) {
+  if (analytics.isPending && !analyticsLoad.failed) {
     body = (
       <div className="grid gap-4 xl:grid-cols-2" aria-busy="true">
         <Skeleton className="h-56 rounded-au" />
@@ -149,10 +157,11 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
       <Banner
         tone="danger"
         title="We couldn't load the charts"
-        text={getErrorMessage(analyticsError ?? analytics.error)}
+        text={getErrorMessage(analyticsLoad.error ?? analytics.error)}
         action={
-          <RetryButton
-            onRetry={() => analytics.refetch()}
+          <TryAgainButton
+            retry={analyticsLoad}
+            failedText="Still couldn't load."
             // The charts' own heading: the page h1 is far above, past the table (round 4, r3-7).
             focusTarget={() => document.getElementById(headingId)}
           />
@@ -222,7 +231,15 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
             </p>
           </li>
         </ul>
-        <div className="grid gap-4 xl:grid-cols-2">
+        {/* `items-start` so each card fits its own content: the default stretch left a big blank
+            area inside the shorter "Bookings per month" card whenever a card in its row was taller
+            (and expanded further with "Show the numbers"). From xl, "Use by court" (the long list
+            of every court) takes the right column across both rows, with "Bookings per month" and
+            "Busiest hours" stacked on the left, so no row has an orphaned half-width card. The rows
+            are `auto 1fr`: opening "Use by court"'s numbers grows only the second row instead of
+            sharing the extra height between both, so "Busiest hours" stays right under "Bookings
+            per month" and does not jump down. */}
+        <div className="grid items-start gap-4 xl:grid-cols-2 xl:grid-rows-[auto_1fr]">
           <ChartFigure
             title="Bookings per month"
             summary={
@@ -284,6 +301,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
 
           <ChartFigure
             title="Use by court"
+            className="xl:col-start-2 xl:row-span-2 xl:row-start-1"
             summary={
               topCourt
                 ? `Share of open court time that was booked (blocked times left out). Most used: ${topCourt.name} (${topCourt.useLabel}).`
