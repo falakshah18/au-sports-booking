@@ -196,11 +196,7 @@ function SheetPanel({
             aria-labelledby={titleId}
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
-            className={cn(
-              'min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-offset-[-3px]',
-              // With no footer, the body's last line stays above the home indicator.
-              !footer && 'pb-[env(safe-area-inset-bottom)]',
-            )}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-offset-[-3px]"
           >
             {native && media && (
               <div className="px-5 pb-1 md:px-6 [@media(max-height:500px)]:hidden">{media}</div>
@@ -209,7 +205,16 @@ function SheetPanel({
             {children && <div className="px-5 pb-4 md:px-6">{children}</div>}
           </div>
         )}
-        <div ref={toastSlotRef} data-toast-slot="" className="shrink-0 empty:hidden" />
+        <div
+          ref={toastSlotRef}
+          data-toast-slot=""
+          className={cn('shrink-0 empty:hidden', !footer && 'pb-2')}
+        />
+        {/* With no footer, the body's last line and a toast both stay above the home indicator
+            (review of #354, round 4: a toast in the Today roster sat under it). */}
+        {!footer && (
+          <div data-sheet-bottom-inset="" className="shrink-0 pb-[env(safe-area-inset-bottom)]" />
+        )}
         {footer && (
           <div
             data-sheet-footer=""

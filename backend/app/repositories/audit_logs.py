@@ -8,12 +8,12 @@ targets it shows come from ``app/repositories/audit_targets.py``.
 """
 
 import uuid
-from collections.abc import AsyncIterator, Collection, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, String, and_, cast, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, Select, String, and_, cast, func, not_, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import QueryableAttribute, aliased
@@ -171,16 +171,80 @@ def _ids_as_text(column: Any) -> ColumnElement[str]:
     return cast(column, String)
 
 
+def _detail(*path: str) -> ColumnElement[str]:
+    """The text at ``details`` ``path`` (``details -> 'after' ->> 'name'``), NULL when missing."""
+    value: Any = AuditLog.details
+    for key in path[:-1]:
+        value = value[key]
+    return cast(value[path[-1]].astext, String)
+
+
+def _blank(value: ColumnElement[str]) -> ColumnElement[bool]:
+    """Missing or blank, as ``audit_summaries._text`` reads it (checked once a name matched)."""
+    return or_(value.is_(None), func.btrim(value) == "")
+
+
+# Joins stored names for one quick ILIKE before each is checked on its own (never in a name).
+_UNIT_SEPARATOR = "\x1f"
+
+# Sport actions whose line names the sport as it was (SAD-09, audit_summaries._sport_name).
+_NAMED_SPORT_ACTIONS = (AuditAction.SPORT_CREATED.value, AuditAction.SPORT_UPDATED.value)
+
+
+# ``column ILIKE '%q%'`` with q escaped (built in ``_q_condition``).
+type _Like = Callable[[QueryableAttribute[Any] | ColumnElement[Any]], ColumnElement[bool]]
+
+
+def _sport_condition(like: _Like) -> ColumnElement[bool]:
+    """Sport rows whose line shows a name containing ``q``.
+
+    The line (audit_summaries._sport_name) shows the name the row stored: ``after.name`` (an
+    added sport, a rename's new name), else ``details.sport_name``; a rename also shows its old
+    ``before.name``. Only a row that stored no name, and no label, shows today's name. Before
+    round 4 of the #354 review search matched today's name alone, so after a rename it missed
+    the lines that show the old name and returned lines that don't show the new one.
+
+    A row that matches nothing costs one ``ILIKE`` on its stored names joined (with a separator
+    no name contains) and one hashed id lookup; each name is checked on its own, blanks included,
+    only once the joined names matched.
+    """
+    new_name, old_name = _detail("after", "name"), _detail("before", "name")
+    stored, label = _detail("sport_name"), _detail("target_label")
+    today = AuditLog.target_id.in_(select(_ids_as_text(Sport.id)).where(like(Sport.name)))
+    named = AuditLog.action_type.in_(_NAMED_SPORT_ACTIONS)
+    shown = or_(
+        # q is trimmed and never blank, so a match is a name the line shows.
+        like(new_name),
+        and_(like(stored), _blank(new_name)),
+        and_(like(old_name), not_(_blank(new_name))),
+    )
+    return and_(
+        AuditLog.target_type == AuditTarget.SPORT.value,
+        or_(
+            and_(
+                named,
+                or_(
+                    and_(like(func.concat_ws(_UNIT_SEPARATOR, new_name, stored, old_name)), shown),
+                    and_(today, _blank(new_name), _blank(stored), _blank(label)),
+                ),
+            ),
+            # Actions this code doesn't name the sport in (rows from newer code): as before.
+            and_(not_(named), today),
+        ),
+    )
+
+
 def _q_condition(q: str, *, matches_settings: bool) -> ColumnElement[bool]:
-    """Rows whose actor, stored label or target's current name contains ``q`` (any case).
+    """Rows whose actor, stored label or target's name as shown contains ``q`` (any case).
 
     ``q`` becomes a bound parameter matched literally (``%`` and ``_`` escaped), never part of
     the SQL text. Each name list is an uncorrelated subquery evaluated once per statement, so
-    the per-row work is a hashed id lookup rather than an ``ILIKE`` on joined columns.
+    the per-row work is a hashed id lookup rather than an ``ILIKE`` on joined columns; a sport
+    row also matches the names stored in its own ``details`` (``_sport_condition``).
     """
     pattern = f"%{escape_like(q)}%"
 
-    def like(column: QueryableAttribute[Any]) -> ColumnElement[bool]:
+    def like(column: QueryableAttribute[Any] | ColumnElement[Any]) -> ColumnElement[bool]:
         return column.ilike(pattern, escape=LIKE_ESCAPE)
 
     def target_in(target: AuditTarget, ids: Select[str]) -> ColumnElement[bool]:
@@ -203,7 +267,7 @@ def _q_condition(q: str, *, matches_settings: bool) -> ColumnElement[bool]:
             .join(Sport, Sport.id == Venue.sport_id)
             .where(court_or_sport),
         ),
-        target_in(AuditTarget.SPORT, select(_ids_as_text(Sport.id)).where(like(Sport.name))),
+        _sport_condition(like),
         target_in(AuditTarget.PROGRAM, select(_ids_as_text(Program.id)).where(like(Program.name))),
         target_in(
             AuditTarget.ADMIN_BLOCK,
@@ -291,8 +355,10 @@ async def list_audit_logs(
     ``q`` is a case-insensitive substring of the actor's name or email, a stored
     ``details.target_label`` (including a label stored on another row for the same target), or
     the current name of the target: a user's name or email, the
-    student of a booking, a court or its sport (courts, blocks, block series), a sport or a
-    programme. ``total`` counts every matching row. The caller bounds ``page_size``.
+    student of a booking, a court or its sport (courts, blocks, block series), or a
+    programme. A sport row matches the name its line shows: the name it stored (and a rename's
+    old name), today's name only if it stored none (``_sport_condition``). ``total`` counts
+    every matching row. The caller bounds ``page_size``.
     """
     total = await count_audit_logs(session, filters)
     stmt = _rows_statement(filters).offset((page - 1) * page_size).limit(page_size)

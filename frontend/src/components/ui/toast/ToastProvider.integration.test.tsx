@@ -10,6 +10,7 @@ import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { clearViewport, DESKTOP, PHONE, setViewport } from '@/test/a11y';
 import { renderApp } from '@/test/app';
+import { homeIndicatorSpaceBelow } from '../sheetLayout.testUtils';
 import { watchReadOuts } from './readOuts.testUtils';
 
 /*
@@ -120,6 +121,9 @@ describe('a toast shown as the top sheet closes, over another sheet (real Today 
       expect(rosterNow.contains(toast)).toBe(true);
       expect(heard.count(/^Booking cancelled\. .+ will get an email\.$/)).toBe(1);
       expect(toast.closest('[aria-live="polite"]')).not.toBeNull();
+      // The roster has no footer: the toast still stays clear of an iPhone's home indicator
+      // (round 4, shared-r3-3).
+      expect(homeIndicatorSpaceBelow(toast, rosterNow)).toBe(true);
       heard.stop();
     },
   );

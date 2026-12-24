@@ -1,8 +1,9 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Sheet, type SheetProps } from './Sheet';
+import { homeIndicatorSpaceBelow } from './sheetLayout.testUtils';
 import { SurfaceContext, type Surface } from './surface';
 
 function renderSheet(props: Partial<SheetProps> = {}, surface?: Surface) {
@@ -234,7 +235,7 @@ describe('Sheet: short screens (the whole body scrolls, the footer stays)', () =
   it('a sheet without a footer keeps its last line above the home indicator', () => {
     const { dialog } = renderSheet({ footer: undefined }, 'native');
     const body = dialog.querySelector<HTMLElement>('[data-sheet-body]')!;
-    expect(body.className).toMatch(/pb-\[env\(safe-area-inset-bottom\)\]/);
+    expect(homeIndicatorSpaceBelow(body, dialog)).toBe(true);
   });
 
   it('with a footer, the footer (not the body) takes the home-indicator space', () => {
@@ -243,6 +244,76 @@ describe('Sheet: short screens (the whole body scrolls, the footer stays)', () =
     expect(body.className).not.toMatch(/safe-area-inset-bottom/);
     const footer = dialog.querySelector<HTMLElement>('[data-sheet-footer]')!;
     expect(footer.className).toMatch(/env\(safe-area-inset-bottom\)/);
+  });
+});
+
+/*
+ * Review of #354, round 4 (shared-r3-3): in a sheet with no footer (the Today roster below
+ * 1280px, Edit block, the ID zoom), a toast sat flush against the bottom of the screen, so on an
+ * iPhone the home indicator drew over it and over half of its Dismiss button.
+ */
+describe('Sheet: a toast in a sheet without a footer stays clear of the home indicator', () => {
+  async function showToastIn(footer: ReactNode) {
+    const { ToastProvider } = await import('./toast/ToastProvider');
+    const { useToast } = await import('./toast/useToast');
+    const { REGION_READY_MS } = await import('./toast/toastHost');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let show: () => void = () => undefined;
+    function Page() {
+      const toast = useToast();
+      show = () => void toast.show({ message: 'Booking cancelled. Diya will get an email.' });
+      return (
+        <Sheet open onClose={() => undefined} title="Court 1, 5 PM" footer={footer}>
+          <p>Roster</p>
+        </Sheet>
+      );
+    }
+    render(
+      <SurfaceContext.Provider value="native">
+        <ToastProvider>
+          <Page />
+        </ToastProvider>
+      </SurfaceContext.Provider>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(REGION_READY_MS + 50);
+    });
+    act(() => show());
+    act(() => {
+      vi.advanceTimersByTime(REGION_READY_MS + 50);
+    });
+    vi.useRealTimers();
+    const dialog = screen.getByRole('dialog', { name: 'Court 1, 5 PM' });
+    const message = within(dialog).getByText('Booking cancelled. Diya will get an email.');
+    return { dialog, message };
+  }
+
+  it('no footer (the Today roster): space for the home indicator below the toast', async () => {
+    const { dialog, message } = await showToastIn(undefined);
+    expect(message.closest('[data-toast-slot]')).not.toBeNull();
+    expect(homeIndicatorSpaceBelow(message, dialog)).toBe(true);
+    expect(within(dialog).getByRole('button', { name: 'Dismiss message' })).toBeInTheDocument();
+  });
+
+  it('no footer: the space is not taken twice (no empty band between the roster and the toast)', async () => {
+    const { dialog } = await showToastIn(undefined);
+    const body = dialog.querySelector<HTMLElement>('[data-sheet-body]')!;
+    expect(body.className).not.toMatch(/safe-area-inset-bottom/);
+  });
+
+  it('a gap below the toast even where there is no home indicator (inset 0)', async () => {
+    const { dialog } = await showToastIn(undefined);
+    const slot = dialog.querySelector<HTMLElement>('[data-toast-slot]')!;
+    expect(slot.className).toMatch(/(^|\s)pb-2(\s|$)/);
+  });
+
+  it('with a footer: the footer still takes the space, below the toast (unchanged)', async () => {
+    const { dialog, message } = await showToastIn(<button type="button">Save</button>);
+    const footer = dialog.querySelector<HTMLElement>('[data-sheet-footer]')!;
+    expect(message.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(homeIndicatorSpaceBelow(message, dialog)).toBe(true);
+    const slot = dialog.querySelector<HTMLElement>('[data-toast-slot]')!;
+    expect(slot.className).not.toMatch(/(^|\s)pb-/);
   });
 });
 

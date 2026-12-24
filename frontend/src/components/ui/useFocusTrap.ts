@@ -19,13 +19,48 @@ function focusables(container: HTMLElement): HTMLElement[] {
 /**
  * Where focus goes when the element that opened a dialog is gone: the page heading inside the
  * main content, else the main content itself (made focusable with tabindex="-1" if needed).
+ * `preventScroll` keeps the page where it is (a closing sheet does, so the reader keeps their
+ * place); by default only <main> itself is focused without scrolling.
  */
-export function focusMainContent(): void {
+export function focusMainContent({ preventScroll }: { preventScroll?: boolean } = {}): void {
   const main = document.getElementById('main');
   const target = main?.querySelector<HTMLElement>('h1') ?? main;
   if (!target) return;
   if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
-  target.focus({ preventScroll: target === main });
+  target.focus({ preventScroll: preventScroll ?? target === main });
+}
+
+/**
+ * The control last clicked or tapped, as long as focus has not moved since. Safari (macOS, iOS,
+ * iPadOS) and Firefox on a Mac do not focus a button that is clicked or tapped, so a dialog opened
+ * that way finds focus on <body> (or still on the field being typed in): this is the control it
+ * was opened from (review of #354, round 4). Watched from the start, so the first tap counts.
+ */
+let tapped: HTMLElement | null = null;
+
+if (typeof document !== 'undefined') {
+  document.addEventListener(
+    'click',
+    (event) => {
+      tapped =
+        event.target instanceof Element ? event.target.closest<HTMLElement>(FOCUSABLE) : null;
+    },
+    true,
+  );
+  // Focus moved (Tab, a click in Chrome, a script): what has focus now is the place to go back to.
+  document.addEventListener(
+    'focusin',
+    () => {
+      tapped = null;
+    },
+    true,
+  );
+}
+
+/** What a dialog opening now was opened from: the control just tapped, else what has focus. */
+function openerNow(): HTMLElement | null {
+  if (tapped?.isConnected) return tapped;
+  return document.activeElement as HTMLElement | null;
 }
 
 /** How long to keep watching the restored element in case the page removes it (a refetch). */
@@ -53,11 +88,11 @@ function focusLost(): boolean {
 function focusFallback(): void {
   const under = openTrap();
   if (!under) {
-    focusMainContent();
+    focusMainContent({ preventScroll: true });
     return;
   }
   const target = under.hasAttribute('tabindex') ? under : (focusables(under)[0] ?? under);
-  target.focus();
+  target.focus({ preventScroll: true });
 }
 
 /**
@@ -65,7 +100,8 @@ function focusFallback(): void {
  * that opened it was deleted), or was <body> (the dialog opened while focus was nowhere: a link
  * in the address, a timer), focus goes to the dialog under it or the main content, never to
  * <body>; and if the page removes it a moment later (the list refetched after a cancel or delete)
- * the same happens then (review of #354, round 3).
+ * the same happens then (review of #354, round 3). Never with a scroll: the page stays where the
+ * reader left it (round 4; Safari jumped back to the heading).
  */
 function restoreFocus(element: HTMLElement | null): void {
   const noOpener =
@@ -78,7 +114,12 @@ function restoreFocus(element: HTMLElement | null): void {
     if (focusLost()) focusFallback();
     return;
   }
-  element.focus();
+  element.focus({ preventScroll: true });
+  // Not focusable after all (hidden, inert): treat it as gone.
+  if (document.activeElement !== element) {
+    if (focusLost()) focusFallback();
+    return;
+  }
   if (typeof MutationObserver === 'undefined') return;
   const observer = new MutationObserver(() => {
     if (element.isConnected) return;
@@ -121,7 +162,7 @@ export function useFocusTrap(
     if (!container) return;
     const token = Symbol('focus-trap');
     trapStack.push({ token, container });
-    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const previouslyFocused = openerNow();
 
     const initial = initialFocusRef?.current ?? focusables(container)[0] ?? container;
     initial.focus();
