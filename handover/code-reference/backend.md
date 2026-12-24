@@ -884,9 +884,9 @@ Write and read `audit_logs` rows (logging.md).
 | `AuditLogRow` (class) | One Activity log row with its actor's current name, email and role (`None` for a system action). | - | services.activity_log |
 | `AuditLogPage` (class) | One page of audit rows plus the total that match the filters. | - | - |
 | `count_audit_logs` | How many audit rows match `filters` (the list's `total`, the download's row count). | - | services.activity_export |
-| `list_audit_logs` | One page of audit rows matching `filters`, newest first (`created_at DESC, id DESC`). `q` matches a sport row by the name its line shows: the stored name and a rename's old name, today's name only for a row that stored none (`_sport_condition`, 24 Dec 2026). | - | services.activity_log |
+| `list_audit_logs` | One page of audit rows matching `filters`, newest first (`created_at DESC, id DESC`). `q` matches a sport row by the name its line shows: the stored name and a rename's old name, today's name only for a row that stored none (`_sport_condition`, 24 Dec 2026). Every stored name and label is read as the line reads it: a JSON string, trimmed as Python strips, not blank (`_stored_text`, round 5). | - | services.activity_log |
 | `stream_audit_logs` | Every matching row, newest first, in batches of up to `STREAM_BATCH` (500) through one server-side cursor (the download). | - | services.activity_export |
-| `latest_stored_labels` | The newest non-blank text `details.target_label` written for each target. | - | services.activity_log |
+| `latest_stored_labels` | The newest `details.target_label` written for each target that is a JSON string not blank once trimmed as Python strips, returned trimmed (`_stored_text`, 24 Dec 2026). | - | services.activity_log |
 
 #### `repositories/audit_targets.py`
 

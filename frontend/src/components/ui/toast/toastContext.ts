@@ -10,9 +10,7 @@ export interface ToastAction {
    * After `onClick`, move keyboard focus off the toast (which then closes) as Dismiss does: back
    * to where it came from, else the sheet the toast is in, else the page heading. Only when focus
    * is still on the toast (or on <body>). For an action that does not move focus itself, such as
-   * Reload, and for Undo on the booking toast, which follows the student to other pages (on Book a
-   * court its undo then moves focus on to the freed court). Leave it off when the owner moves focus
-   * (Undo on ID checks).
+   * Reload; leave it off when the owner moves focus (Undo on Book a court and ID checks).
    */
   returnFocus?: boolean;
 }
