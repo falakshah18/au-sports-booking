@@ -2,13 +2,16 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Button } from '@/components/ui';
-import { keepFocusOnPage, useRetry } from './useRetry';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { keepFocusOnPage } from './focusHandOff';
+import { TryAgainButton } from './TryAgainButton';
 
 /*
  * Round 2 of the #354 review (editors-r2-2, -r2-3, -r2-4): a control that goes away when it works
  * left keyboard focus on <body>, and a Try again that failed looked exactly as before.
+ * (features/settings/useRetry.test.tsx before the three Try again helpers were merged.)
  */
+const offline = new Error('offline');
 afterEach(() => {
   document.body.innerHTML = '';
 });
@@ -52,16 +55,19 @@ function Notice({ answers }: { answers: boolean[] }) {
   const [failures, setFailures] = useState(1);
   const [shown, setShown] = useState(true);
   const query = {
+    data: undefined,
+    error: offline,
     errorUpdatedAt: failures,
     refetch: async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       const ok = answers.shift() ?? false;
       if (ok) setShown(false);
       else setFailures((n) => n + 1);
-      return { isSuccess: ok, errorUpdatedAt: ok ? failures : failures + 1 };
+      return { isError: !ok, errorUpdatedAt: ok ? failures : failures + 1 };
     },
   };
-  const { retry, retrying, failedAgain } = useRetry(query, heading);
+  const retry = useLoadFailure(query);
+  const { trying: retrying, failedAgain } = retry;
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>
@@ -70,9 +76,7 @@ function Notice({ answers }: { answers: boolean[] }) {
       {shown ? (
         <div role="status">
           <span>{retrying ? 'Trying again…' : failedAgain ? 'Still failing' : 'Failing'}</span>
-          <Button loading={retrying} onClick={(event) => void retry(event)}>
-            Try again
-          </Button>
+          <TryAgainButton retry={retry} focusTarget={() => heading.current} />
         </div>
       ) : null}
       <button onClick={() => setFailures((n) => n + 1)}>Fail some other way</button>
@@ -80,7 +84,7 @@ function Notice({ answers }: { answers: boolean[] }) {
   );
 }
 
-describe('useRetry', () => {
+describe('TryAgainButton (Super admin editors)', () => {
   it('works: the notice goes and focus moves to the heading', async () => {
     render(<Notice answers={[true]} />);
     const user = userEvent.setup();
@@ -112,23 +116,17 @@ describe('useRetry', () => {
   it('a double tap sends one request', async () => {
     let calls = 0;
     function Counted() {
-      const heading = useRef<HTMLHeadingElement>(null);
-      const { retry, retrying } = useRetry(
-        {
-          errorUpdatedAt: 1,
-          refetch: async () => {
-            calls++;
-            await new Promise((resolve) => setTimeout(resolve, 20));
-            return { isSuccess: false, errorUpdatedAt: 2 };
-          },
+      const retry = useLoadFailure({
+        data: undefined,
+        error: offline,
+        errorUpdatedAt: 1,
+        refetch: async () => {
+          calls++;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return { isError: true, errorUpdatedAt: 2 };
         },
-        heading,
-      );
-      return (
-        <Button loading={retrying} onClick={(event) => void retry(event)}>
-          Try again
-        </Button>
-      );
+      });
+      return <TryAgainButton retry={retry} />;
     }
     render(<Counted />);
     const user = userEvent.setup();

@@ -5,8 +5,8 @@ import { Banner, Button, Sheet, Spinner, useToast } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminSport, AdminSportPatch, SportChangePreview } from '@/lib/api/types';
 import { formatDate, formatTimeRange } from '@/lib/time';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import { useChangePreview, useUpdateSport } from './queries';
 import {
   bookingsWord,
@@ -40,8 +40,8 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
   const patch: AdminSportPatch = closing ? { is_active: false } : { court_count: target.to };
   const preview = useChangePreview({ id: sport.id, patch });
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const previewError = useLoadError(preview);
-  const previewFailed = preview.isError || Boolean(previewError);
+  const previewLoad = useLoadFailure(preview);
+  const previewFailed = preview.isError || previewLoad.failed;
   const update = useUpdateSport();
   const sending = useRef(false);
   const body = useRef<HTMLDivElement>(null);
@@ -143,7 +143,7 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
             text="The bookings changed while this was open. Check the new numbers, then confirm again."
           />
         )}
-        {preview.isPending && !previewError ? (
+        {preview.isPending && !previewLoad.failed ? (
           <p className="flex items-center gap-2 text-slate">
             <Spinner size={20} label={null} />
             <span role="status">Checking bookings…</span>
@@ -151,10 +151,11 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
         ) : previewFailed ? (
           <Banner
             tone="danger"
-            text={getErrorMessage(preview.error ?? previewError)}
+            text={getErrorMessage(preview.error ?? previewLoad.error)}
             action={
-              <RetryButton
-                onRetry={() => preview.refetch()}
+              <TryAgainButton
+                retry={previewLoad}
+                failedText="Still couldn't load."
                 // The sheet's title: the page heading is behind the sheet.
                 focusTarget={() =>
                   body.current?.closest('[role="alertdialog"]')?.querySelector<HTMLElement>('h2')

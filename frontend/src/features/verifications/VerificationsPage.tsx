@@ -6,8 +6,8 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import { toIstDateString } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import { BulkDecisionPanel } from './BulkDecisionPanel';
 import { focusWasLost } from './focus';
 import { ManagePanel } from './ManagePanel';
@@ -97,14 +97,14 @@ export default function VerificationsPage() {
   // Nothing loaded yet: never say "No one is waiting" or "all caught up" (raters, 22 Dec 2026: it
   // showed while the badge said 22).
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const listLoadError = useLoadError(
+  const listLoad = useLoadFailure(
     listQuery,
     JSON.stringify(paramsFor(filter, deferredQuery, page)),
   );
   // Nothing to load while the list has a load error: the waiting queue is the same request on the
   // default view, so it counted as loading during a retry or a poll and swapped the notice for
   // the skeleton (phones: the whole page; round 4, staff-r3-1).
-  const loading = !listLoadError && (listQuery.isPending || (!queue && waitingQuery.isPending));
+  const loading = !listLoad.failed && (listQuery.isPending || (!queue && waitingQuery.isPending));
   // Once any list has arrived, a new search or filter loads inside the list (its own spinner)
   // instead of swapping the page for a skeleton, which unmounted the search box mid-typing.
   const [listSeen, setListSeen] = useState(false);
@@ -278,13 +278,13 @@ export default function VerificationsPage() {
   const emptyList = emptyState(true, 'px-3 pt-4');
   // A refused search (or any failed load) is said as it is, never as "No students match". A failed
   // refresh of a list already on screen keeps the list (queries run with networkMode 'always').
-  const listError = listLoadError ? (
+  const listError = listLoad.failed ? (
     <div className="p-3">
       <Banner
         tone="danger"
         title="We couldn't load the students"
-        text={getErrorMessage(listLoadError)}
-        action={<RetryButton onRetry={() => listQuery.refetch()} />}
+        text={getErrorMessage(listLoad.error)}
+        action={<TryAgainButton retry={listLoad} failedText="Still couldn't load." />}
       />
     </div>
   ) : null;
@@ -322,7 +322,7 @@ export default function VerificationsPage() {
         setFocusReviewId(null);
         if (!isDesktop) setMobileList(true);
       }}
-      loading={listQuery.isPending && !listLoadError}
+      loading={listQuery.isPending && !listLoad.failed}
       selectedId={selected?.id ?? null}
       onSelect={select}
       nowMs={nowMs}

@@ -13,8 +13,8 @@ import {
 } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminSport } from '@/lib/api/types';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import { ConfirmSheet, type ConfirmTarget } from './ConfirmSheet';
 import { NameSheet } from './NameSheet';
 import { useAdminSports, useUpdateSport } from './queries';
@@ -30,7 +30,7 @@ import { bookingsWord, countChange, courtsWord, MAX_COURTS } from './sportsModel
 export default function SportsPage() {
   const sports = useAdminSports();
   // Before the skeleton: a load-error notice stays while its "Try again" runs (round 3).
-  const sportsError = useLoadError(sports);
+  const sportsLoad = useLoadFailure(sports);
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<AdminSport | null>(null);
   const [confirm, setConfirm] = useState<ConfirmTarget | null>(null);
@@ -50,7 +50,7 @@ export default function SportsPage() {
         }
       />
 
-      {sports.isPending && !sportsError ? (
+      {sports.isPending && !sportsLoad.failed ? (
         <div
           className="flex flex-col gap-3"
           role="status"
@@ -60,12 +60,12 @@ export default function SportsPage() {
           <Skeleton className="h-36 rounded-au" />
           <Skeleton className="h-36 rounded-au" />
         </div>
-      ) : sportsError ? (
+      ) : sportsLoad.failed ? (
         <Banner
           tone="danger"
           title="We couldn't load the sports"
-          text={getErrorMessage(sportsError)}
-          action={<RetryButton onRetry={() => sports.refetch()} />}
+          text={getErrorMessage(sportsLoad.error)}
+          action={<TryAgainButton retry={sportsLoad} failedText="Still couldn't load." />}
         />
       ) : list.length === 0 ? (
         <EmptyState

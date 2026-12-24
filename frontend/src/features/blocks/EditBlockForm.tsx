@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Banner, Button, Input, Radio, RadioGroup, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { formatDate, hhmmToMinutes } from '@/lib/time';
-import { useLoadError } from '@/lib/useLoadError';
+import { useLoadFailure } from '@/lib/useLoadFailure';
 import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   blockErrorText,
@@ -105,7 +105,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   const target = useDebouncedValue(liveTarget);
   const preview = useBlockUpdatePreview(target);
   // A failed check stays failed while it is checked again on its own (see useNewBlock, round 4).
-  const checkFailure = useLoadError(preview, JSON.stringify(target));
+  const checkFailure = useLoadFailure(preview, JSON.stringify(target)).error;
   const previewError = preview.error ?? checkFailure;
   const previewData = previewError ? undefined : preview.data;
   const count = previewData?.affected_bookings_count ?? 0;

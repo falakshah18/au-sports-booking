@@ -12,7 +12,6 @@ import { couldntRefresh, useSettings } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Settings, SettingsChangedDetails, SettingsPatch } from '@/lib/api/types';
 import { formatLongDate, formatTime, hhmmToMinutes } from '@/lib/time';
-import { useLoadError } from '@/lib/useLoadError';
 import { useSessionDraft } from '@/lib/useSessionDraft';
 import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
@@ -23,9 +22,11 @@ import {
 } from './validityMonths';
 import { PillNumber, PillSelect, PillTime, RuleSentence, type PillOption } from './RuleParts';
 import { changedSettings, editsLeftAfterSave } from './settingsPatch';
-import { KeepFocus } from './KeepFocus';
+import { KeepFocus } from '@/components/ui/KeepFocus';
 import { StickySaveBar } from './StickySaveBar';
-import { keepFocusOnPage, useRetry } from './useRetry';
+import { keepFocusOnPage } from '@/components/ui/focusHandOff';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
 
 type Key = keyof SettingsPatch;
 
@@ -236,9 +237,11 @@ export default function SettingsPage() {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const restoredRef = useRef<HTMLDivElement>(null);
   const warningsRef = useRef<HTMLDivElement>(null);
-  const tryAgain = useRetry(settings, titleRef);
-  /** The load error, also while a refetch (Try again, reconnect, back to the tab) runs. */
-  const loadError = useLoadError(settings);
+  /**
+   * Try again on the load error and the "Couldn't refresh" line, and the load error itself,
+   * also while a refetch (Try again, reconnect, back to the tab) runs.
+   */
+  const load = useLoadFailure(settings);
   const heading = () => titleRef.current;
   /** Set from the tap on Save until the request settles: `save.isPending` arrives a task later. */
   const sending = useRef(false);
@@ -301,7 +304,7 @@ export default function SettingsPage() {
   // The error below stays while a refetch runs (Try again, the network coming back, back to the
   // tab) instead of the skeleton: with no data yet, TanStack puts the query back to pending, which
   // took the focused Try again away (review of #354, rounds 3 and 4).
-  if (settings.isPending && !loadError && !tryAgain.retrying) {
+  if (settings.isPending && !load.failed && !load.trying) {
     return (
       <div>
         <PageHeader title="Booking rules" />
@@ -319,32 +322,24 @@ export default function SettingsPage() {
       <div>
         {/* The same heading as the page's: it keeps focus when Try again works. */}
         <PageHeader title="Booking rules" titleRef={titleRef} />
-        {/* Gone when the rules load, by Try again or by themselves: focus goes to the heading. */}
-        <KeepFocus target={heading}>
-          <Banner
-            tone="danger"
-            title={
-              tryAgain.failedAgain
-                ? "Still couldn't load the booking rules"
-                : "We couldn't load the booking rules"
-            }
-            text={
-              tryAgain.retrying || settings.isFetching
-                ? 'Trying again…'
-                : getErrorMessage(loadError ?? settings.error)
-            }
-            action={
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={tryAgain.retrying || settings.isFetching}
-                onClick={(event) => void tryAgain.retry(event)}
-              >
-                Try again
-              </Button>
-            }
-          />
-        </KeepFocus>
+        {/* Gone when the rules load, by Try again or by themselves: its Try again
+            hands focus to the heading. */}
+        <Banner
+          tone="danger"
+          title={
+            load.failedAgain
+              ? "Still couldn't load the booking rules"
+              : "We couldn't load the booking rules"
+          }
+          text={
+            load.trying || settings.isFetching
+              ? 'Trying again…'
+              : getErrorMessage(load.error ?? settings.error)
+          }
+          action={
+            <TryAgainButton retry={load} focusTarget={heading} loading={settings.isFetching} />
+          }
+        />
         {/* A kept draft waits in this tab's storage: closing the tab would lose it. */}
         <UnsavedChangesGuard when={keptDraft !== null} holdLinks={false} what="the booking rules" />
       </div>
@@ -429,7 +424,7 @@ export default function SettingsPage() {
     setReloading(false);
     // Offline or refused: the old rules are still all there is, so the message stays.
     if (!fresh.isSuccess) {
-      tryAgain.failed(fresh.errorUpdatedAt);
+      load.noteRetry(fresh);
       return;
     }
     // A save still on its way is left to report for itself.
@@ -511,35 +506,27 @@ export default function SettingsPage() {
           {formatLongDate(server.updated_at)}.
         </p>
       )}
-      {/* Gone when a refresh works, by Try again or by itself: focus goes to the heading. */}
+      {/* Gone when a refresh works, by Try again or by itself: its Try again hands focus to
+          the heading. */}
       {couldntRefresh(settings) ? (
-        <KeepFocus target={heading}>
-          <div
-            role="status"
-            className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
-          >
-            {/* Each try changes the words, so a screen reader reads every outcome. */}
-            <span>
-              {tryAgain.retrying || reloading
-                ? 'Trying again…'
-                : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the rules as last loaded.`}
-            </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={tryAgain.retrying}
-              onClick={(event) => void tryAgain.retry(event)}
-            >
-              Try again
-            </Button>
-          </div>
-        </KeepFocus>
+        <div
+          role="status"
+          className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
+        >
+          {/* Each try changes the words, so a screen reader reads every outcome. */}
+          <span>
+            {load.trying || reloading
+              ? 'Trying again…'
+              : `${load.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the rules as last loaded.`}
+          </span>
+          <TryAgainButton retry={load} focusTarget={heading} />
+        </div>
       ) : null}
 
       {/* These go away by their own button, or when a refetch makes them unnecessary: focus in
           them then goes to the heading, never <body> (review of #354, round 4). */}
       {showRestored && changedRules > 0 && (
-        <KeepFocus target={heading}>
+        <KeepFocus focusTarget={heading}>
           <div ref={restoredRef}>
             <Banner
               tone="info"
@@ -555,7 +542,7 @@ export default function SettingsPage() {
         </KeepFocus>
       )}
       {stale ? (
-        <KeepFocus target={heading}>
+        <KeepFocus focusTarget={heading}>
           <div
             ref={staleBanner}
             tabIndex={-1}
@@ -592,7 +579,7 @@ export default function SettingsPage() {
         </KeepFocus>
       ) : null}
       {warnings.length > 0 && (
-        <KeepFocus target={heading}>
+        <KeepFocus focusTarget={heading}>
           <div ref={warningsRef}>
             <Banner
               tone="warn"

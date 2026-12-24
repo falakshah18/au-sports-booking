@@ -1,9 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
-import type { MouseEvent } from 'react';
 import { describe, expect, it } from 'vitest';
-import { useTryAgain, type TryAgain } from './useTryAgain';
+import { useLoadFailure, type LoadFailure } from './useLoadFailure';
 
-/** A TanStack result, cut down to what useTryAgain reads. */
+/** A TanStack result, cut down to what the student pages' Try again reads (useTryAgain before). */
 interface FakeQuery {
   data: unknown;
   isPlaceholderData: boolean;
@@ -40,22 +39,16 @@ interface Props {
 }
 
 function render(first: FakeQuery, key?: string) {
-  const fallback = { current: null };
-  return renderHook<TryAgain, Props>(({ query, k }) => useTryAgain(query, fallback, k), {
+  return renderHook<LoadFailure, Props>(({ query, k }) => useLoadFailure(query, k), {
     initialProps: { query: first, k: key },
   });
 }
 
 function press(hook: ReturnType<typeof render>) {
-  const button = document.createElement('button');
-  document.body.append(button);
-  act(() =>
-    hook.result.current.tryAgain({ currentTarget: button } as unknown as MouseEvent<HTMLElement>),
-  );
-  return button;
+  act(() => void hook.result.current.tryAgain());
 }
 
-describe('useTryAgain — only a failure this page has shown counts (round 5, student-r4-1)', () => {
+describe('useLoadFailure — only a failure this page has shown counts (round 5, student-r4-1)', () => {
   it('opened while a query that failed before (elsewhere) loads again: not failed', () => {
     const hook = render(loadingAfterAnEarlierFailure);
     expect(hook.result.current.failed).toBe(false);

@@ -16,8 +16,8 @@ import { useCan, useSession } from '@/auth/useSession';
 import { Banner, Card, PageHeader, Skeleton } from '@/components/ui';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import type { StaffHomeSummary, StartingSoonSlot } from '@/lib/api/types';
-import { useLoadError } from '@/lib/useLoadError';
-import { RetryButton } from '@/components/ui/RetryButton';
+import { useLoadFailure } from '@/lib/useLoadFailure';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import {
   formatDayHeading,
   formatTime,
@@ -49,13 +49,13 @@ export default function StaffHomePage() {
   const canReviewIds = useCan(Permission.REVIEW_IDS);
   const canBlock = useCan(Permission.BLOCK_COURTS);
   const home = useStaffHomeSummary();
-  const { data: summary, isError, refetch } = home;
+  const { data: summary, isError } = home;
   // Before the skeleton: the notice stays while its "Try again" runs.
-  const loadError = useLoadError(home);
+  const load = useLoadFailure(home);
 
   if (!me) return null;
 
-  if (loadError) {
+  if (load.failed) {
     return (
       <>
         <PageHeader title={`Hello, ${firstName(me.full_name)}`} />
@@ -63,7 +63,9 @@ export default function StaffHomePage() {
           tone="danger"
           title="We couldn't load today's numbers."
           text="Check your connection and try again."
-          action={<RetryButton leadingIcon={RotateCw} onRetry={() => refetch()} />}
+          action={
+            <TryAgainButton leadingIcon={RotateCw} retry={load} failedText="Still couldn't load." />
+          }
         />
       </>
     );
@@ -93,9 +95,9 @@ export default function StaffHomePage() {
             title="Couldn't refresh"
             text="Showing the last numbers we got."
             action={
-              <RetryButton
+              <TryAgainButton
                 leadingIcon={RotateCw}
-                onRetry={() => refetch()}
+                retry={load}
                 failedText="Still couldn't refresh."
               />
             }
