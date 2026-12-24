@@ -20,6 +20,8 @@ This happened on 20 Dec 2026 (issue #310). A spend cap that Firebase generates f
 
 Merging to `main` deploys by itself once every check for that commit has passed. How it works, the one-time setup and how to switch it off: [docs/07-operations/ci-cd.md](../docs/07-operations/ci-cd.md). By hand: `./deploy/gcp/deploy.sh` ([deploy/gcp/README.md](../deploy/gcp/README.md)).
 
+An emergency deploy that does not wait for the tests (Run workflow with "Skip the wait for tests") works only for the repository owner and the logins in the repository variable `DEPLOY_SKIP_GATE_USERS`, needs a typed reason, and is recorded on the run ([ci-cd.md → Run a deploy by hand](../docs/07-operations/ci-cd.md#run-a-deploy-by-hand)). Add required reviewers to the `production` environment so no deploy goes out on one person's say.
+
 After a release: sign-in page loads, `/api/v1/health` answers 200, and the health response sends `Cache-Control: no-store`. For a wider check, run the read-only live suite from `frontend/`: `pnpm exec playwright test -c playwright.live.config.ts` (add `--workers=1` on a slow machine; [testing-strategy.md](../docs/04-engineering/testing-strategy.md#live-cross-browser-suite-frontende2e-live-22-dec-2026)).
 
 ## Roll back

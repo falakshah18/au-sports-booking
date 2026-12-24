@@ -12,7 +12,7 @@ The repository is public, so known-vulnerable dependencies, committed secrets an
 | `frontend-deps` | `pnpm audit` (the pnpm version in `frontend/package.json`) | Frontend production dependencies (`--prod`) from `frontend/pnpm-lock.yaml` | A HIGH or CRITICAL advisory | `PNPM_AUDIT_EXCEPTIONS` in the workflow |
 | `secrets` | gitleaks 8.30.1 (`gitleaks/gitleaks-action` v3) | Pull request: its commits. Push to `main`: the pushed commits. Weekly and manual runs: the full history. Always `--redact`. | Any finding | [`.gitleaks.toml`](../../.gitleaks.toml) (clearly fake test values only), inline `gitleaks:allow`, `.gitleaksignore` |
 | `images (api)`, `images (nginx)` | Trivy (`aquasecurity/trivy-action` v0.36.0) | The images built from `backend/Dockerfile` and `deploy/nginx/Dockerfile`: OS packages and the Python packages inside | A HIGH or CRITICAL vulnerability that has a fix (`ignore-unfixed`) | [`.trivyignore`](../../.trivyignore), each entry with `exp:` |
-| `actionlint` | actionlint 1.7.12, shellcheck and validator regression tests | `security.yml`, `deploy.yml` and `.github/scripts/*.sh`; exception expiry, reasons, duplicate IDs and pnpm workspace bypass cases | Any error | Fix the workflow |
+| `actionlint` | actionlint 1.7.12, zizmor 1.33.1 (offline, auditor persona), shellcheck and regression tests | Every workflow, `dependabot.yml` and `.github/scripts/*.sh`; exception expiry, reasons, duplicate IDs and pnpm workspace bypass cases; the deploy gate's skip check (`test-skip-gate.sh`) | Any error or zizmor finding (for example a checkout that keeps the token, an image not pinned by digest, a package installed outside a lockfile, a Dependabot ecosystem without a 7-day cooldown) | Fix the workflow; a reviewed false positive gets an inline `# zizmor: ignore[<audit>]` with its reason |
 | `trivy-config (warn only)` | Trivy `config` | Dockerfiles and Compose files | Never: a finding marks the step red, the job stays green | None needed |
 
 The weekly run is Monday 08:30 IST (03:00 UTC); **Run workflow** on the Actions tab starts the same thing by hand. GitHub disables scheduled workflows in a public repository after 60 days without commits; re-enable it on the Actions tab if that happens.
@@ -55,18 +55,22 @@ gh api --method PATCH "repos/$repo/code-scanning/default-setup" --input - <<'JSO
 JSON
 ```
 
-Check: the **Security** tab lists Dependabot, Code scanning (a completed CodeQL analysis) and Secret scanning as enabled, and **Insights → Dependency graph → Dependabot** shows the four ecosystems from `dependabot.yml` with a recent check.
+Check: the **Security** tab lists Dependabot, Code scanning (a completed CodeQL analysis) and Secret scanning as enabled, and **Insights → Dependency graph → Dependabot** shows the five entries from `dependabot.yml` with a recent check.
 
 ## Dependabot
 
-`.github/dependabot.yml` checks four ecosystems every Monday at 09:00 IST and keeps at most 5 open pull requests per ecosystem. Minor and patch updates are grouped into one pull request per ecosystem; a major update comes on its own, because it needs reading the changelog.
+`.github/dependabot.yml` checks four ecosystems (five entries) every Monday at 09:00 IST and keeps at most 5 open pull requests per entry (2 for the deploy tools). Minor and patch updates are grouped into one pull request per entry; a major update comes on its own, because it needs reading the changelog.
 
-| Ecosystem | Directory | Commit prefix, label |
-|---|---|---|
-| `uv` | `/backend` (`pyproject.toml`, `uv.lock`) | `chore(backend)`, `backend` |
-| `npm` | `/frontend` (pnpm: `pnpm-lock.yaml`) | `chore(frontend)`, `frontend` |
-| `docker` | `/backend`, `/deploy/nginx` (base images) | `chore(platform)`, `devops` |
-| `github-actions` | `/` (`.github/workflows/`) | `chore(platform)`, `devops` |
+| Ecosystem | Directory | Cooldown (days) | Commit prefix, label |
+|---|---|---|---|
+| `uv` | `/backend` (`pyproject.toml`, `uv.lock`) | 7, major 14 | `chore(backend)`, `backend` |
+| `npm` | `/frontend` (pnpm: `pnpm-lock.yaml`) | 7, major 14 | `chore(frontend)`, `frontend` |
+| `npm` | `/.github/deploy-tools` (the deploy job's Firebase CLI, `package-lock.json`) | 7, major 14 | `chore(platform)`, `devops` |
+| `docker` | `/backend`, `/deploy/nginx` (base images) | 7 | `chore(platform)`, `devops` |
+| `github-actions` | `/` (`.github/workflows/`) | 7 | `chore(platform)`, `devops` |
+
+- **Cooldown (25 Dec 2026):** a version update proposes a release only once it is 7 days old (14 for a major), so a hijacked release that the registry pulls within days never reaches a pull request. Without the setting GitHub waits 3 days. Security updates ignore the cooldown. zizmor in the `actionlint` job fails if an entry drops below 7 days. The frontend's own pnpm installs have no such delay yet (pnpm `minimumReleaseAge` in `frontend/pnpm-workspace.yaml`), nor does `uv lock` (`exclude-newer`): both are open follow-ups.
+- Images inside workflow files (the CI PostgreSQL service, the nginx used to check its config) are pinned by digest, but no Dependabot ecosystem reads them: refresh them by hand ([ci-cd.md → Pinned tools and images](ci-cd.md#pinned-tools-and-images)).
 
 - Every third-party action is pinned to a full commit SHA with a version comment (`uses: owner/action@<sha> # v1.2.3`); Dependabot updates the SHA and the comment together. Pin new actions the same way, looking the SHA up with `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` (an annotated tag needs one more step: `gh api repos/<owner>/<repo>/git/tags/<sha>`).
 - Base images: a new Python or Node.js release line is a deliberate upgrade (ADR-001: Python 3.13 in `pyproject.toml` and CI, Node 24 for the frontend), so Dependabot ignores Python minor/major and Node major updates. nginx even minor versions are the stable line (1.30 since April 2026) and odd ones mainline (1.31): close a mainline proposal with `@dependabot ignore this minor version`, and move to the next stable line when it is released, because nginx stops rebuilding the images of the previous one.
@@ -120,4 +124,4 @@ Once, after this workflow is on `main`, on a throwaway branch with a draft pull 
 - On a pull request, gitleaks-action asks the API for the pull request's commits and reads only the first page (30 commits). Longer pull requests are covered by the scan of the squash-merged commit on `main` and by the weekly full-history scan.
 - If the repository moves to an organisation, gitleaks-action needs a licence key (`GITLEAKS_LICENSE`): replace that step with the `gitleaks` binary or the `ghcr.io/gitleaks/gitleaks` image at the same version, running `gitleaks git --redact` over the pull request's commit range.
 - No job uploads SARIF to code scanning, so none needs `security-events: write`; results are in the job logs and summaries, and CodeQL fills the code scanning tab. A job that uploads SARIF later gets `security-events: write` on that job only, and skips the upload on pull requests from forks (their token is read-only).
-- `actionlint` lints `security.yml` and `deploy.yml`. The other workflows (`backend.yml`, `Frontend`, `E2E` and the soak and nightly ones) are not linted by it yet; adding them is a follow-up once they pass. `shellcheck` over `deploy/**/*.sh` runs in the `lint` job of `backend.yml`.
+- The `actionlint` job lints every workflow since 25 Dec 2026 (before, only `security.yml` and `deploy.yml`). zizmor runs `--offline`, so its online audits (known-vulnerable actions, impostor commits) do not run; every action is SHA-pinned and Dependabot alerts cover known-vulnerable ones. `shellcheck` over `deploy/**/*.sh` runs in the `lint` job of `backend.yml`.

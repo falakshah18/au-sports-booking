@@ -106,8 +106,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      # gitleaks-action lists the pull request's commits through the API.
-      pull-requests: read
+      pull-requests: read # gitleaks-action lists the pull request's commits through the API
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -188,7 +187,8 @@ jobs:
           exit-code: "1"
           hide-progress: true
 
-  # The workflow and exception helpers are checked with actionlint, shellcheck and regression cases.
+  # The workflows and their helper scripts are checked with actionlint, zizmor, shellcheck and
+  # regression cases.
   actionlint:
     name: actionlint
     runs-on: ubuntu-latest
@@ -197,12 +197,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Every workflow in .github/workflows (no file list).
       - name: actionlint
         run: >-
           docker run --rm --volume "$PWD:/repo" --workdir /repo
           rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
-          -color .github/workflows/security.yml .github/workflows/deploy.yml
+          -color
+      # Security audit of the workflows and dependabot.yml: persisted checkout credentials,
+      # images not pinned by digest, template injection, installs outside a lockfile, missing
+      # Dependabot cooldown, permissions without a comment and more. The auditor persona, because
+      # the regular one lets tag-pinned images through. Offline (no token, no network); any
+      # finding fails. A reviewed exception is an inline `# zizmor: ignore[<audit>]` comment with
+      # the reason next to it.
+      - name: zizmor
+        run: >-
+          docker run --rm --network none --volume "$PWD:/repo:ro" --workdir /repo
+          ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
+          --offline --persona auditor --strict-collection --no-progress --color always .github
       - name: shellcheck
         run: shellcheck .github/scripts/*.sh
       - name: Scanner exception regression tests
         run: bash .github/scripts/test-exception-validators.sh
+      - name: Deploy gate skip check regression tests
+        run: bash .github/scripts/test-skip-gate.sh
