@@ -107,12 +107,13 @@ Re-running `setup.sh` applies these to the live project; it creates nothing twic
 
 - **Migrations run as their own account, `sports-migrate`.** Only it can read `migration-database-url`, the database owner's login. The api's `sports-runtime` loses that access, so code running in the api can never alter the schema.
 - **Cloud SQL:** encrypted connections only (`--ssl-mode ENCRYPTED_ONLY`), and only through the Cloud SQL connectors (`--connector-enforcement REQUIRED`), so the public IP never accepts a plain password login. Also passwords of at least 16 characters that don't contain the user name, and maintenance on Sunday at 02:30 IST.
+- **ID card bucket (#363):** Google lets every project Viewer and Editor read a new bucket. Those four default grants are removed, and the script stops if one is left. They stay on the live bucket until `setup.sh` is re-run or an Owner removes them by hand.
 - **Cloud Build's source bucket** gets uniform access, public access prevention, and old source tarballs are deleted after 30 days.
 - **Request-log privacy (F-17, #313):** the `_Default` log bucket keeps logs for 30 days, and the `_Default` sink excludes Cloud Run request-log entries whose URL has a `q=` parameter (the staff searches), so a student's name or email is not stored there. The exclusion applies to new entries only and to the project's `_Default` sink, not to organization or folder sinks.
 
 Left to a person with the right access (not scripted):
 
-- Trim project Owners and Editors to the people who need them.
+- Trim project Owners and Editors to the people who need them. An Editor can still read the ID photos by acting as `sports-runtime` (it can create a key for that account), and the app logs no view.
 - Remove `roles/editor` from the default compute service account.
 - Set a budget alert and an uptime check. The uptime check's path must be `/api/v1/health` (the live check `api-health` uses it since 23 Dec 2026); create or edit it with `MSYS_NO_PATHCONV=1` in Git Bash, which otherwise rewrites the path to `C:/...` and the check then always passes on the app page.
 - Destroy (not just disable) old secret versions once `latest` works: disabled versions are still billed, and only 6 versions are free. On 22 Dec 2026 two disabled versions were left (`database-url` v1, `smtp-password` v1).
