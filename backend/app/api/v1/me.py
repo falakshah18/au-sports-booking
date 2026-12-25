@@ -197,6 +197,13 @@ async def post_onboarding(
             ErrorCode.INVALID_ID_CARD_FILE,
             "Your photos are too big. Please use photos under 5 MB each.",
         )
+    # The dependencies have read the session (the user, the rate limit, the settings row): end
+    # that transaction before the photos are received, which takes as long as the phone's
+    # connection needs. Held open, it kept a pooled connection from every other request and
+    # Postgres ended it after 30 s idle (a 500 once the photos arrived, 25 Dec 2026). commit, not
+    # rollback: nothing is pending (the rate limit committed its own count), and a rollback would
+    # expire ``user`` and ``settings``, which are read again below (expire_on_commit=False).
+    await session.commit()
     try:
         form = await request.form(max_files=2, max_fields=MAX_FORM_FIELDS)
     except (MultiPartException, StarletteHTTPException):

@@ -15,6 +15,7 @@ in production, not on the test's shared connection.
 """
 
 import asyncio
+import json
 import threading
 import time
 import uuid
@@ -39,7 +40,9 @@ from app.models import User
 from app.models.enums import VerificationStatus
 from app.models.privacy_version import PrivacyVersion
 from app.models.terms_version import TermsVersion
+from app.models.user import tombstone_email
 from app.services import id_card_images, onboarding
+from app.services.terms import TERMS_VERSION
 from tests import imaging
 from tests.conftest import TEST_BASE_URL, TEST_COOKIE_DOMAIN, CommittedDb, make_test_config
 from tests.factories import make_settings, make_student
@@ -346,3 +349,170 @@ async def test_a_rejection_while_the_photos_decode_is_caught_under_the_row_lock(
     assert resp.status_code == 400, resp.text
     assert resp.json()["message"] == onboarding.REUPLOAD_NOT_ALLOWED_MESSAGE
     assert stored_files(storage) == []
+
+
+# --- Receiving the photos (follow-up to b-3 and b-4, 25 Dec 2026) -------------------------------
+# The route reads the multipart body itself (``request.form``), after its dependencies have read
+# the session, the rate limit and the settings row: their transaction stayed open, idle, while a
+# slow phone sent up to 10 MB, holding a pooled connection and dying at Postgres' 30 s limit.
+
+BOUNDARY = "photo-upload-boundary"
+BODY_PAUSE_SECONDS = 1.6
+
+
+def multipart_body() -> bytes:
+    parts = [
+        f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="{name}"; filename="{name}.jpg"\r\n'
+        f"Content-Type: image/jpeg\r\n\r\n".encode()
+        + imaging.encode((640, 480), "JPEG")
+        + b"\r\n"
+        for name in ("front_image", "back_image")
+    ]
+    consent = f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="consent"\r\n\r\ntrue\r\n'
+    return b"".join(parts) + consent.encode() + f"--{BOUNDARY}--\r\n".encode()
+
+
+async def paused_post(
+    client: httpx.AsyncClient, path: str, body: bytes, content_type: str, during: Callable[[], Any]
+) -> httpx.Response:
+    """POST ``body`` in two halves with a pause between them, running ``during()`` (awaited if
+    async) in the pause, as a slow phone connection delivers it."""
+
+    async def slowly() -> AsyncIterator[bytes]:
+        half = len(body) // 2
+        yield body[:half]
+        await asyncio.sleep(BODY_PAUSE_SECONDS / 2)
+        outcome = during()
+        if asyncio.iscoroutine(outcome):
+            await outcome
+        await asyncio.sleep(BODY_PAUSE_SECONDS / 2)
+        yield body[half:]
+
+    return await client.post(path, content=slowly(), headers={"Content-Type": content_type})
+
+
+@pytest.mark.parametrize("rate_limit", [False, True], ids=["plain", "rate-limited"])
+async def test_photos_received_slower_than_postgres_idle_transaction_limit_are_stored(
+    committed_db: CommittedDb,
+    migrated_engine: AsyncEngine,
+    storage: Path,
+    rate_limit: bool,
+) -> None:
+    """Production ends a transaction idle for 30 s; here it is 1 s and the body pauses 1.6 s. The
+    upload used to fail with a 500 at its first query after the body arrived."""
+    config = make_test_config(ID_CARD_STORAGE_DIR=storage, RATE_LIMIT_ENABLED=rate_limit)
+    student_id = await new_student(committed_db)
+    held: list[int] = []
+    async with (
+        pooled_app(config, migrated_engine, idle_in_transaction_ms=1000) as (app, engine),
+        signed_in(app, config, student_id) as client,
+    ):
+        resp = await paused_post(
+            client,
+            PATH,
+            multipart_body(),
+            f"multipart/form-data; boundary={BOUNDARY}",
+            lambda: held.append(checked_out(engine)),
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert held == [0]  # no connection held while the photos arrive
+    body = resp.json()
+    assert body["verification_status"] == VerificationStatus.PENDING.value
+    assert body["onboarding_complete"] is True
+    assert body["settings"]["opening_time"]  # the settings row read before the body, still loaded
+    assert len(stored_files(storage)) == 2
+    row = await stored_row(committed_db, student_id)
+    assert row.id_card_uploaded_at is not None
+
+
+async def test_other_requests_get_a_connection_while_photos_are_received(
+    committed_db: CommittedDb, migrated_engine: AsyncEngine, test_config: AppConfig
+) -> None:
+    uploader = await new_student(committed_db)
+    other = await new_student(committed_db)
+    seen: list[int] = []
+    async with (
+        pooled_app(test_config, migrated_engine) as (app, _),
+        signed_in(app, test_config, uploader) as upload_client,
+        signed_in(app, test_config, other) as other_client,
+    ):
+
+        async def meanwhile() -> None:
+            seen.append((await other_client.get("/api/v1/me")).status_code)
+
+        resp = await paused_post(
+            upload_client,
+            PATH,
+            multipart_body(),
+            f"multipart/form-data; boundary={BOUNDARY}",
+            meanwhile,
+        )
+
+    assert seen == [200]  # used to wait the pool's 2 s for the only connection, then fail
+    assert resp.status_code == 200, resp.text
+
+
+async def test_a_session_ended_while_the_photos_arrive_stores_nothing(
+    committed_db: CommittedDb, migrated_engine: AsyncEngine, test_config: AppConfig, storage: Path
+) -> None:
+    """The student was checked before the body; their account is re-read under the row lock."""
+    student_id = await new_student(committed_db)
+
+    async def personal_data_deleted() -> None:
+        async with committed_db.session() as session:
+            await session.execute(
+                update(User)
+                .where(User.id == student_id)
+                .values(email=tombstone_email(student_id), full_name=None)
+            )
+            await session.commit()
+
+    async with (
+        pooled_app(test_config, migrated_engine) as (app, _),
+        signed_in(app, test_config, student_id) as client,
+    ):
+        resp = await paused_post(
+            client,
+            PATH,
+            multipart_body(),
+            f"multipart/form-data; boundary={BOUNDARY}",
+            personal_data_deleted,
+        )
+
+    assert resp.status_code == 401, resp.text
+    assert resp.json()["error_code"] == "UNAUTHENTICATED"
+    assert stored_files(storage) == []
+
+
+async def test_a_json_body_is_received_before_any_dependency_reads_the_session(
+    committed_db: CommittedDb, migrated_engine: AsyncEngine, test_config: AppConfig
+) -> None:
+    """Every other route with a body declares it, and FastAPI reads a declared body before it
+    solves the route's dependencies: no transaction is open while it arrives. POST /me/terms
+    with a body slower than the idle limit stands for them all."""
+    async with committed_db.session() as session:
+        await make_settings(session)
+        student = await make_student(
+            session, status=VerificationStatus.PENDING, with_id_card=False, terms_accepted_at=None
+        )
+        await session.commit()
+        student_id = student.id
+    held: list[int] = []
+    body = json.dumps(
+        {"terms_accepted": True, "terms_version": TERMS_VERSION, "privacy_version": "built-in"}
+    ).encode()
+    async with (
+        pooled_app(test_config, migrated_engine, idle_in_transaction_ms=1000) as (app, engine),
+        signed_in(app, test_config, student_id) as client,
+    ):
+        resp = await paused_post(
+            client,
+            "/api/v1/me/terms",
+            body,
+            "application/json",
+            lambda: held.append(checked_out(engine)),
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert held == [0]
