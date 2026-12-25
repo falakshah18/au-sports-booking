@@ -94,19 +94,48 @@ async def test_pictures_waiting_to_be_drawn_hold_one_worker_thread(
 async def test_a_kept_picture_does_not_wait_for_one_being_drawn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    loop = asyncio.get_running_loop()
     with _slow_pictures(monkeypatch) as (drawing, release):
         async with _client() as client:
             first = await client.get("/invite/card.jpg?venue=kept")
             stuck = asyncio.create_task(client.get("/invite/card.jpg?venue=slow"))
             try:
                 await asyncio.wait_for(drawing.wait(), timeout=10)
+                asked = loop.time()
                 again = await asyncio.wait_for(client.get("/invite/card.jpg?venue=kept"), timeout=2)
+                # Timed as well: if the event loop itself were held, no timeout could fire.
+                waited = loop.time() - asked
             finally:
                 release.set()
                 await stuck
 
+    assert waited < 2
     assert again.status_code == 200
     assert again.content == first.content
+
+
+def test_a_picture_asked_for_twice_at_once_is_drawn_once() -> None:
+    drawn: list[str] = []
+    drawing, release = threading.Event(), threading.Event()
+
+    def draw(key: str) -> Image.Image:
+        drawn.append(key)
+        drawing.set()
+        release.wait(timeout=10)
+        return Image.new("RGB", (8, 8))
+
+    pictures: KeptPictures[str] = KeptPictures(draw, maxsize=2)
+    first = threading.Thread(target=pictures, args=("a",))
+    second = threading.Thread(target=pictures, args=("a",))
+    first.start()
+    assert drawing.wait(timeout=10)
+    second.start()
+    second.join(timeout=0.3)  # by now it has found nothing kept and is waiting to draw
+    release.set()
+    first.join()
+    second.join()
+
+    assert drawn == ["a"]
 
 
 def test_only_the_recently_used_pictures_are_kept() -> None:
