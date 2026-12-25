@@ -224,6 +224,31 @@ async def test_work_in_progress_is_not_deadlocked_by_the_migration(
 
 
 @pytest.mark.slow
+async def test_it_gives_up_rather_than_queue_bookings_behind_an_open_transaction(
+    committed_db: CommittedDb,
+) -> None:
+    """Someone's forgotten session has read ``bookings``. The CHECK needs the table to itself, and
+    every new read queues behind that wait, so the migration must stop waiting and fail."""
+    engine = committed_db.engine
+    cfg = make_alembic_config(engine.url.render_as_string(hide_password=False))
+
+    try:
+        await asyncio.to_thread(command.downgrade, cfg, BEFORE)
+        async with committed_db.session() as forgotten:
+            await forgotten.execute(text("SELECT count(*) FROM bookings"))
+            upgrade = asyncio.create_task(asyncio.to_thread(command.upgrade, cfg, REVISION))
+            try:
+                done, _ = await asyncio.wait({upgrade}, timeout=30)
+            finally:
+                await forgotten.rollback()
+            [error] = await asyncio.gather(upgrade, return_exceptions=True)
+        assert done, "the migration was still waiting"
+        assert "lock timeout" in str(error)
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+
+
+@pytest.mark.slow
 async def test_an_interrupted_migration_can_be_run_again(committed_db: CommittedDb) -> None:
     """Each step commits on its own, so a failed run leaves some done; an interrupted concurrent
     build also leaves an unusable index under the name."""

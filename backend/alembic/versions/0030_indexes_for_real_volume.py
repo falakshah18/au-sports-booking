@@ -213,12 +213,16 @@ def upgrade() -> None:
     ``CONCURRENTLY``, which stops neither reads nor writes. A failed run can be run again.
     """
     with op.get_context().autocommit_block():
+        # Waiting for the table to itself queues every new booking read behind the wait, so give
+        # up (and fail the deploy) if someone's open transaction is in the way.
+        op.execute("SET lock_timeout = '5s'")
         op.execute(f"ALTER TABLE bookings DROP CONSTRAINT IF EXISTS {SPAN_CONSTRAINT}")
         # NOT VALID locks the table for an instant; VALIDATE reads it while bookings carry on.
         op.execute(
             f"ALTER TABLE bookings ADD CONSTRAINT {SPAN_CONSTRAINT} CHECK ({SPAN_CHECK}) NOT VALID"
         )
         op.execute(f"ALTER TABLE bookings VALIDATE CONSTRAINT {SPAN_CONSTRAINT}")
+        op.execute("RESET lock_timeout")  # a concurrent build waits without blocking anyone
         for name, table, columns, where in INDEXES:
             # An interrupted concurrent build leaves an unusable index under the name.
             op.drop_index(name, table_name=table, if_exists=True, postgresql_concurrently=True)
