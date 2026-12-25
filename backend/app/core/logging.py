@@ -313,6 +313,8 @@ class JsonFormatter(logging.Formatter):
         payload: dict[str, Any] = {
             "ts": datetime.fromtimestamp(record.created, tz=IST).isoformat(),
             "level": record.levelname,
+            # Cloud Logging reads this key; without it every line is stored as DEFAULT.
+            "severity": record.levelname,
             "logger": record.name,
             "msg": _redact_string(record.getMessage()),
         }
@@ -322,7 +324,9 @@ class JsonFormatter(logging.Formatter):
             payload["request_id"] = rid
 
         for key, value in record.__dict__.items():
-            if key in _STANDARD_RECORD_ATTRS or key == "request_id" or key.startswith("_"):
+            if key in _STANDARD_RECORD_ATTRS or key in ("request_id", "severity"):
+                continue
+            if key.startswith("_"):
                 continue
             if _is_sensitive_key(key):
                 payload[key] = _REDACTED
