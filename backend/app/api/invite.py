@@ -15,6 +15,7 @@ block says, and a refusal kept under someone's link would break its preview for 
 from datetime import datetime
 from typing import Annotated, Final
 
+import anyio
 import anyio.to_thread
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,6 +41,10 @@ router = APIRouter(tags=["invite"], include_in_schema=False)
 PAGE_CACHE: Final = "public, max-age=3600"
 CARD_CACHE: Final = "public, max-age=86400"
 NO_STORE: Final = "no-store"
+# One picture is drawn at a time (``invite_card._DRAW_LOCK``), so one thread is enough. Without
+# its own limit a burst of requests parks the shared worker pool behind that lock, and every
+# ``def`` dependency of every other request waits for it.
+_DRAWING: Final = anyio.CapacityLimiter(1)
 PAGE_CSP: Final = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 # Query values are read as plain strings and checked by the service: FastAPI's own validation
@@ -102,11 +107,11 @@ async def invite_card(
     await session.commit()
     if slot is None:
         picture = await anyio.to_thread.run_sync(
-            render_generic_jpeg, public_host(config.APP_BASE_URL)
+            render_generic_jpeg, public_host(config.APP_BASE_URL), limiter=_DRAWING
         )
     else:
         picture = await anyio.to_thread.run_sync(
-            render_invite_jpeg, card_for(slot, config.APP_BASE_URL)
+            render_invite_jpeg, card_for(slot, config.APP_BASE_URL), limiter=_DRAWING
         )
     return Response(
         content=picture,
