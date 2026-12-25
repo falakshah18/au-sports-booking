@@ -7,6 +7,7 @@ from typing import cast
 import pytest
 from fastapi import Request
 
+from app.db import session as session_module
 from app.db.session import create_engine, create_session_factory, get_session
 
 
@@ -45,6 +46,30 @@ async def test_create_engine_and_session_factory_defaults() -> None:
         assert factory.kw["expire_on_commit"] is False
     finally:
         await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("url", "connect_args"),
+    [
+        ("postgresql+asyncpg://u:p@localhost/au_sports", {"server_settings": {"jit": "off"}}),
+        # The Cloud SQL socket form.
+        (
+            "postgresql+asyncpg://u:p@/au_sports?host=/cloudsql/p:r:i",
+            {"server_settings": {"jit": "off"}},
+        ),
+        # ``server_settings`` is asyncpg's own argument; another driver would refuse it.
+        ("postgresql+psycopg://u:p@localhost/au_sports", {}),
+    ],
+)
+def test_only_asyncpg_connections_are_told_to_turn_jit_off(
+    monkeypatch: pytest.MonkeyPatch, url: str, connect_args: dict[str, object]
+) -> None:
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(session_module, "create_async_engine", lambda _url, **kw: seen.update(kw))
+
+    create_engine(url)
+
+    assert seen.get("connect_args", {}) == connect_args
 
 
 async def test_get_session_raises_when_factory_not_initialized() -> None:

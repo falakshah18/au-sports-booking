@@ -42,7 +42,7 @@ On start-up (`lifespan` in `main.py`) the app:
 
 - refuses to run if any route under `/api/v1/admin` has no `require_permission` dependency (`auth.permissions.assert_admin_routes_protected`);
 - checks that `ID_CARD_STORAGE_DIR` exists or can be created and is writable, and that WebP encoding and HEIC reading work (`storage.id_cards.ensure_storage_dir`, `services.id_card_images.check_image_support`);
-- creates the database engine (pool of 5, 10 overflow, `pool_pre_ping`);
+- creates the database engine (pool of 5, 10 overflow, `pool_pre_ping`, `jit = off`);
 - logs a warning if no `super_admin` exists and `SUPER_ADMIN_EMAILS` is empty;
 - builds the tick runner when `TICK_AUDIENCE` and `TICK_CALLER_EMAIL` are set.
 
@@ -247,7 +247,7 @@ Every error body is `{"error_code", "message"}`, plus `details` or `request_id` 
 | `RATE_LIMITED` | 429 | `api.v1.auth`, `core.rate_limit` |
 | `METHOD_NOT_ALLOWED` | 405 | the exception handlers in `core.errors` (framework errors) |
 | `VALIDATION_ERROR` | 422 | `api.v1.admin_blocks`, `api.v1.admin_sports`, `middleware.body_size`, `services.activity_log`, `services.admin_users`, `services.analytics` (+3 more) |
-| `SERVICE_UNAVAILABLE` | 503 | `api.v1.auth`, `api.v1.health`, `api.v1.internal`, `services.auth` |
+| `SERVICE_UNAVAILABLE` | 503 | `api.v1.auth`, `api.v1.health`, `api.v1.internal`, `db.errors`, `services.auth` |
 | `SERVER_ERROR` | 500 | the exception handlers in `core.errors` (framework errors) |
 
 ## Database
@@ -646,7 +646,8 @@ Helpers for reading database errors raised through SQLAlchemy and asyncpg.
 |---|---|---|---|
 | `map_integrity_error` | Return the documented `ApiError` for `exc`, or `None` when it has no API meaning. | - | repositories.bookings, services.admin_users, services.blocks, services.bookings (+3) |
 | `handle_integrity_error` | App-wide handler: no database error text ever reaches a client. | - | - |
-| `register_database_error_handlers` | Attach `handle_integrity_error` to the application (called from `create_app()`). | - | main |
+| `handle_pool_timeout` | App-wide handler: no pooled connection came free in time, so `503` with `Retry-After` (logged at `WARNING`, no traceback). | SERVICE_UNAVAILABLE | - |
+| `register_database_error_handlers` | Attach `handle_integrity_error` and `handle_pool_timeout` to the application (called from `create_app()`). | - | main |
 
 #### `db/jsonb.py`
 
@@ -673,7 +674,7 @@ Async SQLAlchemy engine, session factory, and FastAPI session dependency.
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `create_engine` | Create the async SQLAlchemy engine (called inside the app lifespan). | - | cli, main, worker.outbox_cli, worker.runner |
+| `create_engine` | Create the async SQLAlchemy engine; asyncpg connections open with `jit = off`. | - | cli, main, worker.outbox_cli, worker.runner |
 | `create_session_factory` | Create an async session factory bound to the given engine. | - | cli, main, worker.outbox_cli, worker.runner (+2) |
 | `get_session` | Yield an AsyncSession per request; roll back uncommitted work on exit. | RuntimeError | api.deps, api.v1.bookings, api.v1.me_bookings, api.v1.slots (+1) |
 
