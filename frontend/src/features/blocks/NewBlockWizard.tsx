@@ -192,6 +192,7 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose, store }: Ne
               preview={block.preview}
               loading={block.previewLoading}
               error={block.previewError}
+              retry={block.checkRetry}
               variant="wizard"
               venueName={venueName}
             />

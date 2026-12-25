@@ -8,6 +8,7 @@ import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   blockErrorText,
   blockReasonError,
+  checkCanRetry,
   conflictButtonLabel,
   courtsLabel,
   defaultEditChoice,
@@ -24,7 +25,8 @@ import {
 } from './blockModel';
 import { PANEL_ACTIONS } from './BlockPanel';
 import { ClashSummary } from './ClashSummary';
-import { useDebouncedValue } from './hooks';
+import { useCheckAgainOnEdit, useDebouncedValue } from './hooks';
+import { NATIVE_FIELD_FOCUS } from './WhenFields';
 import { PartialUpdateError, useBlockUpdatePreview, useUpdateBlocks } from './queries';
 
 export interface EditBlockFormProps {
@@ -105,8 +107,8 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   const target = useDebouncedValue(liveTarget);
   const preview = useBlockUpdatePreview(target);
   // A failed check stays failed while it is checked again on its own (see useNewBlock, round 4).
-  const checkFailure = useLoadFailure(preview, JSON.stringify(target)).error;
-  const previewError = preview.error ?? checkFailure;
+  const checkLoad = useLoadFailure(preview, JSON.stringify(target));
+  const previewError = preview.error ?? checkLoad.error;
   const previewData = previewError ? undefined : preview.data;
   const count = previewData?.affected_bookings_count ?? 0;
   const refused = previewRefuses(previewData);
@@ -121,10 +123,16 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   // Raters, 22 Dec 2026: while the new times overlapped another block the button read
   // "Overlaps …" and still sent the save (409). A refusal, or a check that has not answered for
   // these exact times yet, keeps it off too.
-  const checking =
-    liveTarget !== null &&
-    (JSON.stringify(liveTarget) !== JSON.stringify(target) || preview.isFetching);
+  const stale = JSON.stringify(liveTarget) !== JSON.stringify(target);
+  const checking = liveTarget !== null && (stale || preview.isFetching);
   const blocked = unchanged || checking || refused;
+  // A failed check: its Try again, and the next edit asks again, as for a new block (F-02).
+  const checkRetry = liveTarget !== null && checkCanRetry(previewError) ? checkLoad : undefined;
+  const checkAgainAfterEdit = useCheckAgainOnEdit(
+    checkRetry ? previewError : null,
+    stale,
+    checkLoad.tryAgain,
+  );
 
   // From the tap until the save settles (`update.isPending` only arrives with a later render).
   const saving = useRef(false);
@@ -136,6 +144,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
    */
   function changed<T>(set: (value: T) => void, value: T) {
     if (!saving.current) update.reset();
+    checkAgainAfterEdit();
     set(value);
   }
 
@@ -216,6 +225,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         <Input
           label="Starts"
           type="time"
+          className={NATIVE_FIELD_FOCUS}
           value={start}
           step={rules.granularity * 60}
           onChange={(e) => changed(setStart, e.target.value)}
@@ -224,6 +234,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         <Input
           label="Ends"
           type="time"
+          className={NATIVE_FIELD_FOCUS}
           value={end}
           step={rules.granularity * 60}
           onChange={(e) => changed(setEnd, e.target.value)}
@@ -246,6 +257,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         preview={previewData}
         loading={preview.isPending && liveTarget !== null}
         error={previewError}
+        retry={checkRetry}
         variant="panel"
         venueName={venueName}
       />

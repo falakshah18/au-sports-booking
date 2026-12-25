@@ -30,6 +30,7 @@ import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent, IdCardSide, VerificationStatus } from '@/lib/api/types';
 import { formatShortDate, minutesBetween } from '@/lib/time';
+import { NATIVE_FIELD_FOCUS } from './focus';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
 import { PreviousRejectionNote } from './PreviousRejectionNote';
 import { useDeleteIdPhotos, useUpdateUserStatus, useUpdateVerification } from './queries';
@@ -259,6 +260,7 @@ export function ManagePanel({ student, today, layout, onDateSaved }: ManagePanel
           <Input
             ref={dateInputRef}
             type="date"
+            className={NATIVE_FIELD_FOCUS}
             label="Last day this student can book"
             hint={
               status === 'EXPIRED' ? 'A date in the future gives them access again.' : undefined

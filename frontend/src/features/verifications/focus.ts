@@ -10,3 +10,11 @@ export function focusWasLost(): boolean {
   if (!active || active === document.body || !active.isConnected) return true;
   return active === document.getElementById('main')?.querySelector('h1');
 }
+
+/**
+ * The focus ring of the browser's own date field, on `:focus-within`: on some parts of a time or
+ * date field Chromium matches neither `:focus` nor `:focus-visible` on the field, so it had no
+ * ring there (QA 25 Dec 2026, F-10). The same 3 px blue ring as every other control.
+ */
+export const NATIVE_FIELD_FOCUS =
+  'focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-blue focus-within:outline-solid';

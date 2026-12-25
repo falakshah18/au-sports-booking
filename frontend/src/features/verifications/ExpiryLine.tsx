@@ -3,7 +3,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { Button, Input } from '@/components/ui';
 import type { AdminStudent } from '@/lib/api/types';
 import { formatShortDate } from '@/lib/time';
-import { focusWasLost } from './focus';
+import { focusWasLost, NATIVE_FIELD_FOCUS } from './focus';
 import { latestVerifiedUntil, renewalLabel } from './verificationModel';
 
 export interface ExpiryLineProps {
@@ -79,6 +79,7 @@ export function ExpiryLine({
         <Input
           ref={fieldRef}
           type="date"
+          className={NATIVE_FIELD_FOCUS}
           label="Access lasts until"
           hint="Everyone renews their ID check after this. Pick a different last day only if this student needs one."
           value={chosen}
