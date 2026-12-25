@@ -116,7 +116,8 @@ exists gcloud storage buckets describe "gs://$ID_CARD_BUCKET" ||
 # A new bucket lets every project Viewer and Editor read its objects (Google's default
 # bindings). These are identity documents, so those grants go. A binding that is already gone is
 # fine; the policy is read back to make sure. This does not stop someone who holds roles/editor on
-# the project: they can still act as the api's account (README, "Security hardening").
+# the project, or who can deploy code: both can act as the api's account (README, "Security
+# hardening").
 for binding in \
   projectViewer:roles/storage.legacyObjectReader projectViewer:roles/storage.legacyBucketReader \
   projectEditor:roles/storage.legacyObjectOwner projectEditor:roles/storage.legacyBucketOwner; do
