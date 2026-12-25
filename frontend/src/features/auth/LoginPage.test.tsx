@@ -234,14 +234,17 @@ describe('LoginPage (S01)', () => {
   it('wraps the footer rows instead of squeezing them off narrow screens (24 Dec 2026)', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     // With "Install the app" showing, one nowrap row is wider than a phone (and than the 400px
-    // desktop column): Privacy/Terms must wrap as a unit, pushed right by ml-auto, not clip.
+    // desktop column): Privacy/Terms must wrap as a unit onto its own line, left-aligned with
+    // the rows above — never clipped, never floated to the right edge.
     const sports = screen.getByRole('link', { name: 'Sports at Ahmedabad University' });
     expect(sports.parentElement).toHaveClass('flex-wrap');
     const group = screen.getByRole('link', { name: 'Terms' }).parentElement!;
-    expect(group).toHaveClass('ml-auto', 'shrink-0', 'whitespace-nowrap');
+    expect(group).toHaveClass('shrink-0', 'whitespace-nowrap');
+    expect(group).not.toHaveClass('ml-auto');
     const creditRow = screen.getByText('Centre for Learning Futures').closest('div')!;
-    expect(creditRow).toHaveClass('flex-wrap');
-    expect(screen.getByText('Centre for Learning Futures')).toHaveClass('ml-auto');
+    // One paragraph of text (its own lines wrap by word), still a 44px row on touch screens.
+    expect(creditRow).toHaveClass('pointer-coarse:min-h-11');
+    expect(screen.getByText('Centre for Learning Futures')).not.toHaveClass('ml-auto');
   });
   it('keeps the Privacy/Terms separator out of the accessible names', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
@@ -249,8 +252,26 @@ describe('LoginPage (S01)', () => {
     expect(screen.getByRole('link', { name: 'Terms' })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Privacy' })).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
-    const separator = screen.getByText('·');
-    expect(separator).toHaveAttribute('aria-hidden', 'true');
+    // The Privacy · Terms dot and the credit's CLeF · Centre dot are both decorative.
+    const separators = screen.getAllByText('·');
+    expect(separators).toHaveLength(2);
+    for (const separator of separators) {
+      expect(separator).toHaveAttribute('aria-hidden', 'true');
+    }
+  });
+
+  it('glues the credit’s · to its words, so a wrapped line never starts or ends with it', () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    const phrase = screen.getByText('Centre for Learning Futures');
+    const credit = phrase.closest('p')!;
+    const separator = credit.querySelector('[aria-hidden="true"]')!;
+    // No space either side of the ·, so the line can only break between words: at 130% text on
+    // a 320px phone (and at 200% anywhere) a break beside the · left "Developed by CLeF ·" alone.
+    expect(separator.previousSibling).toBe(screen.getByRole('link', { name: 'CLeF' }));
+    expect(separator.nextSibling).toBe(phrase);
+    expect(credit.textContent).toBe('Developed by CLeF·Centre for Learning Futures');
+    // One paragraph of text in the row, so it wraps by words rather than as separate blocks.
+    expect(credit.parentElement!.children).toHaveLength(1);
   });
 
   it('puts the CLeF credit on its own footer row, after the links', () => {
@@ -521,6 +542,34 @@ describe('LoginPage layout (rater fixes)', () => {
       expect(shortRules.length).toBeGreaterThan(0);
       for (const rule of shortRules) expect(rule.startsWith('max-lg:')).toBe(true);
     }
+  });
+
+  it('frames the text in a white card from lg only, above a footer pinned to the column', () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    const card = screen.getByRole('heading', { level: 1 }).parentElement!;
+    expect(card).toHaveClass(
+      'lg:my-auto',
+      'lg:rounded-[16px]',
+      'lg:border',
+      'lg:border-line',
+      'lg:bg-white',
+      'lg:px-[36px]',
+      'lg:shadow-[0_1px_3px_rgba(0,0,0,0.06),0_16px_40px_rgba(0,0,0,0.07)]',
+    );
+    // px padding and corners (not rem): at 200% text the words grow inside the card instead of
+    // the padding eating the width until the headline's longest word no longer fits.
+    // Short desktop windows (1024x600): the vertical padding shrinks with the height, so the
+    // footer below still fits without scrolling; on a tall screen it is the full 32px.
+    expect(card.className).toMatch(/lg:py-\[clamp\(20px,3\.5dvh,32px\)\]/);
+    // Below lg the text sits straight on the photo's scrim: nothing of the card may leak there.
+    for (const bare of ['bg-white', 'rounded-[16px]', 'border-line', 'px-[36px]']) {
+      expect(card.className.split(/\s+/)).not.toContain(bare);
+    }
+    // The card floats in the column's free space (my-auto) and the footer comes after it, so the
+    // space reads as margin above and below the card rather than a gap under the content.
+    const column = card.parentElement!;
+    expect(column).toHaveClass('lg:flex-1');
+    expect(column.lastElementChild).toBe(document.querySelector('footer'));
   });
 
   it('draws a white focus ring on the dark page below lg (the blue one is 2.9:1 on #0b0c0c)', () => {
