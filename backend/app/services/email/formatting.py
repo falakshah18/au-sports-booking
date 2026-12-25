@@ -77,8 +77,11 @@ def one_line(text: str) -> str:
     U+2066-U+2069), collapse every run of whitespace (line breaks included) to one space and trim,
     so a value is one line of printable text. Joiners (Gujarati, Hindi, emoji) are kept.
 
-    Names and reasons are refused with direction controls where they are typed (schemas/text.py);
-    this is the last line for anything older or written another way (F-10, 25 Dec 2026).
+    Where text is typed, only sport and court names and the rules and privacy notice text are
+    refused with direction controls (``schemas/text.py`` ``clean_text_line``); staff reasons
+    (``schemas/admin_users.clean_reason``) and Google names (``services/auth.clean_full_name``)
+    are stored with them removed. This is the last line for anything older or written another way
+    (F-10, 25 Dec 2026).
     """
     printable = "".join(
         ch

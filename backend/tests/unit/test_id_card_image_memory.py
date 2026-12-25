@@ -408,6 +408,19 @@ def test_the_costliest_one_scan_jpeg_stays_within_budget(tmp_path: Path, mode: s
 
 @pytest.mark.slow
 @needs_proc
+def test_a_frame_naming_one_component_four_times_costs_almost_nothing(tmp_path: Path) -> None:
+    # Round 2 (b-2): libjpeg gives the copies made-up ids and keeps a full-size coefficient buffer
+    # for a 4-component frame with a 1-component scan, while the walk saw one component and one
+    # scan, a camera layout, and gave it the 50 MP cap.
+    attack = imaging.jpeg_with_component_ids((6399, 6399), (1, 1, 1, 1))
+    assert len(attack) < 1_000_000
+    delta, outcomes = _peak_above_idle(tmp_path, 1, attack)
+    assert outcomes == [f"The front photo {UNREADABLE}"]
+    assert delta < 40  # was about 430 MiB, over the budget, and accepted
+
+
+@pytest.mark.slow
+@needs_proc
 def test_a_4_4_4_heic_at_the_camera_cap_is_refused_before_it_costs_memory(tmp_path: Path) -> None:
     attack = imaging.heic((8064, 6048), chroma=444)
     delta, outcomes = _peak_above_idle(tmp_path, 1, attack)

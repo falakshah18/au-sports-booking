@@ -6,6 +6,7 @@ photo meant to be accepted is at least 400 px on both sides.
 
 import functools
 import io
+import random
 import struct
 import zlib
 
@@ -176,6 +177,143 @@ def heic_declaring(width: int, height: int, mode: str = "RGB", **params: object)
         found, start = found + 1, size_at
     assert found >= 1
     return bytes(data)
+
+
+def jpeg_segment(data: bytes, wanted: int) -> bytes:
+    """The one whole segment (marker, length and body) with marker byte ``wanted``."""
+    [pos] = [pos for pos, marker in _jpeg_segments(data) if marker == wanted]
+    return data[pos : pos + 2 + int.from_bytes(data[pos + 2 : pos + 4], "big")]
+
+
+def jpeg_with_component_ids(size: tuple[int, int], ids: tuple[int, ...]) -> bytes:
+    """A real grey baseline JPEG of ``size`` whose frame header declares one component per entry
+    of ``ids`` (each sampled 1 x 1), its one scan left as it was (component 1 only).
+
+    ``(1, 1, 1, 1)`` names one component four times: libjpeg gives the copies made-up ids, so it
+    sees a 4-component frame with a 1-component scan and keeps a full-size coefficient buffer.
+    """
+    grey = encode(size, "JPEG", "L", quality=70)
+    sof = jpeg_segment(grey, 0xC0)
+    table = sof[12:13]  # component 1's quantisation table
+    components = b"".join(bytes([cid, 0x11]) + table for cid in ids)
+    header = sof[4:9]  # precision, height, width
+    new = b"\xff\xc0" + (8 + 3 * len(ids)).to_bytes(2, "big") + header + bytes([len(ids)])
+    return grey.replace(sof, new + components)
+
+
+def png_chunks(data: bytes) -> list[tuple[bytes, bytes]]:
+    """``(type, body)`` of every chunk of a well-formed PNG, ``IEND`` included."""
+    pos, chunks = 8, []
+    while pos < len(data):
+        length = int.from_bytes(data[pos : pos + 4], "big")
+        chunks.append((data[pos + 4 : pos + 8], data[pos + 8 : pos + 8 + length]))
+        pos += 12 + length
+    return chunks
+
+
+def png_chunk(kind: bytes, body: bytes) -> bytes:
+    """One PNG chunk with its length and a correct CRC."""
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def png_with_empty_chunks(
+    data: bytes, kind: bytes, count: int, *, before_pixels: bool = True
+) -> bytes:
+    """``data`` with ``count`` empty ``kind`` chunks (12 bytes each, correct CRCs) inserted before
+    its first ``IDAT`` (or just before ``IEND``): Pillow reads every one in Python."""
+    chunks = png_chunks(data)
+    kinds = [found for found, _ in chunks]
+    at = kinds.index(b"IDAT") if before_pixels else kinds.index(b"IEND")
+    head = b"".join(png_chunk(found, body) for found, body in chunks[:at])
+    tail = b"".join(png_chunk(found, body) for found, body in chunks[at:])
+    return data[:8] + head + png_chunk(kind, b"") * count + tail
+
+
+def png_with_idat_chunks_of(data: bytes, size: int) -> bytes:
+    """``data`` with its pixel data rewritten as ``IDAT`` chunks of ``size`` bytes (a PNG's
+    encoder chooses the size: libpng 8 KiB, Pillow 64 KiB)."""
+    chunks = png_chunks(data)
+    pixels = b"".join(body for kind, body in chunks if kind == b"IDAT")
+    others = [(kind, body) for kind, body in chunks if kind not in (b"IDAT", b"IEND")]
+    parts = [pixels[i : i + size] for i in range(0, len(pixels), size)]
+    return (
+        data[:8]
+        + b"".join(png_chunk(kind, body) for kind, body in others)
+        + b"".join(png_chunk(b"IDAT", part) for part in parts)
+        + png_chunk(b"IEND", b"")
+    )
+
+
+def noisy_png(size: tuple[int, int], seed: str = "noise") -> bytes:
+    """A real RGB PNG of random pixels: barely compressible, so about 3 bytes a pixel."""
+    rng = random.Random(seed)  # noqa: S311 - test data
+    image = Image.frombytes("RGB", size, rng.randbytes(size[0] * size[1] * 3))
+    out = io.BytesIO()
+    image.save(out, format="PNG", compress_level=1)
+    return out.getvalue()
+
+
+def _boxes(data: bytes, start: int, end: int) -> list[tuple[int, int, bytes]]:
+    """``(offset, size, type)`` of the ISO-BMFF boxes from ``start`` to ``end`` (32-bit sizes)."""
+    boxes, pos = [], start
+    while pos + 8 <= end:
+        size = int.from_bytes(data[pos : pos + 4], "big")
+        boxes.append((pos, size, data[pos + 4 : pos + 8]))
+        pos += size
+    return boxes
+
+
+def heic_with_boxes_before_meta(count: int, size: tuple[int, int] = (800, 600)) -> bytes:
+    """A real HEIC with ``count`` empty ``free`` boxes (8 bytes each) between ``ftyp`` and
+    ``meta``, its item locations (``iloc``) moved on by the same amount, so it still decodes."""
+    data = bytearray(heic(size))
+    top = _boxes(bytes(data), 0, len(data))
+    assert [kind for _, _, kind in top][:2] == [b"ftyp", b"meta"], top
+    shift = 8 * count
+    meta_at, meta_size, _ = top[1]
+    # meta is a full box: 4 bytes of version and flags before its children
+    [iloc] = [
+        at
+        for at, _, kind in _boxes(bytes(data), meta_at + 12, meta_at + meta_size)
+        if kind == b"iloc"
+    ]
+    pos = iloc + 8
+    version = data[pos]
+    pos += 4
+    offset_size, length_size = data[pos] >> 4, data[pos] & 0x0F
+    base_offset_size, index_size = data[pos + 1] >> 4, data[pos + 1] & 0x0F
+    pos += 2
+    id_size = 2 if version < 2 else 4
+    items = int.from_bytes(data[pos : pos + id_size], "big")
+    pos += id_size
+
+    def move(at: int, width: int) -> None:
+        value = int.from_bytes(data[at : at + width], "big")
+        data[at : at + width] = (value + shift).to_bytes(width, "big")
+
+    for _ in range(items):
+        pos += id_size
+        method = 0
+        if version in (1, 2):
+            method = int.from_bytes(data[pos : pos + 2], "big") & 0x0F
+            pos += 2
+        pos += 2  # data reference index
+        moved = method == 0 and base_offset_size > 0
+        if moved:
+            move(pos, base_offset_size)
+        pos += base_offset_size
+        extents = int.from_bytes(data[pos : pos + 2], "big")
+        pos += 2
+        for _ in range(extents):
+            if version in (1, 2) and index_size:
+                pos += index_size
+            if method == 0 and not moved:
+                assert offset_size, "an extent at an implicit offset cannot be moved"
+                move(pos, offset_size)
+            pos += offset_size + length_size
+    ftyp_size = top[0][1]
+    padding = (struct.pack(">I", 8) + b"free") * count
+    return bytes(data[:ftyp_size]) + padding + bytes(data[ftyp_size:])
 
 
 def jpeg_with_embedded_thumbnail(size: tuple[int, int] = (800, 600)) -> bytes:

@@ -158,10 +158,77 @@ async def test_an_upload_that_waits_too_long_for_the_decode_slot_is_told_to_try_
     assert stats.borrowed_tokens == 1 and stats.tasks_waiting == 0  # only the holder
 
 
-async def test_the_default_wait_is_bounded_and_fits_hostings_timeout() -> None:
-    # Front and back each wait at most this long, one after the other, and Firebase Hosting gives
-    # a Cloud Run request 60 s; each decode itself is bounded by the caps and the scan limit.
-    assert 5 <= id_card_images.DECODE_WAIT_SECONDS <= 20
+HOSTING_TIMEOUT_SECONDS = 60  # Firebase Hosting's limit for a request it sends to Cloud Run
+# The longest one photo was measured to hold the decode slot, rounded up (module docstring).
+WORST_DECODE_SECONDS = 5
+# Receiving two 5 MB photos on a slow connection, writing them and the row lock.
+REST_OF_THE_REQUEST_SECONDS = 15
+
+
+async def test_the_default_wait_and_two_worst_decodes_fit_hostings_timeout() -> None:
+    """Front and back each wait at most ``DECODE_WAIT_SECONDS`` for the slot, one after the other,
+    and each is then decoded, all inside Hosting's 60 s. Postgres' 30 s idle-in-transaction limit
+    is no bound: no transaction is open meanwhile (test_onboarding_transaction.py). The first
+    version of this test allowed 20 s a side, past that limit before any decode."""
+    wait = id_card_images.DECODE_WAIT_SECONDS
+    assert wait >= 5  # long enough to queue behind one ordinary decode
+    assert (
+        2 * wait + 2 * WORST_DECODE_SECONDS + REST_OF_THE_REQUEST_SECONDS <= HOSTING_TIMEOUT_SECONDS
+    )
+    doc = " ".join((id_card_images.__doc__ or "").split())
+    assert f"about {WORST_DECODE_SECONDS} s at worst" in doc
+
+
+# --- Round 2: the work of all the scans together ------------------------------------------------
+# A refinement scan of 31 bytes makes libjpeg visit every block of its component again: a 16 MP
+# photo padded to the 100-scan limit with copies of its last scan was accepted, and took about
+# twice the photo's own time (2.2 s against 1.2 s on an idle runner).
+
+MAX_JPEG_SCAN_BLOCKS = id_card_images.MAX_JPEG_SCAN_BLOCKS
+BLOCKS_PER_CMYK_COMPONENT = 4000 * 4000 // 64  # 16 MP at 4:4:4: 250,000 blocks each
+
+
+@pytest.fixture(scope="module")
+def cmyk_16_mp() -> bytes:
+    """The costliest progressive photo the caps allow: 16 MP, CMYK, 4:4:4, libjpeg's 18 scans."""
+    return imaging.encode((4000, 4000), "JPEG", "CMYK", quality=70, progressive=True, subsampling=0)
+
+
+def test_libjpegs_own_progressive_script_is_far_under_the_scan_work_budget(
+    cmyk_16_mp: bytes,
+) -> None:
+    layout = id_card_images._jpeg_layout(cmyk_16_mp)
+    assert layout.scan_blocks == 6 * 4 * BLOCKS_PER_CMYK_COMPONENT  # each block 6 times
+    assert layout.readable
+    assert layout.scan_blocks * 1.5 < MAX_JPEG_SCAN_BLOCKS
+
+
+def test_exactly_the_scan_work_budget_passes_and_one_more_scan_does_not(cmyk_16_mp: bytes) -> None:
+    room = MAX_JPEG_SCAN_BLOCKS - id_card_images._jpeg_layout(cmyk_16_mp).scan_blocks
+    extra = room // BLOCKS_PER_CMYK_COMPONENT  # copies of the last, one-component scan
+    at_budget = id_card_images._jpeg_layout(imaging.jpeg_with_extra_scans(cmyk_16_mp, extra))
+    assert at_budget.scan_blocks == MAX_JPEG_SCAN_BLOCKS
+    assert at_budget.readable
+    over = id_card_images._jpeg_layout(imaging.jpeg_with_extra_scans(cmyk_16_mp, extra + 1))
+    assert over.sound and not over.readable
+
+
+def test_a_photo_padded_with_refinement_scans_is_refused_before_decoding(
+    cmyk_16_mp: bytes, loads: list[tuple[tuple[int, int], str]]
+) -> None:
+    padded = imaging.jpeg_with_extra_scans(cmyk_16_mp, MAX_JPEG_SCANS - 18)
+    assert imaging.jpeg_scan_count(padded) == MAX_JPEG_SCANS  # within the scan limit
+    loads.clear()
+    started = time.monotonic()
+    assert refused(padded).message == f"The front photo {UNREADABLE}"
+    assert loads == []
+    assert time.monotonic() - started < 1  # the marker walk only; it was decoded and accepted
+
+
+def test_a_small_photo_may_still_use_every_scan_the_limit_allows() -> None:
+    data = imaging.jpeg_with_extra_scans(photo(progressive=True), MAX_JPEG_SCANS - 10)
+    assert id_card_images._jpeg_layout(data).scan_blocks < MAX_JPEG_SCAN_BLOCKS // 10
+    assert process_id_card(data, "front").width == 800
 
 
 async def test_after_timeouts_the_slot_is_free_and_the_next_upload_is_decoded(

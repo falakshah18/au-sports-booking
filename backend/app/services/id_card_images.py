@@ -11,9 +11,15 @@ The checks, in order, each failing with ``400 INVALID_ID_CARD_FILE``, a message 
 1. not empty and at most 5 MiB (measured on the bytes received);
 2. the type is found from the **magic bytes** (JPEG, PNG, WebP, HEIC/HEIF), never from the file
    name or the client's ``Content-Type``;
-3. a JPEG's markers are walked once (``_jpeg_layout``) and one with over ``MAX_JPEG_SCANS``
-   (100) scans, ``MAX_JPEG_MARKERS`` markers or ``MAX_JPEG_SKIPPED_BYTES`` of fill and junk is
-   refused at once, before Pillow reads those markers itself (IDPHOTO-0);
+3. its structure is walked once, before Pillow reads the same structures itself in Python, and
+   a file the walk cannot follow to its end, or that has too many parts, is refused at once
+   (``_structure_is_sound``; IDPHOTO-0, round 2's b-1 and b-5): a JPEG's markers
+   (``_jpeg_layout``: over ``MAX_JPEG_SCANS`` (100) scans, ``MAX_JPEG_MARKERS`` markers or
+   ``MAX_JPEG_SKIPPED_BYTES`` of fill and junk, a segment length under 2 or past the end, a
+   second frame header, a component named twice, no scan, no ``FF D9`` end), a PNG's chunks
+   (over ``MAX_PNG_CHUNKS``, a cut chunk or a wrong CRC, no ``IEND``) and a HEIC's top-level
+   boxes (over ``MAX_HEIF_BOXES`` before ``meta`` and ``mdat``, a box past the end). libwebp
+   reads a WebP's chunks in C;
 4. Pillow opens it as that same format (decoders for other formats are not even tried);
 5. the header size is within the pixel cap and ``MAX_SIDE_PIXELS`` **before** any pixel is
    decoded (decompression bombs), and Pillow's ``DecompressionBombWarning`` is an error; the short
@@ -27,14 +33,16 @@ The checks, in order, each failing with ``400 INVALID_ID_CARD_FILE``, a message 
    HEIC (IDPHOTO-11);
 6. the file is complete, checked from its structure rather than trusting the decoder (Pillow's
    process-wide ``LOAD_TRUNCATED_IMAGES`` would fill a cut JPEG with grey and accept a cut PNG or
-   HEIC): a JPEG's segments and scans lead to its ``FF D9`` end (an EXIF thumbnail is skipped; data
-   phones append after the end is allowed) and no scan has less data than its blocks need (at
-   least 2 bits a block in a baseline scan, 1 in a progressive DC scan), every PNG chunk is whole
-   with a correct CRC up to ``IEND``, and a HEIC's top-level boxes up to ``meta`` and ``mdat`` fit
-   in the file (libwebp refuses a cut WebP itself); then it decodes completely. The scan check
-   catches a scan cut well short, such as a 16 x 16 picture whose header claims 50 MP; a JPEG cut
-   only a little and given a new ``FF D9`` still passes, and libjpeg paints its missing bottom
-   grey (it only warns, and Pillow hides the warning; IDPHOTO-12): staff see that and reject it;
+   HEIC): the walk of step 3 already found a JPEG's segments and scans leading to its ``FF D9``
+   end (an EXIF thumbnail is skipped; data phones append after the end is allowed), every PNG
+   chunk whole up to ``IEND`` and a HEIC's top-level boxes up to ``meta`` and ``mdat`` within the
+   file (libwebp refuses a cut WebP itself); now no JPEG scan may have less data than its blocks
+   need (at least 2 bits a block in a baseline scan, 1 in a progressive DC scan), and all its
+   scans together may decode at most ``MAX_JPEG_SCAN_BLOCKS`` blocks; then it decodes
+   completely. The scan check catches a scan cut well short, such as a 16 x 16 picture whose
+   header claims 50 MP; a JPEG cut only a little and given a new ``FF D9`` still passes, and
+   libjpeg paints its missing bottom grey (it only warns, and Pillow hides the warning;
+   IDPHOTO-12): staff see that and reject it;
 7. only the image the checks saw is decoded: the first frame of an animated PNG or WebP, the
    primary image of a HEIC (IDPHOTO-2);
 8. it is shrunk to at most 1600 px on the long edge (never enlarged) and flattened to RGB: a JPEG
@@ -64,8 +72,15 @@ libheif notices and refuses it, at about 12 MiB per MP (under 600 MiB at 50 MP).
 
 ``process_id_card`` is CPU-bound: ``process_id_card_async`` runs it in a worker thread, one at a
 time per process, so concurrent uploads can neither exhaust memory nor block the event loop. A
-decode is bounded by the caps and the scan limit (a few seconds at worst); an upload that waits
-over ``DECODE_WAIT_SECONDS`` for the slot is told to try again (``503 SERVICE_UNAVAILABLE``) rather
+decode is bounded by the caps and the structure limits. Measured on an idle test runner (25 Dec
+2026, round 2), the slowest accepted photos took about 2 s (2.1 s a 16 MP progressive CMYK JPEG
+at the scan-work limit, 1.2 s a 48 MP HEIC, 0.9 s a 16 MP 16-bit PNG, 0.8 s a 16 MP lossless
+WebP) and the slowest refusals 0.3 s (a HEIC whose ``ftyp`` lists a million brands; every file
+refused by the walk before Pillow under 0.05 s). The same files took up to 5 times longer while
+other jobs shared the runner's cores; on the api's one dedicated vCPU allow about 5 s at worst
+(``tests/unit/test_id_card_decode_limits.py`` fits two waits and two such decodes in Firebase
+Hosting's 60 s). An upload that waits over
+``DECODE_WAIT_SECONDS`` for the slot is told to try again (``503 SERVICE_UNAVAILABLE``) rather
 than queueing behind a slow one (IDPHOTO-0).
 """
 
@@ -105,6 +120,15 @@ MAX_LOSSLESS_PIXELS: Final = 16_000_000
 # 10 scans for a colour photo (6 for grey, 18 for CMYK), mozjpeg and Photoshop fewer or about as
 # many, a camera 1.
 MAX_JPEG_SCANS: Final = 100
+# Blocks all of a JPEG's scans decode together, a block counted once per scan it is in (25 Dec
+# 2026, round 2). A progressive refinement scan of 31 bytes makes libjpeg visit every block of its
+# component again: within the scan limit a 16 MP photo could make it visit 26.5 million blocks
+# (copies of its last scan, 2.2 s against the photo's own 1.2 s) or 45 million (copies of its first
+# scan). libjpeg's own progressive script visits each block 4.7 to 6 times: at most 6 million
+# visits, for the costliest frame allowed (16 MP CMYK at 4:4:4, a million blocks); a camera's one
+# scan visits each block once (at most 3.1 million, 50 MP CMYK). Checked once the frame has passed
+# the pixel cap.
+MAX_JPEG_SCAN_BLOCKS: Final = 10_000_000
 # Markers outside the scans (segments, and stray RSTn) and bytes skipped between them (fill bytes
 # and junk). Pillow reads each one in Python before libjpeg starts, keeping every APPn segment in
 # memory: 5 MB of empty APP15 segments took 20 s and 165 MiB, stray RSTn markers 12 s. A real
@@ -112,6 +136,15 @@ MAX_JPEG_SCANS: Final = 100
 # ICC profile split over many APP2 segments) and no junk.
 MAX_JPEG_MARKERS: Final = 1000
 MAX_JPEG_SKIPPED_BYTES: Final = 65_536
+# Chunks in one PNG, IEND included (25 Dec 2026, b-5). Pillow reads every chunk before and after
+# the pixels in Python, keeping each private one: 436,665 empty chunks (5 MB) held the decode slot
+# for 9 s and were accepted. libpng writes the pixels in 8 KiB IDAT chunks (640 for a 5 MiB file),
+# most other encoders in 32-64 KiB ones or a single one, and a photo or screenshot has a handful of
+# others (colour profile, EXIF, text). 10,000 still admits 5 MiB of pixels in 512-byte chunks.
+MAX_PNG_CHUNKS: Final = 10_000
+# Top-level boxes of a HEIC up to its ``meta`` and ``mdat`` (b-5): walked in Python, 1.7 s for
+# 650,000 empty ones. A phone writes three (``ftyp``, ``meta``, ``mdat``).
+MAX_HEIF_BOXES: Final = 1000
 # JPEG frames whose decoding is bounded the way a camera photo's is (SOF0 baseline and SOF1
 # extended, Huffman-coded, sequential); with exactly one scan they get the camera cap.
 _CAMERA_JPEG_FRAMES: Final = frozenset({0xC0, 0xC1})
@@ -129,9 +162,13 @@ WEBP_METHOD: Final = 4
 # Decoding is the step that needs memory, and the api has one vCPU: one photo at a time per
 # process, so two uploads at once never hold two full-size decodes (S-01).
 MAX_CONCURRENT_DECODES: Final = 1
-# How long an upload waits for that slot before it is told to try again (IDPHOTO-0): front and
-# back each wait at most this long, inside Firebase Hosting's 60 s for a Cloud Run request. The
-# browser sends most photos at 2000 px or less, which decode in well under a second.
+# How long an upload waits for that slot before it is told to try again (IDPHOTO-0). Front and
+# back each wait at most this long and are then decoded (about 5 s at worst, module docstring), so
+# an upload ends inside Firebase Hosting's 60 s for a Cloud Run request: 2 x 15 s + 2 x 5 s = 40 s,
+# leaving 20 s to receive the photos and store them. No database transaction is open meanwhile
+# (services.onboarding ends it before the first wait), so Postgres' 30 s
+# idle_in_transaction_session_timeout plays no part (round 2's b-4). The browser sends most photos
+# at 2000 px or less, which decode in well under a second.
 DECODE_WAIT_SECONDS: Final = 15.0
 DECODE_BUSY_MESSAGE: Final = (
     "We're checking other students' photos right now. Please try again in a minute."
@@ -247,7 +284,8 @@ class _JpegLayout:
 
     # Its segments and scans lead to its end marker (EOI, ``FF D9``).
     ends: bool = False
-    # Exactly one frame header (SOFn) before the first scan, and every scan's components in it.
+    # Exactly one frame header (SOFn) before the first scan, each component named once in it and
+    # in each scan, and every scan's components in the frame.
     well_formed: bool = False
     # The frame header's marker: 0xC0 baseline, 0xC1 extended, 0xC2 progressive, ...
     frame: int = 0
@@ -256,19 +294,22 @@ class _JpegLayout:
     first_scan_has_every_component: bool = False
     # A scan has less data than its blocks need, so it was cut short (IDPHOTO-12).
     short_scan: bool = False
+    # Blocks decoded by all the scans together (``MAX_JPEG_SCAN_BLOCKS``).
+    scan_blocks: int = 0
     # Over ``MAX_JPEG_SCANS``, ``MAX_JPEG_MARKERS`` or ``MAX_JPEG_SKIPPED_BYTES``: refused before
     # Pillow reads the markers itself (the walk stops there).
     excessive: bool = False
 
     @property
+    def sound(self) -> bool:
+        """The walk followed every marker to the end and found nothing broken or excessive: only
+        then may Pillow read the same markers (b-1)."""
+        return self.ends and self.well_formed and self.scans >= 1 and not self.excessive
+
+    @property
     def readable(self) -> bool:
-        return (
-            self.ends
-            and self.well_formed
-            and self.scans >= 1
-            and not self.short_scan
-            and not self.excessive
-        )
+        """Sound, no scan cut short, and no more scan work than ``MAX_JPEG_SCAN_BLOCKS``."""
+        return self.sound and not self.short_scan and self.scan_blocks <= MAX_JPEG_SCAN_BLOCKS
 
     @property
     def camera(self) -> bool:
@@ -300,7 +341,15 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
     marker (``FF 00`` stuffing and ``RSTn`` belong to the data). Fill bytes (``FF FF``) and stray
     bytes between segments are passed over, as libjpeg does. Anything after EOI (a phone's
     trailer, a second MPF picture) is ignored. The walk stops as soon as the file is
-    ``excessive`` (too many scans, markers or skipped bytes).
+    ``excessive`` (too many scans, markers or skipped bytes) or broken (a segment length under 2 or
+    past the end, a second frame header, a component named twice), and the layout then says so:
+    such a file never reaches Pillow.
+
+    A component named twice in the frame header (or in a scan) is broken, not merely odd: libjpeg
+    gives the copies made-up ids, so a frame of one component named four times with its one scan
+    is, to libjpeg, a 4-component frame with a 1-component scan, decoded with a full-size
+    coefficient buffer (430 MiB at 41 MP, b-2), while a dict of the ids saw a camera's one-scan
+    photo. libjpeg added the made-up ids to survive fuzzed files; no camera writes them.
 
     Each scan's data is also measured against the least its blocks can take: in a sequential
     Huffman scan every block costs at least 2 bits (its DC code and one AC code, each at least
@@ -315,7 +364,7 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
     width = height = 0
     components: dict[int, tuple[int, int]] = {}
     most = (1, 1)
-    scans = markers = skipped = 0
+    scans = markers = skipped = scan_blocks = 0
     first_full = False
     short = False
 
@@ -327,6 +376,7 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
             scans=scans,
             first_scan_has_every_component=first_full,
             short_scan=short,
+            scan_blocks=scan_blocks,
             excessive=excessive,
         )
 
@@ -372,6 +422,8 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
             for index in range(count):
                 packed = body[7 + 3 * index]
                 components[body[6 + 3 * index]] = (max(1, packed >> 4), max(1, packed & 0x0F))
+            if len(components) != count:  # a component id named twice (b-2)
+                return layout(ends=False, well_formed=False)
             most = (max(h for h, _ in components.values()), max(v for _, v in components.values()))
         elif marker == 0xDA:  # SOS: its components, then the entropy-coded data
             scans += 1
@@ -379,7 +431,13 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
                 return layout(ends=False, excessive=True)
             count = body[0] if body else 0
             ids = [body[1 + 2 * index] for index in range(count) if 2 + 2 * index < len(body)]
-            if not frame or count == 0 or len(ids) != count or not set(ids) <= set(components):
+            if (
+                not frame
+                or count == 0
+                or len(ids) != count
+                or len(set(ids)) != count  # a component named twice
+                or not set(ids) <= set(components)
+            ):
                 return layout(ends=False, well_formed=False)
             if scans == 1:
                 first_full = set(ids) == set(components)
@@ -394,6 +452,7 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
             else:
                 bits_per_block = 0
             blocks = sum(_blocks(width, height, components[i], most) for i in set(ids))
+            scan_blocks += blocks
             if (found.start() - pos) * 8 < bits_per_block * blocks:
                 short = True
             pos = found.start()
@@ -465,14 +524,19 @@ def _open(data: bytes, expected: str, side: Side, jpeg: _JpegLayout | None = Non
 
 
 def _png_is_complete(data: bytes) -> bool:
-    """True when every PNG chunk is whole and its CRC is correct, up to and including ``IEND``.
+    """True when every PNG chunk is whole and its CRC is correct, up to and including ``IEND``,
+    and there are at most ``MAX_PNG_CHUNKS`` of them (the walk stops past that).
 
     Bytes after ``IEND`` are ignored (they never reach the output).
     """
     view = memoryview(data)
     end = len(data)
     pos = 8  # after the signature
+    chunks = 0
     while pos + 12 <= end:
+        chunks += 1
+        if chunks > MAX_PNG_CHUNKS:
+            return False
         length = int.from_bytes(view[pos : pos + 4], "big")
         chunk_end = pos + 12 + length
         if length > 0x7FFF_FFFF or chunk_end > end:
@@ -490,13 +554,19 @@ def _heif_is_complete(data: bytes) -> bool:
     """True when the top-level ISO-BMFF boxes up to ``meta`` and ``mdat`` all fit in the file.
 
     A cut file leaves its last box (usually ``mdat``, the pixels) shorter than its declared size.
-    Anything after both boxes is ignored, like data after a JPEG's end. A box declared to run to
-    the end of the file (size 0) cannot be checked and is left to the decoder.
+    Anything after both boxes is ignored, like data after a JPEG's end (600,000 empty boxes there
+    cost the whole upload 0.2 s). A box declared to run to the end of the file (size 0) cannot be
+    checked and is left to the decoder. More than ``MAX_HEIF_BOXES`` boxes before both is refused
+    (the walk stops there).
     """
     end = len(data)
     pos = 0
+    boxes = 0
     seen: set[bytes] = set()
     while pos + 8 <= end:
+        boxes += 1
+        if boxes > MAX_HEIF_BOXES:
+            return False
         size = int.from_bytes(data[pos : pos + 4], "big")
         kind = data[pos + 4 : pos + 8]
         header = 8
@@ -517,11 +587,20 @@ def _heif_is_complete(data: bytes) -> bool:
     return pos == end and b"meta" in seen
 
 
-_COMPLETENESS_CHECKS: Final = {
-    "jpeg": _jpeg_is_complete,
-    "png": _png_is_complete,
-    "heif": _heif_is_complete,
-}
+# The walks of a PNG's chunks and a HEIC's top-level boxes (a JPEG's markers: ``_jpeg_layout``).
+# libwebp parses a WebP's chunks in C and refuses a cut one itself.
+_STRUCTURE_CHECKS: Final = {"png": _png_is_complete, "heif": _heif_is_complete}
+
+
+def _structure_is_sound(kind: str, data: bytes, jpeg: _JpegLayout | None) -> bool:
+    """True when the file's structure was walked whole and found sound: a JPEG's markers, a PNG's
+    chunks, a HEIC's top-level boxes. Checked before Pillow opens the file, because Pillow walks
+    the same markers and chunks in Python (b-1, b-5); a JPEG's scan sizes are checked once its
+    frame size has passed the header checks."""
+    if jpeg is not None:
+        return jpeg.sound
+    check = _STRUCTURE_CHECKS.get(kind)
+    return check is None or check(data)
 
 
 def _to_rgb(image: Image.Image) -> Image.Image:
@@ -630,19 +709,15 @@ def process_id_card(data: bytes, side: Side) -> ProcessedImage:
         brand = data[8:12].decode("ascii", errors="replace")
         logger.info("Converting a HEIC/HEIF ID card photo on the server", extra={"brand": brand})
 
-    # A JPEG's markers are read once, before anything is decoded: its layout sets the pixel cap,
-    # and its structure (end marker, scan count, scan sizes) is checked right after the header.
+    # The structure is walked once, before Pillow reads it again in Python: a file the walk could
+    # not follow to its end, or that has too many markers, chunks or boxes, never reaches Pillow.
+    # A JPEG's layout also sets its pixel cap; its scan sizes are checked right after the header.
     jpeg = _jpeg_layout(data) if kind == "jpeg" else None
-    if jpeg is not None and jpeg.excessive:  # before Pillow walks the same markers in Python
+    if not _structure_is_sound(kind, data, jpeg):
         raise _unreadable(side)
     image = _open(data, kind, side, jpeg)
     try:
-        if jpeg is not None:
-            complete = jpeg.readable
-        else:
-            check = _COMPLETENESS_CHECKS.get(kind)
-            complete = check is None or check(data)
-        if not complete:
+        if jpeg is not None and not jpeg.readable:  # a scan cut short, or too much scan work
             raise _unreadable(side)
         draft = _draft_size(image.size) if kind == "jpeg" else None
         if draft is not None:
