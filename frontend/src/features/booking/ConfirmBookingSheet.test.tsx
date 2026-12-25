@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_COMPANIONS, type CourtSlots, type Slot } from '@/lib/api/types';
@@ -207,6 +207,49 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     expect(input).toHaveValue('25');
     await user.click(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' }));
     expect(onConfirm).toHaveBeenCalledWith(25);
+  });
+
+  it('counts every tap in a rapid burst, not the stale render value', () => {
+    const { dialog } = renderSheet();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
+    const minus = within(dialog).getByRole('button', { name: 'Fewer people' });
+    const plus = within(dialog).getByRole('button', { name: 'More people' });
+
+    // Three taps delivered before React renders again, as a fast triple-tap does.
+    act(() => {
+      plus.click();
+      plus.click();
+      plus.click();
+    });
+    expect(input).toHaveValue('3');
+    expect(within(dialog).getByText('3 people coming with you.')).toHaveClass('sr-only');
+
+    // A burst of - goes back down and stops at 0.
+    act(() => {
+      minus.click();
+      minus.click();
+    });
+    expect(input).toHaveValue('1');
+    act(() => {
+      minus.click();
+      minus.click();
+    });
+    expect(input).toHaveValue('0');
+    expect(minus).toBeDisabled();
+    expect(within(dialog).getByText('Just you.')).toBeInTheDocument();
+  });
+
+  it('clamps a rapid burst of + at the storage limit', () => {
+    const { dialog } = renderSheet();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
+    const plus = within(dialog).getByRole('button', { name: 'More people' });
+    fireEvent.change(input, { target: { value: String(MAX_COMPANIONS - 1) } });
+    act(() => {
+      plus.click();
+      plus.click();
+      plus.click();
+    });
+    expect(input).toHaveValue(String(MAX_COMPANIONS));
   });
 
   it('keeps only a whole number in the box: no decimals, signs or letters', async () => {
