@@ -22,7 +22,7 @@ The latest Alembic migration is `0028`. The API serves 52 routes under `/api/v1`
 | `alembic/` and `alembic.ini` | Database migrations (`alembic/versions/0001` to `0028`). `alembic/env.py` reads the owner-role URL through `app.db.migration_url`. |
 | `tests/` | The test suite: `unit/`, `integration/`, `services/`, `authz/`, `concurrency/`, `email/` (golden email files), `flows/`. Shared helpers: `conftest.py`, `factories.py`, `fake_google.py`, `fake_smtp.py`, `fake_email.py`, `imaging.py`. See [testing-strategy.md](../../docs/04-engineering/testing-strategy.md). |
 | `scripts/` | Operations scripts that are not part of the app: `idcard_orphans.py` (read-only check of the photo folder) and `loadtest_seed.py` (data for the load test). See [Command-line tools](#command-line-tools). |
-| `Dockerfile` | Two stages: a builder that runs `uv sync --locked`, and a `python:3.13-slim-bookworm` runtime with `TZ=Asia/Kolkata`. |
+| `Dockerfile` | Two stages: a builder that runs `uv sync --locked`, and a `python:3.13-slim-bookworm` runtime with `TZ=Asia/Kolkata` and `MALLOC_ARENA_MAX=2` (26 Dec 2026: with glibc's default of up to 8 malloc arenas per CPU, repeated ID photo uploads grew the api from 139 to 369 MiB, not a leak; with 2 it stayed near 275 MiB). |
 | `pyproject.toml`, `uv.lock` | Dependencies (Python 3.13 only) and tool settings for `ruff` (line length 100) and `mypy` (strict). |
 
 ## How a request is handled

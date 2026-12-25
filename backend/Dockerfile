@@ -23,6 +23,8 @@ ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TZ=Asia/Kolkata
+# Two glibc malloc arenas, not 8 per CPU: repeated photo uploads held 369 MiB, 275 MiB with 2.
+ENV MALLOC_ARENA_MAX=2
 WORKDIR /app
 
 # Debian security fixes published since the base image was built, and no system pip: the app runs
