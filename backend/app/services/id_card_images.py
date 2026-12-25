@@ -3,7 +3,9 @@
 Nothing here touches the database or the disk. ``process_id_card`` takes the bytes a student sent
 and returns a clean WebP made from the decoded **pixels only**: the original bytes, EXIF/GPS, XMP
 and ICC profiles are never carried over, so a malformed or malicious file is neutralised and no
-location data is stored.
+location data is stored. An embedded colour profile is used to convert the colours to sRGB only
+when it is small and holds no unbounded pipeline (``_icc_profile_is_cheap``, round 4); any other
+is ignored and the photo read as sRGB.
 
 The checks, in order, each failing with ``400 INVALID_ID_CARD_FILE``, a message naming the side and
 ``details={"side": side}`` (so the page marks only that photo):
@@ -18,7 +20,8 @@ The checks, in order, each failing with ``400 INVALID_ID_CARD_FILE``, a message 
    ``MAX_JPEG_SKIPPED_BYTES`` of fill and junk, a segment length under 2 or past the end, a
    second frame header, a marker libjpeg and Pillow do not both read as the walk does, a frame
    other than baseline, extended or progressive Huffman, a scan naming a component the frame
-   lacks, a component in no scan, no scan, no ``FF D9`` end; round 3), a PNG's chunks (over
+   lacks or that libjpeg's matching refuses (round 4), a component in no scan, no scan, no
+   ``FF D9`` end; round 3), a PNG's chunks (over
    ``MAX_PNG_CHUNKS``, more than ``MAX_PNG_ICC_PROFILES`` colour profile, a cut chunk or a
    wrong CRC, no ``IEND``) and a HEIC's top-level
    boxes (over ``MAX_HEIF_BOXES`` before ``meta`` and ``mdat``, a box past the end). libwebp
@@ -52,7 +55,8 @@ The checks, in order, each failing with ``400 INVALID_ID_CARD_FILE``, a message 
    or HEIC in L, RGB or CMYK is shrunk first and then flattened, any other photo (transparency,
    a palette, 16 bits) is flattened at full size first and then shrunk (resizing a transparent
    photo first makes a full-size premultiplied copy: 95 MiB above the decoded 16 MP PNG against
-   61, and a palette would be resized nearest-neighbour; IDPHOTO-15); then it is turned upright
+   61, and a palette would be resized nearest-neighbour; IDPHOTO-15); an embedded colour profile
+   converts only the shrunk photo's colours (round 4); then it is turned upright
    from its EXIF orientation, copied into a fresh image and saved as WebP;
 9. the output decodes again and is at most 1 MB.
 
@@ -149,6 +153,20 @@ MAX_PNG_CHUNKS: Final = 10_000
 # 1 MB each with no total cap (its text chunks share a 64 MB cap): 4,971 profiles of 1 KB took
 # about 40 s and were accepted. The PNG specification allows one, and libpng refuses a second.
 MAX_PNG_ICC_PROFILES: Final = 1
+# The biggest embedded colour profile that is used (26 Dec 2026, round 4); a bigger one is ignored
+# and the photo read as sRGB. Phones and cameras embed matrix profiles of a few KB; print and
+# scanner software writes lookup-table ones, mostly a few hundred KB. A 2 MB lookup-table profile
+# took littlecms no longer than a small one (about 0.2 s on a busy test runner).
+MAX_ICC_PROFILE_BYTES: Final = 2 * 1024 * 1024
+# Tags whose profile is ignored (round 4): a v4 float pipeline (``D2Bx`` device to PCS, ``B2Dx``
+# back) holds multiProcessElements, as many stages as the profile likes, and littlecms runs them
+# all for every colour it samples to build a transform: 12,000 stages took 45 s and the photo was
+# accepted. Photos rarely carry them; the usual A2B, matrix and curve tags are still used.
+_ICC_COSTLY_TAGS: Final = frozenset(
+    {b"D2B0", b"D2B1", b"D2B2", b"D2B3", b"B2D0", b"B2D1", b"B2D2", b"B2D3"}
+)
+# littlecms refuses a profile with more tags than this (its ``MAX_TABLE_TAG``).
+_ICC_MAX_TAGS: Final = 100
 # Top-level boxes of a HEIC up to its ``meta`` and ``mdat`` (b-5): walked in Python, 1.7 s for
 # 650,000 empty ones. A phone writes three (``ftyp``, ``meta``, ``mdat``).
 MAX_HEIF_BOXES: Final = 1000
@@ -291,8 +309,9 @@ class _JpegLayout:
 
     # Its segments and scans lead to its end marker (EOI, ``FF D9``).
     ends: bool = False
-    # Exactly one frame header (SOFn) before the first scan, each component named once in it and
-    # in each scan, and every scan's components in the frame.
+    # Exactly one frame header (SOFn) before the first scan, every scan's ids matched to the
+    # frame's components as libjpeg matches them (``_scan_positions``), and every component in a
+    # scan.
     well_formed: bool = False
     # The frame header's marker: 0xC0 baseline, 0xC1 extended, 0xC2 progressive, ...
     frame: int = 0
@@ -368,16 +387,17 @@ def _blocks(width: int, height: int, sampling: tuple[int, int], most: tuple[int,
 
 
 def _scan_positions(ids: list[int], components: list[tuple[int, int, int]]) -> list[int] | None:
-    """Which of the frame's components a scan's ids stand for, matched as libjpeg-turbo does:
-    each id to the first component of that id, by position, that the scan has not used yet.
-    ``None`` when an id has none left (libjpeg refuses the scan)."""
+    """Which of the frame's components a scan's ids stand for, matched exactly as libjpeg-turbo's
+    ``get_sos`` does (round 4, 26 Dec 2026): the scan's ``i``-th id goes to the first frame
+    component of that id at position ``i`` or later (among the first four), and a component the
+    scan has already named is refused. ``None`` when libjpeg refuses the scan.
+    ``test_id_card_round4.py`` checks this against libjpeg's decodes of every small frame and
+    scan."""
     used: list[int] = []
-    for wanted in ids:
-        position = next(
-            (p for p, (cid, _, _) in enumerate(components) if cid == wanted and p not in used),
-            None,
-        )
-        if position is None:
+    last = min(len(components), _JPEG_MAX_COMPONENTS)
+    for index, wanted in enumerate(ids):
+        position = next((p for p in range(index, last) if components[p][0] == wanted), None)
+        if position is None or position in used:
             return None
         used.append(position)
     return used
@@ -398,12 +418,15 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
     frame is in no scan at all (libjpeg would decode it as nothing, in false colours).
 
     The frame's components are kept by position, as libjpeg keeps them, and a scan's ids are
-    matched to them in order (``_scan_positions``): a CMYK file whose K reuses the C id is read
-    like the file with distinct ids (libjpeg-turbo 1.2.1 added this for files some Adobe software
-    wrote). A dict of the ids once saw a frame of one component named four times, with its one
-    scan, as a camera's one-scan photo, while libjpeg saw a 4-component frame with a 1-component
-    scan and kept a full-size coefficient buffer (430 MiB at 41 MP, b-2): only a first scan that
-    covers every component by position gets the camera cap.
+    matched to them exactly as libjpeg-turbo matches them (``_scan_positions``), so the walk counts
+    the blocks libjpeg decodes and refuses the scans it refuses: a CMYK file whose K reuses the C
+    id in one interleaved scan is read like the file with distinct ids (libjpeg-turbo 1.2.1 added
+    this for files some Adobe software wrote). A dict of the ids once saw a frame of one
+    component named four times, with its one scan, as a camera's one-scan photo, while libjpeg
+    saw a 4-component frame with a 1-component scan and kept a full-size coefficient buffer
+    (430 MiB at 41 MP, b-2): only a first scan that covers every component by position gets the
+    camera cap. A scan header must also have exactly the length its components need, as libjpeg
+    requires (round 4).
 
     Each scan's data is also measured against the least its blocks can take: in a sequential
     Huffman scan every block costs at least 2 bits (its DC code and one AC code, each at least
@@ -492,7 +515,7 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
             if (
                 not frame
                 or not 0 < count <= _JPEG_MAX_COMPONENTS
-                or len(ids) != count
+                or len(body) != 4 + 2 * count  # libjpeg refuses any other length
                 or positions is None
             ):
                 return layout(ends=False, well_formed=False)
@@ -667,21 +690,53 @@ def _structure_is_sound(kind: str, data: bytes, jpeg: _JpegLayout | None) -> boo
     return check is None or check(data)
 
 
+def _icc_profile_is_cheap(icc: bytes) -> bool:
+    """Whether littlecms may build a transform from this embedded profile in bounded time: at most
+    ``MAX_ICC_PROFILE_BYTES``, a tag table littlecms can read, and no tag of ``_ICC_COSTLY_TAGS``
+    and no multiProcessElements (``mpet``) data under any tag. littlecms reads only the tags this
+    table lists, so every pipeline it can then build has a fixed number of stages, each a matrix,
+    curves or a lookup table no bigger than the profile; a profile that fails is ignored."""
+    if not 132 <= len(icc) <= MAX_ICC_PROFILE_BYTES:
+        return False
+    count = int.from_bytes(icc[128:132], "big")
+    if count > _ICC_MAX_TAGS or len(icc) < 132 + 12 * count:
+        return False
+    for start in range(132, 132 + 12 * count, 12):
+        offset = int.from_bytes(icc[start + 4 : start + 8], "big")
+        if icc[start : start + 4] in _ICC_COSTLY_TAGS or icc[offset : offset + 4] == b"mpet":
+            return False
+    return True
+
+
+def _in_srgb(image: Image.Image, icc: object) -> Image.Image:
+    """``image`` (RGB or CMYK) converted to sRGB with the embedded colour profile ``icc``, or
+    ``image`` itself: when there is none, the image is in another mode, or the profile is not
+    ``_icc_profile_is_cheap`` or unusable. Such a profile is ignored and the photo read as sRGB
+    (round 4): never a reason to refuse an ID photo. Called only once the photo is shrunk, since
+    littlecms converts every pixel it is given."""
+    if not icc or not isinstance(icc, bytes) or image.mode not in ("RGB", "CMYK"):
+        return image
+    if not _icc_profile_is_cheap(icc):
+        logger.info("Ignored an embedded colour profile too big or too costly to apply")
+        return image
+    try:
+        source = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+        converted = ImageCms.profileToProfile(
+            image, source, ImageCms.createProfile("sRGB"), outputMode="RGB"
+        )
+    except Exception:
+        logger.debug("Ignored an unusable embedded colour profile")
+        return image
+    return converted if converted is not None else image
+
+
 def _to_rgb(image: Image.Image) -> Image.Image:
     """Flatten transparency onto white and convert any mode (CMYK, palette, 16-bit) to RGB.
 
     Always a new image. Transparency is pasted straight into one new RGB image (no RGBA copies),
-    because this runs at full size on the lossless and transparent photos.
+    because this runs at full size on the lossless and transparent photos. Colours are not
+    converted here (``_in_srgb``).
     """
-    icc = image.info.get("icc_profile")
-    if icc and image.mode in ("RGB", "CMYK"):
-        try:
-            source = ImageCms.ImageCmsProfile(io.BytesIO(icc))
-            image = ImageCms.profileToProfile(
-                image, source, ImageCms.createProfile("sRGB"), outputMode="RGB"
-            )  # type: ignore[assignment]
-        except Exception:
-            logger.debug("Ignored an unusable embedded colour profile")
     if image.mode in ("I;16", "I;16L", "I;16B", "I"):
         image = image.point(lambda value: value / 256).convert("L")
     if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
@@ -720,16 +775,19 @@ def _small_rgb(image: Image.Image) -> Image.Image:
 
     A JPEG or HEIC (L, RGB, CMYK) is shrunk in its decoded mode first, which frees its full-size
     pixels at once, and only the small image is converted. Any other photo (16 MP at most) is
-    flattened to one full-size RGB image, its decoded pixels are freed, then it is shrunk.
+    flattened to one full-size RGB image, its decoded pixels are freed, then it is shrunk. Either
+    way an embedded colour profile is applied only to the small image (``_in_srgb``, round 4).
     """
     box = (MAX_LONG_EDGE, MAX_LONG_EDGE)
+    icc = image.info.get("icc_profile")
     if _shrinkable(image):
         image.thumbnail(box, Image.Resampling.LANCZOS)  # in place: the full size is released
-        return _to_rgb(image)
+        return _to_rgb(_in_srgb(image, icc))
+    rgb_photo = image.mode == "RGB"  # with a transparent colour; a palette's profile is not used
     rgb = _to_rgb(image)
     image.close()  # the decoded pixels; ``rgb`` is a separate image
     rgb.thumbnail(box, Image.Resampling.LANCZOS)
-    return rgb
+    return _in_srgb(rgb, icc) if rgb_photo else rgb
 
 
 def _encode(image: Image.Image, side: Side) -> bytes:

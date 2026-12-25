@@ -7,7 +7,8 @@
    that Pillow or libjpeg would not read the way it does.
 2. Refusing any repeated component id (b-2) also refused CMYK and YCCK JPEGs whose K component
    reuses an id, which libjpeg-turbo decodes like the file with distinct ids. The walk now
-   follows libjpeg: components by position, a scan's ids matched to them in order. What made
+   follows libjpeg: components by position, a scan's ids matched to them as libjpeg matches
+   them (exactly so since round 4, ``test_id_card_round4.py``). What made
    b-2 dangerous, a frame that a first scan does not cover in full, gets the 16 MP cap, and a
    component no scan covers at all makes the file unreadable.
 3. Arithmetic-coded JPEGs have no least amount of data per block, and libjpeg decodes every

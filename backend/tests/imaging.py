@@ -234,6 +234,41 @@ def jpeg_scanned_component_by_component(size: tuple[int, int], ids: tuple[int, .
     return grey[:scan_start].replace(sof, frame) + scans + b"\xff\xd9"
 
 
+def _segment(marker: int, body: bytes) -> bytes:
+    return bytes([0xFF, marker]) + struct.pack(">H", len(body) + 2) + body
+
+
+def dc_only_jpeg(
+    frame_ids: tuple[int, ...], scans: list[tuple[int, ...]], levels: list[list[int]]
+) -> bytes:
+    """A real 8 x 8 sequential JPEG: a frame of one 1 x 1 component per entry of ``frame_ids``
+    (quantisation 1), then one scan per entry of ``scans`` naming those ids, whose block for the
+    scan's ``j``-th id has only a DC value, decoding to ``128 + levels[scan][j]``. Which frame
+    component libjpeg decoded each scan id into can then be read off the pixel (an Adobe marker
+    keeps 3 and 4 components unconverted, RGB and CMYK)."""
+    out = bytearray(b"\xff\xd8")
+    out += _segment(0xDB, bytes([0]) + bytes([1] * 64))
+    frame = struct.pack(">BHHB", 8, 8, 8, len(frame_ids))
+    out += _segment(0xC0, frame + b"".join(bytes([cid, 0x11, 0]) for cid in frame_ids))
+    out += _segment(0xC4, bytes([0x00, 0, 0, 0, 12] + [0] * 12) + bytes(range(12)))  # DC: 4 bits
+    out += _segment(0xC4, bytes([0x10, 1] + [0] * 15) + b"\x00")  # AC: end of block is "0"
+    if len(frame_ids) >= 3:
+        out += _segment(0xEE, b"Adobe" + struct.pack(">HHHB", 100, 0, 0, 0))
+    for ids, scan_levels in zip(scans, levels, strict=True):
+        header = bytes([len(ids)]) + b"".join(bytes([cid, 0]) for cid in ids) + bytes([0, 63, 0])
+        out += _segment(0xDA, header)
+        bits = ""
+        for level in scan_levels:
+            value = 8 * level
+            size = value.bit_length()
+            bits += format(size, "04b") + (format(value, f"0{size}b") if size else "") + "0"
+        bits += "1" * (-len(bits) % 8)
+        for start in range(0, len(bits), 8):
+            byte = int(bits[start : start + 8], 2)
+            out += bytes([byte, 0]) if byte == 0xFF else bytes([byte])
+    return bytes(out + b"\xff\xd9")
+
+
 def jpeg_with_repeated_k_id(data: bytes) -> bytes:
     """A CMYK JPEG whose K component reuses the first component's id, in the frame header and in
     every scan, as some Adobe software wrote them (libjpeg-turbo decodes these exactly like the
@@ -276,6 +311,90 @@ def png_with_chunks_after_header(data: bytes, extra: bytes) -> bytes:
 def icc_chunk(profile: bytes, name: bytes = b"icc") -> bytes:
     """One iCCP chunk: a profile name, the compression method (0) and the deflated profile."""
     return png_chunk(b"iCCP", name + b"\0\0" + zlib.compress(profile, 9))
+
+
+def _s15(value: float) -> bytes:
+    return struct.pack(">i", round(value * 65536))
+
+
+def icc_profile(
+    tags: list[tuple[bytes, bytes]],
+    *,
+    device_class: bytes = b"mntr",
+    space: bytes = b"RGB ",
+    pcs: bytes = b"XYZ ",
+    version: int = 0x04300000,
+) -> bytes:
+    """An ICC profile: the 128-byte header, the tag table and each tag's data, in order."""
+    start = 128 + 4 + 12 * len(tags)
+    table = blob = b""
+    for signature, data in tags:
+        table += signature + struct.pack(">II", start + len(blob), len(data))
+        blob += data + b"\0" * (-len(data) % 4)
+    size = start + len(blob)
+    header = struct.pack(">I", size) + b"lcms" + struct.pack(">I", version) + device_class
+    header += space + pcs + b"\0" * 12 + b"acsp" + b"APPL" + b"\0" * 24
+    header += _s15(0.9642) + _s15(1.0) + _s15(0.8249) + b"lcms" + b"\0" * 44
+    assert len(header) == 128
+    return header + struct.pack(">I", len(tags)) + table + blob
+
+
+def _xyz(x: float, y: float, z: float) -> bytes:
+    return b"XYZ \0\0\0\0" + _s15(x) + _s15(y) + _s15(z)
+
+
+def display_p3_profile() -> bytes:
+    """A v4 Display P3 profile laid out like the one iPhones embed: a matrix and three sRGB-like
+    parametric curves, with Apple's published primaries, white point and adaptation matrix."""
+    curve = b"para\0\0\0\0" + struct.pack(">HH", 3, 0)
+    curve += b"".join(_s15(v) for v in (2.399994, 0.947861, 0.052139, 0.077393, 0.040451))
+    chad = b"sf32\0\0\0\0" + b"".join(
+        _s15(v)
+        for v in (1.047882, 0.022919, -0.050201, 0.029587, 0.990479, -0.017059,
+                  -0.009232, 0.015076, 0.751678)
+    )  # fmt: skip
+    return icc_profile(
+        [
+            (b"wtpt", _xyz(0.964203, 1.0, 0.824905)),
+            (b"rXYZ", _xyz(0.515121, 0.241196, -0.001053)),
+            (b"gXYZ", _xyz(0.291977, 0.692245, 0.041885)),
+            (b"bXYZ", _xyz(0.157104, 0.066574, 0.784073)),
+            (b"rTRC", curve),
+            (b"gTRC", curve),
+            (b"bTRC", curve),
+            (b"chad", chad),
+        ]
+    )
+
+
+def multi_process_profile(stages: int) -> bytes:
+    """An RGB display profile whose D2B0 tag is a multiProcessElements pipeline of ``stages``
+    stages, every one pointing at the same 60-byte identity matrix (round 4, 26 Dec 2026)."""
+    matrix = b"matf\0\0\0\0" + struct.pack(">HH", 3, 3)
+    matrix += struct.pack(">9f", 1, 0, 0, 0, 1, 0, 0, 0, 1) + struct.pack(">3f", 0, 0, 0)
+    table_end = 16 + 8 * stages
+    pipeline = b"mpet\0\0\0\0" + struct.pack(">HHI", 3, 3, stages)
+    pipeline += struct.pack(">II", table_end, len(matrix)) * stages + matrix
+    return icc_profile([(b"D2B0", pipeline), (b"wtpt", _xyz(0.9642, 1.0, 0.8249))])
+
+
+def lookup_table_profile(grid: int, space: bytes = b"RGB ") -> bytes:
+    """A version 2 profile whose A2B0 is a 16-bit lookup table (``mft2``) of ``grid`` points a
+    side, Lab output: the kind print and scanner profiles carry, as big as ``grid`` makes it."""
+    channels = 4 if space == b"CMYK" else 3
+    entries = 256
+    ramp = struct.pack(f">{entries}H", *(round(i * 65535 / (entries - 1)) for i in range(entries)))
+    table = b"mft2\0\0\0\0" + bytes([channels, 3, grid, 0])
+    table += b"".join(_s15(v) for v in (1, 0, 0, 0, 1, 0, 0, 0, 1))
+    table += struct.pack(">HH", entries, entries) + ramp * channels
+    table += struct.pack(">HHH", 32768, 32768, 32768) * grid**channels + ramp * 3
+    return icc_profile(
+        [(b"A2B0", table), (b"wtpt", _xyz(0.9642, 1.0, 0.8249))],
+        device_class=b"prtr" if space == b"CMYK" else b"scnr",
+        space=space,
+        pcs=b"Lab ",
+        version=0x02100000,
+    )
 
 
 def png_with_empty_chunks(
