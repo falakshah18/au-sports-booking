@@ -4,8 +4,9 @@ b-6: the handover's error-code table listed sign-in, health and the scheduler ti
 sources of ``503 SERVICE_UNAVAILABLE``, so an on-call engineer seeing 503s on POST /me/onboarding
 was not pointed at the ID photo decode slot. b-7: the ``one_line`` docstring said names and reasons
 are refused with direction controls where they are typed, but only sport and court names and the
-rules and privacy text are; staff reasons and Google names have them removed. Both tests failed
-before the fix.
+rules and privacy text are; staff reasons and Google names have them removed. Round 3 (26 Dec
+2026): api-design.md said POST /me/onboarding reads 3 text fields, while the route reads 7, and it
+did not name the upload slots among the 503s. Every test failed before its fix.
 """
 
 import re
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from app.api.v1 import me
 from app.schemas.admin_users import clean_reason
 from app.schemas.text import clean_text_line
 from app.services.auth import clean_full_name
@@ -55,3 +57,18 @@ def test_the_one_line_docstring_says_what_each_entry_point_does_with_direction_c
     assert clean_reason(f"Photo {OVERRIDE}unclear") == "Photo unclear"
     assert clean_full_name(f"Asha {OVERRIDE}Patel") == "Asha Patel"
     assert one_line(f"Reason: {OVERRIDE}x") == "Reason: x"
+
+
+def _api_design_line(start: str) -> str:
+    design = (REPO / "docs" / "03-architecture" / "api-design.md").read_text(encoding="utf-8")
+    return next(line for line in design.splitlines() if line.startswith(start))
+
+
+def test_api_design_states_the_onboarding_limits_the_route_uses() -> None:
+    line = _api_design_line("- `POST /me/onboarding`")
+    assert f"At most 2 files and {me.MAX_FORM_FIELDS} other fields" in line
+    assert "3 text fields" not in line
+    assert f"when {me.MAX_UPLOADS_IN_PROGRESS} uploads are already in progress" in line
+    assert f"{me.MAX_FORM_FIELDS} other fields are parsed" in " ".join(
+        (me.post_onboarding.__doc__ or "").split()
+    )

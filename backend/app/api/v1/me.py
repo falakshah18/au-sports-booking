@@ -7,13 +7,16 @@ before the photos, every time (the first time, after a rejection and at a renewa
 there too before they book courts for themselves (ADR-017).
 """
 
+import logging
 from typing import Annotated, Any, Final
 
+import anyio
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartException
+from starlette.requests import ClientDisconnect
 
 from app.api.deps import get_app_config, get_session, get_settings
 from app.auth.dependencies import NO_STORE, SESSION_ENDED_MESSAGE, CurrentUser
@@ -27,9 +30,11 @@ from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.schemas.me import MeResponse
 from app.schemas.terms import AcceptTermsRequest
-from app.services.id_card_images import MAX_FILE_BYTES
+from app.services.id_card_images import DECODE_BUSY_MESSAGE, MAX_FILE_BYTES
 from app.services.me import build_me_response
 from app.services.onboarding import accept_terms, submit_onboarding
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/me", tags=["me"])
 
@@ -141,6 +146,17 @@ UNREADABLE_FORM_MESSAGE: Final = "We couldn't read that form. Please try again."
 # and terms_version that an SPA loaded before migration 0025 still sends (and one repeated field):
 # they are read past and never stored.
 MAX_FORM_FIELDS: Final = 7
+# Uploads in progress at once in this process, from just before the body is read until the
+# answer. Cloud Run runs one Uvicorn process per instance (1 GiB) and sends it up to 80 requests
+# at once. Each upload holds at worst its body, which Starlette spools to /tmp (memory on Cloud
+# Run) up to the body-size middleware's 15 MiB, plus both photos read into memory (2 x 5 MiB)
+# and their WebP copies (2 x 1 MB): about 27 MiB. Eight of them (about 215 MiB), the one decode's
+# 400 MiB budget (services.id_card_images) and the idle process (about 130 MiB) come to about
+# 750 MiB, leaving room for every other request; 16 would come to over 960 MiB. Without a cap,
+# 80 uploads of 9.3 MB at once killed a 1 GiB instance (out of memory, measured on the production
+# image, 25 Dec 2026); with 8 there was no 500, a 318 MB peak, and GET /me still answered.
+MAX_UPLOADS_IN_PROGRESS: Final = 8
+_UPLOAD_SLOTS: Final = anyio.Semaphore(MAX_UPLOADS_IN_PROGRESS, max_value=MAX_UPLOADS_IN_PROGRESS)
 
 
 async def _read_photo(value: object, side: str) -> bytes:
@@ -187,7 +203,9 @@ async def post_onboarding(
     ID queue (``PENDING``). The student must have accepted the current terms first
     (``POST /me/terms``, every time: ``403 TERMS_NOT_ACCEPTED`` while ``GET /me``
     ``terms.must_accept`` is true). ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING``
-    otherwise.
+    otherwise. ``503 SERVICE_UNAVAILABLE`` ("try again in a minute") at once when
+    ``MAX_UPLOADS_IN_PROGRESS`` uploads are already in progress here, before any of the photos is
+    read, or when a photo waits too long for the one decode slot.
     """
     response.headers["Cache-Control"] = NO_STORE
     declared = request.headers.get("content-length", "")
@@ -204,21 +222,37 @@ async def post_onboarding(
     # rollback: nothing is pending (the rate limit committed its own count), and a rollback would
     # expire ``user`` and ``settings``, which are read again below (expire_on_commit=False).
     await session.commit()
+    # An upload slot, taken before the body is read and held until the answer, so the photos in
+    # memory stay within MAX_UPLOADS_IN_PROGRESS uploads. None free: told at once, before the
+    # phone has sent its photos (the decode slot's wait is only for photos already received).
     try:
-        form = await request.form(max_files=2, max_fields=MAX_FORM_FIELDS)
-    except (MultiPartException, StarletteHTTPException):
-        raise ApiError(400, ErrorCode.INVALID_ONBOARDING, UNREADABLE_FORM_MESSAGE) from None
-    try:
-        front = await _read_photo(form.get("front_image"), "front")
-        back = await _read_photo(form.get("back_image"), "back")
-        updated = await submit_onboarding(
-            session,
-            user,
-            storage_root=config.ID_CARD_STORAGE_DIR,
-            consent=form.get("consent") == "true",
-            front=front,
-            back=back,
+        _UPLOAD_SLOTS.acquire_nowait()
+    except anyio.WouldBlock:
+        logger.warning(
+            "ID card photo upload refused: every upload slot is taken",
+            extra={"slots": MAX_UPLOADS_IN_PROGRESS},
         )
+        raise ApiError(503, ErrorCode.SERVICE_UNAVAILABLE, DECODE_BUSY_MESSAGE) from None
+    try:
+        try:
+            form = await request.form(max_files=2, max_fields=MAX_FORM_FIELDS)
+        except (MultiPartException, StarletteHTTPException, ClientDisconnect):
+            # ClientDisconnect: the phone dropped off mid-upload. Nobody reads this answer, but
+            # it is an everyday event, not a server error with a traceback.
+            raise ApiError(400, ErrorCode.INVALID_ONBOARDING, UNREADABLE_FORM_MESSAGE) from None
+        try:
+            front = await _read_photo(form.get("front_image"), "front")
+            back = await _read_photo(form.get("back_image"), "back")
+            updated = await submit_onboarding(
+                session,
+                user,
+                storage_root=config.ID_CARD_STORAGE_DIR,
+                consent=form.get("consent") == "true",
+                front=front,
+                back=back,
+            )
+        finally:
+            await form.close()
+        return await build_me_response(updated, settings, session)
     finally:
-        await form.close()
-    return await build_me_response(updated, settings, session)
+        _UPLOAD_SLOTS.release()

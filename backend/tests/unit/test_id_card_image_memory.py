@@ -409,9 +409,10 @@ def test_the_costliest_one_scan_jpeg_stays_within_budget(tmp_path: Path, mode: s
 @pytest.mark.slow
 @needs_proc
 def test_a_frame_naming_one_component_four_times_costs_almost_nothing(tmp_path: Path) -> None:
-    # Round 2 (b-2): libjpeg gives the copies made-up ids and keeps a full-size coefficient buffer
-    # for a 4-component frame with a 1-component scan, while the walk saw one component and one
-    # scan, a camera layout, and gave it the 50 MP cap.
+    # Round 2 (b-2): libjpeg keeps a frame's components by position and a full-size coefficient
+    # buffer for a 4-component frame with a 1-component scan, while the walk saw one component and
+    # one scan, a camera layout, and gave it the 50 MP cap. Since round 3 three of the components
+    # are in no scan, which makes the file unreadable before Pillow opens it.
     attack = imaging.jpeg_with_component_ids((6399, 6399), (1, 1, 1, 1))
     assert len(attack) < 1_000_000
     delta, outcomes = _peak_above_idle(tmp_path, 1, attack)

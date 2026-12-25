@@ -19,12 +19,16 @@ import anyio
 import pytest
 from PIL import Image
 
+from app.api.v1 import me
 from app.core.errors import ApiError, ErrorCode
+from app.middleware.body_size import ONBOARDING_MAX_BODY_BYTES
 from app.services import id_card_images
 from app.services.id_card_images import (
+    MAX_FILE_BYTES,
     MAX_IMAGE_PIXELS,
     MAX_JPEG_SCANS,
     MAX_LOSSLESS_PIXELS,
+    MAX_OUTPUT_BYTES,
     process_id_card,
     process_id_card_async,
 )
@@ -177,6 +181,25 @@ async def test_the_default_wait_and_two_worst_decodes_fit_hostings_timeout() -> 
     )
     doc = " ".join((id_card_images.__doc__ or "").split())
     assert f"about {WORST_DECODE_SECONDS} s at worst" in doc
+
+
+MIB = 1024 * 1024
+INSTANCE_MEMORY = 1024 * MIB  # Cloud Run's --memory 1Gi (deploy/gcp/deploy.sh)
+DECODE_BUDGET = 400 * MIB  # the one decode at a time (test_id_card_image_memory.py's BUDGET_MIB)
+IDLE_PROCESS = 130 * MIB  # the app imported and created, measured on the test runner
+# The other requests Cloud Run sends the instance at once (up to 80) and Python's heap growth.
+ROOM_FOR_EVERYTHING_ELSE = 256 * MIB
+
+
+def test_the_uploads_in_progress_and_one_decode_fit_the_instance_memory() -> None:
+    """Each upload in progress holds at worst its body, spooled to /tmp (memory on Cloud Run) up
+    to the body-size cap, both photos read into memory and their WebP copies. 80 uploads of
+    9.3 MB at once (Cloud Run's concurrency) killed a 1 GiB instance on 25 Dec 2026."""
+    per_upload = ONBOARDING_MAX_BODY_BYTES + 2 * (MAX_FILE_BYTES + 1) + 2 * MAX_OUTPUT_BYTES
+    uploads = me.MAX_UPLOADS_IN_PROGRESS
+    assert uploads >= 2  # one photo decoding while another upload is received
+    worst = uploads * per_upload + DECODE_BUDGET + IDLE_PROCESS
+    assert worst + ROOM_FOR_EVERYTHING_ELSE <= INSTANCE_MEMORY
 
 
 # --- Round 2: the work of all the scans together ------------------------------------------------
@@ -370,12 +393,15 @@ def test_a_one_scan_jpeg_keeps_the_50_mp_camera_cap_in_every_colour_mode(mode: s
 @pytest.mark.parametrize(
     ("marker", "name"), [(0xC9, "arithmetic"), (0xC3, "lossless"), (0xCA, "arithmetic-progressive")]
 )
-def test_a_jpeg_coded_in_a_way_no_camera_uses_gets_the_16_mp_cap(
+def test_a_jpeg_coded_in_a_way_no_camera_uses_is_refused_before_decoding(
     marker: int, name: str, loads: list[tuple[tuple[int, int], str]]
 ) -> None:
-    data = imaging.jpeg_with_frame_marker(imaging.jpeg_declaring(4000, 4001), marker)
+    """It used to get the 16 MP cap; round 3 (26 Dec 2026) found that an arithmetic-coded one at
+    the scan-work limit still held the decode slot for 14 to 25 s (test_id_card_structure_round3).
+    """
+    data = imaging.jpeg_with_frame_marker(imaging.jpeg_declaring(4000, 4000), marker)
     loads.clear()
-    assert refused(data).message == f"The front photo {TOO_MANY}"
+    assert refused(data).message == f"The front photo {UNREADABLE}"
     assert loads == []
 
 
@@ -579,11 +605,13 @@ def test_a_scan_of_a_component_the_frame_does_not_have_is_refused() -> None:
     assert refused(bytes(source)).message.endswith(UNREADABLE)
 
 
-def test_one_scan_that_leaves_out_a_component_gets_the_16_mp_cap(
+def test_one_scan_that_leaves_out_a_component_is_refused_before_decoding(
     loads: list[tuple[tuple[int, int], str]],
 ) -> None:
     """A colour frame whose only scan holds just its grey component: libjpeg keeps a full-size
-    coefficient buffer for it, so it is not a camera layout."""
+    coefficient buffer for it, so it is not a camera layout, and it used to get the 16 MP cap.
+    Since round 3 (26 Dec 2026) a component in no scan at all makes the file unreadable: libjpeg
+    would decode the others as nothing, in false colours."""
     grey = photo(mode="L")
     sof = _segment(grey, 0xC0)
     components = sof[10:13] + bytes([2, 0x11, 0]) + bytes([3, 0x11, 0])
@@ -593,7 +621,7 @@ def test_one_scan_that_leaves_out_a_component_gets_the_16_mp_cap(
     at = bytes(patched).index(colour_sof)
     patched[at + 5 : at + 9] = (4001).to_bytes(2, "big") + (4000).to_bytes(2, "big")
     loads.clear()
-    assert refused(bytes(patched)).message == f"The front photo {TOO_MANY}"
+    assert refused(bytes(patched)).message == f"The front photo {UNREADABLE}"
     assert loads == []
 
 

@@ -4,6 +4,7 @@ The server refuses a photo whose short side is under 400 px (``MIN_SHORT_SIDE_PI
 photo meant to be accepted is at least 400 px on both sides.
 """
 
+import base64
 import functools
 import io
 import random
@@ -17,6 +18,15 @@ pillow_heif.register_heif_opener()
 
 # Orientation 6 = "rotate 90 degrees clockwise to display"; the GPS block marks sensitive data.
 GPS_MARKER = b"GPS-LOCATION-MARKER"
+
+# A real arithmetic-coded JPEG (SOF9): 480 x 400, grey, 165 bytes, which libjpeg decodes. Made with
+# a port of libjpeg's jcarith.c (round 3 of the ID photo review, 26 Dec 2026); Pillow cannot write
+# one.
+ARITHMETIC_JPEG = base64.b64decode(
+    "/9j/2wBDAAgBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"
+    "AQEBAQEBAQH/yQALCAGQAeABAREA/90ABOpg/9oACAEBAAA/ALp8i/fm2CHWHy3Nn39jlEW+gkqKN4v4gK7Lzc3N"
+    "zc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3NwP/Z"
+)
 
 
 def gradient(size: tuple[int, int], mode: str = "RGB") -> Image.Image:
@@ -189,8 +199,9 @@ def jpeg_with_component_ids(size: tuple[int, int], ids: tuple[int, ...]) -> byte
     """A real grey baseline JPEG of ``size`` whose frame header declares one component per entry
     of ``ids`` (each sampled 1 x 1), its one scan left as it was (component 1 only).
 
-    ``(1, 1, 1, 1)`` names one component four times: libjpeg gives the copies made-up ids, so it
-    sees a 4-component frame with a 1-component scan and keeps a full-size coefficient buffer.
+    ``(1, 1, 1, 1)`` names one component four times: libjpeg keeps a frame's components by
+    position, so it sees a 4-component frame with a 1-component scan and keeps a full-size
+    coefficient buffer, while a dict of the ids saw one component and one scan of it (b-2).
     """
     grey = encode(size, "JPEG", "L", quality=70)
     sof = jpeg_segment(grey, 0xC0)
@@ -199,6 +210,46 @@ def jpeg_with_component_ids(size: tuple[int, int], ids: tuple[int, ...]) -> byte
     header = sof[4:9]  # precision, height, width
     new = b"\xff\xc0" + (8 + 3 * len(ids)).to_bytes(2, "big") + header + bytes([len(ids)])
     return grey.replace(sof, new + components)
+
+
+def jpeg_scanned_component_by_component(size: tuple[int, int], ids: tuple[int, ...]) -> bytes:
+    """A valid multi-scan sequential JPEG: a frame of one component per entry of ``ids`` (each
+    1 x 1, all on the grey quantisation table), then one scan per entry naming that id, each
+    carrying a real grey baseline picture's own scan data (a scan of one 1 x 1 component has the
+    grey picture's layout)."""
+    grey = encode(size, "JPEG", "L", quality=70)
+    sof = jpeg_segment(grey, 0xC0)
+    table = sof[12:13]
+    frame = (
+        b"\xff\xc0"
+        + (8 + 3 * len(ids)).to_bytes(2, "big")
+        + sof[4:9]
+        + bytes([len(ids)])
+        + b"".join(bytes([cid, 0x11]) + table for cid in ids)
+    )
+    sos = jpeg_segment(grey, 0xDA)
+    scan_start = grey.index(sos)
+    scan_data = grey[scan_start + len(sos) : grey.rindex(b"\xff\xd9")]
+    scans = b"".join(sos[:5] + bytes([cid]) + sos[6:] + scan_data for cid in ids)
+    return grey[:scan_start].replace(sof, frame) + scans + b"\xff\xd9"
+
+
+def jpeg_with_repeated_k_id(data: bytes) -> bytes:
+    """A CMYK JPEG whose K component reuses the first component's id, in the frame header and in
+    every scan, as some Adobe software wrote them (libjpeg-turbo decodes these exactly like the
+    file with distinct ids, its ChangeLog 1.2.1)."""
+    out = bytearray(data)
+    first = last = -1
+    for pos, marker in _jpeg_segments(data):
+        if marker in (0xC0, 0xC1, 0xC2):
+            count = out[pos + 9]
+            first, last = out[pos + 10], out[pos + 10 + 3 * (count - 1)]
+            out[pos + 10 + 3 * (count - 1)] = first
+        elif marker == 0xDA:
+            for index in range(out[pos + 4]):
+                if out[pos + 5 + 2 * index] == last:
+                    out[pos + 5 + 2 * index] = first
+    return bytes(out)
 
 
 def png_chunks(data: bytes) -> list[tuple[bytes, bytes]]:
@@ -214,6 +265,17 @@ def png_chunks(data: bytes) -> list[tuple[bytes, bytes]]:
 def png_chunk(kind: bytes, body: bytes) -> bytes:
     """One PNG chunk with its length and a correct CRC."""
     return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def png_with_chunks_after_header(data: bytes, extra: bytes) -> bytes:
+    """``data`` (a PNG) with the whole chunks ``extra`` inserted right after ``IHDR``."""
+    ihdr_end = 8 + 12 + int.from_bytes(data[8:12], "big")
+    return data[:ihdr_end] + extra + data[ihdr_end:]
+
+
+def icc_chunk(profile: bytes, name: bytes = b"icc") -> bytes:
+    """One iCCP chunk: a profile name, the compression method (0) and the deflated profile."""
+    return png_chunk(b"iCCP", name + b"\0\0" + zlib.compress(profile, 9))
 
 
 def png_with_empty_chunks(

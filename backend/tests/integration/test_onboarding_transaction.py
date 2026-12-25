@@ -30,6 +30,7 @@ from fastapi import FastAPI
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import QueuePool
+from starlette.types import ASGIApp
 
 from app.auth.session import CSRF_COOKIE, SESSION_COOKIE, create_session_token, new_csrf_token
 from app.core.config import AppConfig
@@ -77,18 +78,24 @@ def photos() -> dict[str, tuple[str, bytes, str]]:
 
 @asynccontextmanager
 async def pooled_app(
-    config: AppConfig, migrated_engine: AsyncEngine, *, idle_in_transaction_ms: int | None = None
+    config: AppConfig,
+    migrated_engine: AsyncEngine,
+    *,
+    idle_in_transaction_ms: int | None = None,
+    pool_size: int = 1,
+    max_overflow: int = 0,
+    pool_timeout: float = 2,
 ) -> AsyncIterator[tuple[FastAPI, AsyncEngine]]:
-    """The app on a real connection pool of one (no overflow), as ``app.db.session`` builds it
-    but smaller, so a connection held by one request is felt at once by the next."""
+    """The app on a real connection pool, as ``app.db.session`` builds it. By default a pool of
+    one (no overflow), so a connection held by one request is felt at once by the next."""
     server_settings = {}
     if idle_in_transaction_ms is not None:
         server_settings["idle_in_transaction_session_timeout"] = str(idle_in_transaction_ms)
     engine = create_async_engine(
         migrated_engine.url,
-        pool_size=1,
-        max_overflow=0,
-        pool_timeout=2,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
+        pool_timeout=pool_timeout,
         connect_args={"server_settings": server_settings},
     )
     app = create_app(config)
@@ -105,7 +112,7 @@ def checked_out(engine: AsyncEngine) -> int:
     return cast(QueuePool, engine.pool).checkedout()
 
 
-def signed_in(app: FastAPI, config: AppConfig, user_id: uuid.UUID) -> httpx.AsyncClient:
+def signed_in(app: ASGIApp, config: AppConfig, user_id: uuid.UUID) -> httpx.AsyncClient:
     token, jti = create_session_token(user_id, config)
     csrf_token = new_csrf_token(jti, config)
     client = httpx.AsyncClient(

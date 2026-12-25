@@ -190,13 +190,17 @@ def test_a_sound_jpeg_still_reaches_pillow_and_is_accepted(opened: list[str]) ->
 def test_a_frame_header_naming_one_component_twice_is_refused_before_pillow(
     size: tuple[int, int], ids: tuple[int, ...], opened: list[str]
 ) -> None:
+    """Its one scan names component 1 once: the other components are in no scan (round 3 keeps
+    a repeated id itself, as in Adobe CMYK files, test_id_card_structure_round3.py)."""
     data = imaging.jpeg_with_component_ids(size, ids)
     assert refused(data).message == f"The front photo {UNREADABLE}"
     assert opened == []
 
 
 def test_the_same_frame_with_distinct_ids_still_gets_the_16_mp_cap(opened: list[str]) -> None:
-    data = imaging.jpeg_with_component_ids((6399, 6399), (1, 2, 3, 4))
+    """Four components, one scan each (so every component is in a scan): libjpeg's multi-scan
+    mode, which keeps a full-size coefficient buffer."""
+    data = imaging.jpeg_scanned_component_by_component((4001, 4001), (1, 2, 3, 4))
     assert refused(data).message == f"The front photo {TOO_MANY}"
     assert opened == ["JPEG"]
 

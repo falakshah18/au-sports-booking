@@ -16,8 +16,11 @@ The checks, in order, each failing with ``400 INVALID_ID_CARD_FILE``, a message 
    (``_structure_is_sound``; IDPHOTO-0, round 2's b-1 and b-5): a JPEG's markers
    (``_jpeg_layout``: over ``MAX_JPEG_SCANS`` (100) scans, ``MAX_JPEG_MARKERS`` markers or
    ``MAX_JPEG_SKIPPED_BYTES`` of fill and junk, a segment length under 2 or past the end, a
-   second frame header, a component named twice, no scan, no ``FF D9`` end), a PNG's chunks
-   (over ``MAX_PNG_CHUNKS``, a cut chunk or a wrong CRC, no ``IEND``) and a HEIC's top-level
+   second frame header, a marker libjpeg and Pillow do not both read as the walk does, a frame
+   other than baseline, extended or progressive Huffman, a scan naming a component the frame
+   lacks, a component in no scan, no scan, no ``FF D9`` end; round 3), a PNG's chunks (over
+   ``MAX_PNG_CHUNKS``, more than ``MAX_PNG_ICC_PROFILES`` colour profile, a cut chunk or a
+   wrong CRC, no ``IEND``) and a HEIC's top-level
    boxes (over ``MAX_HEIF_BOXES`` before ``meta`` and ``mdat``, a box past the end). libwebp
    reads a WebP's chunks in C;
 4. Pillow opens it as that same format (decoders for other formats are not even tried);
@@ -142,6 +145,10 @@ MAX_JPEG_SKIPPED_BYTES: Final = 65_536
 # most other encoders in 32-64 KiB ones or a single one, and a photo or screenshot has a handful of
 # others (colour profile, EXIF, text). 10,000 still admits 5 MiB of pixels in 512-byte chunks.
 MAX_PNG_CHUNKS: Final = 10_000
+# Colour profiles (iCCP chunks) in one PNG (26 Dec 2026, round 3). Pillow inflates every one, up to
+# 1 MB each with no total cap (its text chunks share a 64 MB cap): 4,971 profiles of 1 KB took
+# about 40 s and were accepted. The PNG specification allows one, and libpng refuses a second.
+MAX_PNG_ICC_PROFILES: Final = 1
 # Top-level boxes of a HEIC up to its ``meta`` and ``mdat`` (b-5): walked in Python, 1.7 s for
 # 650,000 empty ones. A phone writes three (``ftyp``, ``meta``, ``mdat``).
 MAX_HEIF_BOXES: Final = 1000
@@ -322,8 +329,35 @@ class _JpegLayout:
         )
 
 
-# Frame headers (SOFn): C0-CF except DHT (C4), JPG (C8) and DAC (CC).
-_JPEG_FRAMES: Final = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
+# Frame headers we decode: Huffman-coded baseline (SOF0), extended sequential (SOF1) and
+# progressive (SOF2), what cameras, phones and browsers write (26 Dec 2026, round 3). libjpeg
+# refuses hierarchical frames, has no least amount of data per block for arithmetic-coded ones (it
+# decodes every block in full: a 2,772-byte SOF9 file at the scan-work limit held the decode slot
+# for 14 to 25 s and was accepted) and decodes lossless ones sample by sample; no camera writes
+# any of them, so a file with one is unreadable.
+_JPEG_FRAMES: Final = frozenset({0xC0, 0xC1, 0xC2})
+# Components in a frame or a scan: Pillow reads frames of 1, 3 or 4 (grey, colour, CMYK) and
+# libjpeg scans of at most 4. It also keeps matching a scan's ids to the frame's cheap.
+_JPEG_MAX_COMPONENTS: Final = 4
+# Markers without a length that libjpeg and Pillow both pass over: stuffing (FF 00, junk outside a
+# scan), RSTn and SOI.
+_JPEG_MARKERS_WITHOUT_LENGTH: Final = frozenset({0x00, *range(0xD0, 0xD9)})
+# Markers with a length that libjpeg and Pillow both read the same way: the frames above, DHT,
+# DAC, SOS, DQT, DNL, DRI, APPn and COM. Any other is unreadable (round 3): libjpeg refuses JPG
+# (C8), JPGn (F0-FD), DHP, EXP, the reserved markers and other frames, and Pillow refuses TEM.
+# Worse, Pillow reads JPG and JPGn without a length, so a walk that skipped one by its length let
+# Pillow read what it hid: 1.3 million APP15 segments in JPGn bodies, 9 to 13 s in Python before
+# libjpeg refused the file.
+_JPEG_MARKERS_WITH_LENGTH: Final = _JPEG_FRAMES | {
+    0xC4,
+    0xCC,
+    0xDA,
+    0xDB,
+    0xDC,
+    0xDD,
+    *range(0xE0, 0xF0),
+    0xFE,
+}
 
 
 def _blocks(width: int, height: int, sampling: tuple[int, int], most: tuple[int, int]) -> int:
@@ -331,6 +365,22 @@ def _blocks(width: int, height: int, sampling: tuple[int, int], most: tuple[int,
     columns = math.ceil(math.ceil(width * sampling[0] / most[0]) / 8)
     rows = math.ceil(math.ceil(height * sampling[1] / most[1]) / 8)
     return columns * rows
+
+
+def _scan_positions(ids: list[int], components: list[tuple[int, int, int]]) -> list[int] | None:
+    """Which of the frame's components a scan's ids stand for, matched as libjpeg-turbo does:
+    each id to the first component of that id, by position, that the scan has not used yet.
+    ``None`` when an id has none left (libjpeg refuses the scan)."""
+    used: list[int] = []
+    for wanted in ids:
+        position = next(
+            (p for p, (cid, _, _) in enumerate(components) if cid == wanted and p not in used),
+            None,
+        )
+        if position is None:
+            return None
+        used.append(position)
+    return used
 
 
 def _jpeg_layout(data: bytes) -> _JpegLayout:
@@ -342,27 +392,33 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
     bytes between segments are passed over, as libjpeg does. Anything after EOI (a phone's
     trailer, a second MPF picture) is ignored. The walk stops as soon as the file is
     ``excessive`` (too many scans, markers or skipped bytes) or broken (a segment length under 2 or
-    past the end, a second frame header, a component named twice), and the layout then says so:
-    such a file never reaches Pillow.
+    past the end, a second frame header, a marker libjpeg and Pillow do not both read the way the
+    walk does, a frame we do not decode, a scan naming a component the frame lacks), and the layout
+    then says so: such a file never reaches Pillow. A file is broken too when a component of its
+    frame is in no scan at all (libjpeg would decode it as nothing, in false colours).
 
-    A component named twice in the frame header (or in a scan) is broken, not merely odd: libjpeg
-    gives the copies made-up ids, so a frame of one component named four times with its one scan
-    is, to libjpeg, a 4-component frame with a 1-component scan, decoded with a full-size
-    coefficient buffer (430 MiB at 41 MP, b-2), while a dict of the ids saw a camera's one-scan
-    photo. libjpeg added the made-up ids to survive fuzzed files; no camera writes them.
+    The frame's components are kept by position, as libjpeg keeps them, and a scan's ids are
+    matched to them in order (``_scan_positions``): a CMYK file whose K reuses the C id is read
+    like the file with distinct ids (libjpeg-turbo 1.2.1 added this for files some Adobe software
+    wrote). A dict of the ids once saw a frame of one component named four times, with its one
+    scan, as a camera's one-scan photo, while libjpeg saw a 4-component frame with a 1-component
+    scan and kept a full-size coefficient buffer (430 MiB at 41 MP, b-2): only a first scan that
+    covers every component by position gets the camera cap.
 
     Each scan's data is also measured against the least its blocks can take: in a sequential
     Huffman scan every block costs at least 2 bits (its DC code and one AC code, each at least
     1 bit), in a progressive DC scan at least 1 bit. Less data means the scan was cut short (a
     file cut and given a new ``FF D9``, or a 16 x 16 picture claiming a 50 MP frame), which libjpeg
     would quietly fill with grey. Progressive AC scans (whose end-of-band runs can cover thousands
-    of blocks in a few bits), arithmetic-coded and lossless scans have no such bound.
+    of blocks in a few bits) have no such bound; arithmetic-coded and lossless frames, which have
+    none either, are refused (``_JPEG_FRAMES``).
     """
     end = len(data)
     pos = 2  # after SOI, which sniff_format has seen
     frame = 0
     width = height = 0
-    components: dict[int, tuple[int, int]] = {}
+    components: list[tuple[int, int, int]] = []  # (id, horizontal, vertical sampling) by position
+    covered: set[int] = set()  # positions some scan has named
     most = (1, 1)
     scans = markers = skipped = scan_blocks = 0
     first_full = False
@@ -394,7 +450,7 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
             return layout(ends=False)
         marker = data[pos + 1]
         if marker == 0xD9:
-            return layout(ends=True)
+            return layout(ends=True, well_formed=len(covered) == len(components))
         if marker == 0xFF:  # fill bytes before the marker: the last FF of the run is its own
             run = _FILL_BYTES.match(data, pos)
             run_end = run.end() if run else pos + 2
@@ -402,9 +458,11 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
             pos = run_end - 1
             continue
         markers += 1
-        if marker in (0x00, 0x01) or 0xD0 <= marker <= 0xD8:  # no length: stuffing, TEM, RSTn, SOI
+        if marker in _JPEG_MARKERS_WITHOUT_LENGTH:
             pos += 2
             continue
+        if marker not in _JPEG_MARKERS_WITH_LENGTH:  # round 3: unreadable, or read another way
+            return layout(ends=False, well_formed=False)
         if pos + 4 > end:
             return layout(ends=False)
         length = int.from_bytes(data[pos + 2 : pos + 4], "big")
@@ -414,33 +472,33 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
         pos += 2 + length
         if marker in _JPEG_FRAMES:
             count = body[5] if len(body) >= 6 else 0
-            if frame or count == 0 or len(body) < 6 + 3 * count:
+            if frame or not 0 < count <= _JPEG_MAX_COMPONENTS or len(body) < 6 + 3 * count:
                 return layout(ends=False, well_formed=False)
             frame = marker
             height = int.from_bytes(body[1:3], "big")
             width = int.from_bytes(body[3:5], "big")
             for index in range(count):
                 packed = body[7 + 3 * index]
-                components[body[6 + 3 * index]] = (max(1, packed >> 4), max(1, packed & 0x0F))
-            if len(components) != count:  # a component id named twice (b-2)
-                return layout(ends=False, well_formed=False)
-            most = (max(h for h, _ in components.values()), max(v for _, v in components.values()))
+                sampling = (max(1, packed >> 4), max(1, packed & 0x0F))
+                components.append((body[6 + 3 * index], *sampling))
+            most = (max(c[1] for c in components), max(c[2] for c in components))
         elif marker == 0xDA:  # SOS: its components, then the entropy-coded data
             scans += 1
             if scans > MAX_JPEG_SCANS:
                 return layout(ends=False, excessive=True)
             count = body[0] if body else 0
             ids = [body[1 + 2 * index] for index in range(count) if 2 + 2 * index < len(body)]
+            positions = _scan_positions(ids, components)
             if (
                 not frame
-                or count == 0
+                or not 0 < count <= _JPEG_MAX_COMPONENTS
                 or len(ids) != count
-                or len(set(ids)) != count  # a component named twice
-                or not set(ids) <= set(components)
+                or positions is None
             ):
                 return layout(ends=False, well_formed=False)
             if scans == 1:
-                first_full = set(ids) == set(components)
+                first_full = len(positions) == len(components)
+            covered.update(positions)
             spectral_start = body[1 + 2 * count] if len(body) > 1 + 2 * count else 0
             found = _NEXT_JPEG_MARKER.search(data, pos)
             if found is None:
@@ -451,7 +509,7 @@ def _jpeg_layout(data: bytes) -> _JpegLayout:
                 bits_per_block = 1
             else:
                 bits_per_block = 0
-            blocks = sum(_blocks(width, height, components[i], most) for i in set(ids))
+            blocks = sum(_blocks(width, height, components[p][1:], most) for p in positions)
             scan_blocks += blocks
             if (found.start() - pos) * 8 < bits_per_block * blocks:
                 short = True
@@ -525,14 +583,15 @@ def _open(data: bytes, expected: str, side: Side, jpeg: _JpegLayout | None = Non
 
 def _png_is_complete(data: bytes) -> bool:
     """True when every PNG chunk is whole and its CRC is correct, up to and including ``IEND``,
-    and there are at most ``MAX_PNG_CHUNKS`` of them (the walk stops past that).
+    and there are at most ``MAX_PNG_CHUNKS`` of them and ``MAX_PNG_ICC_PROFILES`` colour profiles
+    (the walk stops past either).
 
     Bytes after ``IEND`` are ignored (they never reach the output).
     """
     view = memoryview(data)
     end = len(data)
     pos = 8  # after the signature
-    chunks = 0
+    chunks = profiles = 0
     while pos + 12 <= end:
         chunks += 1
         if chunks > MAX_PNG_CHUNKS:
@@ -544,8 +603,13 @@ def _png_is_complete(data: bytes) -> bool:
         crc = int.from_bytes(view[chunk_end - 4 : chunk_end], "big")
         if zlib.crc32(view[pos + 4 : chunk_end - 4]) != crc:
             return False
-        if data[pos + 4 : pos + 8] == b"IEND":
+        kind = data[pos + 4 : pos + 8]
+        if kind == b"IEND":
             return True
+        if kind == b"iCCP":
+            profiles += 1
+            if profiles > MAX_PNG_ICC_PROFILES:
+                return False
         pos = chunk_end
     return False
 
@@ -705,7 +769,9 @@ def process_id_card(data: bytes, side: Side) -> ProcessedImage:
     if kind is None:
         raise _invalid(side, f"{_name(side)} isn't a photo we can read. {ACCEPTED_TYPES}")
     if kind == "heif":
-        # The browser converts HEIC first; reaching the server means that conversion failed.
+        # The normal path for an iPhone photo: production builds never convert HEIC in the
+        # browser (heic2any needs 'unsafe-eval', which the CSP never allows) and send one of 5 MB
+        # or less as it is. Only ``pnpm dev`` converts it to JPEG first.
         brand = data[8:12].decode("ascii", errors="replace")
         logger.info("Converting a HEIC/HEIF ID card photo on the server", extra={"brand": brand})
 
