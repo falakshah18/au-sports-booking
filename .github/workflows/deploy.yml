@@ -67,8 +67,8 @@ jobs:
       group: deploy-gate-${{ github.run_id }}
       cancel-in-progress: false
     permissions:
-      contents: read # the head of main and the commits before it, and the gate scripts
-      actions: read # the push runs on main, and the list of workflows
+      contents: read # the head of main, the commits before it, the workflow files in it, and the gate scripts
+      actions: read # the push runs on main and their jobs, security's full scans, and the list of workflows
       checks: read # the check runs of the commit
       statuses: read # the combined commit status
     outputs:
