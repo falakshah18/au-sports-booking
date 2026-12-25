@@ -16,6 +16,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Button, VisuallyHidden } from '@/components/ui';
 import { focusMainContent } from '@/components/ui/useFocusTrap';
 import { cn } from '@/lib/cn';
@@ -156,36 +157,67 @@ const INSTRUCTIONS: Record<InstallGuide, { line: ReactNode; hint?: ReactNode }> 
  * height, its gap to the bottom edge and a 12px gap above it, as `--install-card-space` on <html>
  * (the sign-in page and the student and staff layouts pad by it). Layout sizes only, so the
  * slide-in does not change it; measured again when the card, the page's primary action (or the
- * boxes around it) or the window changes size. `onMeasured` gets where that room starts, from the
- * top of the screen, each time.
+ * boxes around it) or the window changes size, and when a primary action turns up after the card
+ * (the sign-in page can render after the card, behind a slow sign-in check: FRONTEND-0).
+ * `onMeasured` gets where that room starts, from the top of the screen, each time, and whether
+ * the check came from the browser (an observer or `resize`) rather than from React's commit.
  */
 function useReservedSpace(
   card: RefObject<HTMLElement | null>,
-  onMeasured: (clearAbove: number) => void,
+  onMeasured: (clearAbove: number, fromBrowser: boolean) => void,
 ) {
   const measured = useEffectEvent(onMeasured);
   useLayoutEffect(() => {
     const element = card.current;
     if (!element) return;
     const root = document.documentElement;
-    const measure = () => {
+    const measure = (fromBrowser: boolean) => {
       const bottom = Number.parseFloat(getComputedStyle(element).bottom) || 0;
       const space = Math.ceil(element.offsetHeight + bottom + GAP_ABOVE_PX);
       root.style.setProperty(INSTALL_CARD_SPACE, `${space}px`);
-      measured(window.innerHeight - space);
+      measured(window.innerHeight - space, fromBrowser);
     };
-    measure();
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
-    observer?.observe(element);
-    // The primary action moves when it, or text above it, changes size (fonts, larger text).
-    for (const action of document.querySelectorAll(`[${KEEP_CLEAR_ATTRIBUTE}]`)) {
-      for (let box: Element | null = action; box && box !== document.body; box = box.parentElement)
-        observer?.observe(box);
-    }
-    window.addEventListener('resize', measure);
+    const remeasure = () => measure(true);
+    const resizes = typeof ResizeObserver === 'function' ? new ResizeObserver(remeasure) : null;
+    resizes?.observe(element);
+    // The primary action moves when it, or text above it, changes size (fonts, larger text): watch
+    // it and every box around it. Returns whether it found one it was not watching yet.
+    const watched = new Set<Element>();
+    const watchActions = () => {
+      let found = false;
+      for (const action of document.querySelectorAll(`[${KEEP_CLEAR_ATTRIBUTE}]`)) {
+        for (let box: Element | null = action; box && box !== document.body;) {
+          if (!watched.has(box)) {
+            watched.add(box);
+            resizes?.observe(box);
+            found = true;
+          }
+          box = box.parentElement;
+        }
+      }
+      return found;
+    };
+    watchActions();
+    measure(false);
+    // A primary action that turns up later (added, or marked): measured at once. MutationObserver
+    // callbacks run as microtasks, before the browser paints.
+    const additions =
+      typeof MutationObserver === 'function'
+        ? new MutationObserver(() => {
+            if (watchActions()) remeasure();
+          })
+        : null;
+    additions?.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [KEEP_CLEAR_ATTRIBUTE],
+    });
+    window.addEventListener('resize', remeasure);
     return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', measure);
+      resizes?.disconnect();
+      additions?.disconnect();
+      window.removeEventListener('resize', remeasure);
       root.style.removeProperty(INSTALL_CARD_SPACE);
     };
   }, [card]);
@@ -225,11 +257,17 @@ export default function InstallSheetPanel({
   // Shown by itself it never covers the page's primary action (LB-1): measured before the first
   // paint, so a card that would is never seen at all.
   const steppedAside = useRef(false);
-  useReservedSpace(panelRef, (clearAbove) => {
+  useReservedSpace(panelRef, (clearAbove, fromBrowser) => {
     const panel = panelRef.current;
     if (!onCovers || steppedAside.current || !panel || !coversKeepClear(panel, clearAbove)) return;
     steppedAside.current = true;
-    onCovers();
+    // From React's commit (as the card appears) the update is already applied before paint. From
+    // the browser (turning the phone, larger text, a button that turns up later) a plain update
+    // would wait for a later task, after a frame painted with the card over the button
+    // (FRONTEND-2): flushSync applies it now, inside the event or observer callback, which the
+    // browser runs before it paints.
+    if (fromBrowser) flushSync(onCovers);
+    else onCovers();
   });
   const shown = useEffectEvent(() => {
     if (!steppedAside.current) onShown?.();

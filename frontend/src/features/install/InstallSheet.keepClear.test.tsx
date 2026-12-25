@@ -300,3 +300,157 @@ describe('the other rules still hold', () => {
     expect(sessionStorage.getItem(SHOWN_THIS_SESSION_KEY)).toBe('1');
   });
 });
+
+/*
+ * Verification of a371e5f2 (25 Dec 2026), FRONTEND-0: the sign-in button's slot can turn up after
+ * the card is already up (an expired session with the session hint still set: the sign-in page
+ * waits for a slow GET /me behind a spinner while the card's 4 s run out). The card must notice it
+ * then, not only the marks that were there when it appeared.
+ */
+describe('a button that turns up after the card (FRONTEND-0)', () => {
+  beforeEach(() => stubDevice(PHONES.iphone));
+
+  it('the slot is added under the card: it steps aside and frees the space', async () => {
+    setLayout(SIDEWAYS);
+    scroller.remove();
+    renderAt('/login');
+    await wait(INSTALL_SHEET_DELAY_MS);
+    // Nothing to keep clear yet (the spinner): it shows.
+    expect(sheet()).toBeInTheDocument();
+    act(() => {
+      document.body.append(scroller);
+    });
+    await wait(0);
+    expect(sheet()).not.toBeInTheDocument();
+    expect(installCardSpace()).toBe('');
+  });
+
+  it('an element already on the page is marked later: it steps aside too', async () => {
+    setLayout(SIDEWAYS);
+    action.removeAttribute(KEEP_CLEAR_ATTRIBUTE);
+    renderAt('/login');
+    await wait(INSTALL_SHEET_DELAY_MS);
+    expect(sheet()).toBeInTheDocument();
+    act(() => action.setAttribute(KEEP_CLEAR_ATTRIBUTE, ''));
+    await wait(0);
+    expect(sheet()).not.toBeInTheDocument();
+  });
+
+  it('a slot that turns up clear of the card (side by side) leaves it up', async () => {
+    setLayout(SIDE_BY_SIDE);
+    scroller.remove();
+    renderAt('/login');
+    await wait(INSTALL_SHEET_DELAY_MS);
+    act(() => {
+      document.body.append(scroller);
+    });
+    await wait(0);
+    expect(sheet()).toBeInTheDocument();
+  });
+
+  it('asked for ("Install the app"), it stays when the slot turns up under it', async () => {
+    setLayout(SIDEWAYS);
+    scroller.remove();
+    renderAt('/login');
+    act(() => requestInstallSheet());
+    await wait(0);
+    act(() => {
+      document.body.append(scroller);
+    });
+    await wait(0);
+    expect(sheet()).toBeInTheDocument();
+  });
+
+  it('stops watching the page once the card is gone', async () => {
+    // Every MutationObserver that watches for the mark, and whether it was let go.
+    const watchers: { disconnected: boolean }[] = [];
+    const Real = globalThis.MutationObserver;
+    globalThis.MutationObserver = class extends Real {
+      entry = { disconnected: false };
+      override observe(target: Node, options?: MutationObserverInit) {
+        if (options?.attributeFilter?.includes(KEEP_CLEAR_ATTRIBUTE)) watchers.push(this.entry);
+        super.observe(target, options);
+      }
+      override disconnect() {
+        this.entry.disconnected = true;
+        super.disconnect();
+      }
+    };
+    try {
+      renderAt('/login');
+      await wait(INSTALL_SHEET_DELAY_MS);
+      expect(sheet()).toBeInTheDocument();
+      expect(watchers).toHaveLength(1);
+      expect(watchers[0].disconnected).toBe(false);
+      fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
+      expect(sheet()).not.toBeInTheDocument();
+      expect(watchers[0].disconnected).toBe(true);
+    } finally {
+      globalThis.MutationObserver = Real;
+    }
+  });
+});
+
+/*
+ * FRONTEND-2: where the card would cover the button after a turn or larger text, it is gone in the
+ * same task as the resize event or the ResizeObserver callback, which the browser runs before it
+ * paints the frame. A normal React update would come in a later task, after a frame painted with
+ * the card over the button. Checked inside the event: nothing else gets to run in between.
+ */
+describe('stepping aside before the browser paints (FRONTEND-2)', () => {
+  beforeEach(() => stubDevice(PHONES.iphone));
+
+  it('turning the phone: gone before the resize event returns', async () => {
+    renderAt('/login');
+    await wait(INSTALL_SHEET_DELAY_MS);
+    expect(sheet()).toBeInTheDocument();
+    setLayout(SIDEWAYS);
+    let shownAfterResize: boolean | undefined;
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+      shownAfterResize = sheet() !== null;
+    });
+    expect(shownAfterResize).toBe(false);
+  });
+
+  it('larger text (a ResizeObserver entry): gone before the callback returns', async () => {
+    const callbacks: ResizeObserverCallback[] = [];
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(callback: ResizeObserverCallback) {
+        callbacks.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+    try {
+      renderAt('/login');
+      await wait(INSTALL_SHEET_DELAY_MS);
+      expect(sheet()).toBeInTheDocument();
+      expect(callbacks.length).toBeGreaterThan(0);
+      setLayout(LARGE_TEXT);
+      let shownAfterCallback: boolean | undefined;
+      act(() => {
+        for (const callback of callbacks) callback([], {} as ResizeObserver);
+        shownAfterCallback = sheet() !== null;
+      });
+      expect(shownAfterCallback).toBe(false);
+    } finally {
+      globalThis.ResizeObserver = real;
+    }
+  });
+
+  it('a slot that turns up under it: gone before the page can paint (a microtask)', async () => {
+    setLayout(SIDEWAYS);
+    scroller.remove();
+    renderAt('/login');
+    await wait(INSTALL_SHEET_DELAY_MS);
+    expect(sheet()).toBeInTheDocument();
+    document.body.append(scroller);
+    // MutationObserver callbacks run as microtasks, before the next task and before any paint.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sheet()).not.toBeInTheDocument();
+  });
+});

@@ -130,6 +130,21 @@ export function clearInstallSheetRequest(): void {
   if (state.requested) update({ requested: false });
 }
 
+/**
+ * The card's own code (a file loaded only when the card is due) could not load: offline before it
+ * was ever cached, or a deploy that no longer has the file. The card is then left out for the rest
+ * of this page's life, so a failed load never repeats on every visit (FRONTEND-15).
+ */
+let cardUnavailable = false;
+
+export function markInstallCardUnavailable(): void {
+  cardUnavailable = true;
+}
+
+export function isInstallCardUnavailable(): boolean {
+  return cardUnavailable;
+}
+
 export function getInstallState(): InstallState {
   return state;
 }
@@ -185,6 +200,7 @@ export function useInstallGuide(): InstallGuide | null {
 export function resetInstallPromptForTests(): void {
   deferred = null;
   state = INITIAL;
+  cardUnavailable = false;
   installMemory.resetMemory();
   for (const listener of listeners) listener();
 }

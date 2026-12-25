@@ -40,14 +40,20 @@ export function StudentLayout() {
             !staff && 'hidden lg:block',
           )}
         >
-          <div className="mx-auto flex h-appbar min-w-0 max-w-6xl items-center gap-6 px-4 lg:h-16 lg:gap-8 lg:px-6 xl:max-w-7xl">
+          {/* At 200% text it stays inside the screen and grows taller (F-06, 25 Dec 2026: 432px on
+              a 393px phone): the logo is a picture, drawn at its own 40px and made smaller beside
+              large text. */}
+          <div className="mx-auto flex min-h-appbar min-w-0 max-w-6xl items-center gap-6 px-4 lg:min-h-16 lg:gap-8 lg:px-6 xl:max-w-7xl">
             {/* min-h-11: a 44 px touch target (#92). aria-label is the only name: no double reading. */}
             <Link
               to="/book"
               aria-label="Ahmedabad University Sports Booking home"
-              className="inline-flex min-h-11 shrink-0 items-center rounded-au"
+              className="inline-flex min-h-11 min-w-0 shrink items-center rounded-au"
             >
-              <Wordmark look="display" />
+              <Wordmark
+                look="display"
+                className="h-[40px]! min-w-0 shrink! object-contain object-left"
+              />
             </Link>
             <nav aria-label="Main" className="hidden self-stretch lg:block">
               <ul className="flex h-full items-stretch gap-7">
@@ -70,7 +76,7 @@ export function StudentLayout() {
                 ))}
               </ul>
             </nav>
-            <div className="ml-auto flex min-w-0 items-center">
+            <div className="ml-auto flex shrink-0 items-center">
               {/* Staff: the account menu (name, email, Sign out) on every width; no student Profile. */}
               <div className={staff ? 'min-w-0' : 'hidden min-w-0 lg:block'}>
                 <UserMenu
@@ -87,9 +93,10 @@ export function StudentLayout() {
           id="main"
           className={cn(
             // Bottom: the tab bar, the home indicator under it (raters, 22 Dec 2026) and 2rem, or
-            // the install card's space while it shows (features/install), whichever is more.
-            // Wider on big screens so the board shows more hours (desktop D01).
-            'mx-auto w-full max-w-6xl flex-1 px-5 pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px))] lg:px-6 lg:pt-10 lg:pb-16 xl:max-w-7xl',
+            // the install card's or a toast's space while one shows (features/install,
+            // useToastSpace), whichever is more. Wider on big screens so the board shows more
+            // hours (desktop D01).
+            'mx-auto w-full max-w-6xl flex-1 px-5 pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px),var(--toast-space,0px))] lg:px-6 lg:pt-10 lg:pb-[max(4rem,var(--toast-space,0px))] xl:max-w-7xl',
             // Phones: the same space above every page's first line (Book's eyebrow, the titles of
             // My bookings and Profile), and clear of the status bar in the installed app.
             staff ? 'pt-5' : 'pt-[max(1.75rem,calc(env(safe-area-inset-top)+0.75rem))]',

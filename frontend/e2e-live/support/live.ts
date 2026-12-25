@@ -479,10 +479,10 @@ export function blockingIssues(report: LayoutReport): LayoutIssue[] {
  * Chrome profile): each fresh Firefox or WebKit context would otherwise install the worker and
  * precache the app shell, about 10 to 20 more requests to production per test that Playwright
  * cannot even see (live run, 25 Dec 2026). Playwright's `serviceWorkers: 'block'` makes
- * `register()` resolve to nothing, which the app reads as a registration and throws on (a page
- * error on every page); a browser that refuses service workers (Firefox private windows) rejects
- * instead, and the app handles that (a console warning, and it works without the worker). So the
- * live `test` makes `register()` reject wherever workers are blocked.
+ * `register()` resolve to nothing; the app handles that since 738f3ddf (a console warning, and it
+ * works without the worker), as it handles a browser that refuses service workers (Firefox private
+ * windows), which rejects instead. The live `test` still makes `register()` reject wherever
+ * workers are blocked, so every engine takes the same, real-browser path.
  */
 export const REFUSE_SERVICE_WORKERS = `
 if (self.ServiceWorkerContainer) {

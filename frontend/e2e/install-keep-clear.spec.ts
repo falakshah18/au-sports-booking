@@ -14,11 +14,14 @@ import { waitForAnimations } from './helpers/a11y';
  * position of the box that scrolls the sign-in page (8px steps), the card's box and the button's
  * box do not overlap, and a tap at the button's centre lands on the button. (The older check in
  * install-popup.spec.ts scrolled the button clear first, which the page's scroll padding always
- * does, so it could not see LB-1.)
+ * does, so it could not see LB-1.) "The button" is the slot the page marks for it
+ * (`data-install-card-keep-clear`, the box the card itself keeps clear), so the checks measure the
+ * same thing whatever fills it, and a page without the mark fails them.
  *
- * Runs with `pnpm e2e:mocks` (the mock button, "Continue with Google (mock)") and `pnpm e2e` (the
- * Docker stack, where Google's script is blocked: the "Loading Google sign-in…" box stands in for
- * the button, in the same place). Chromium stands in for Chrome on Android (a synthetic
+ * Runs with `pnpm e2e:mocks` (the slot holds the mock button, "Continue with Google (mock)") and
+ * `pnpm e2e` (the Docker stack, where Google's script is blocked: the slot holds "Try again", in the
+ * same place; until FRONTEND-1, 25 Dec 2026, the checks looked for Google's own button there, found
+ * none and checked nothing). Chromium stands in for Chrome on Android (a synthetic
  * `beforeinstallprompt`), WebKit for Safari on iOS (no install API: the steps card). Page scripts
  * are functions with the few browser members they use typed locally: the e2e project has no DOM
  * types.
@@ -78,16 +81,25 @@ interface Size {
   text?: string;
   /** It fits below the button here, so it must show by itself (the fix may not just hide it). */
   shows?: boolean;
+  /**
+   * It cannot fit below the button here on any stack (a phone on its side: the button ends lower
+   * than the screen less the card; 200% text: a 366px card), so it must not show by itself.
+   */
+  stepsAside?: boolean;
 }
 
 const SIZES: Size[] = [
-  { name: 'an iPhone 15 Pro on its side', viewport: { width: 734, height: 343 } },
-  { name: 'a Pixel 7 on its side', viewport: { width: 851, height: 393 } },
-  { name: "Playwright's Pixel 7 landscape", viewport: { width: 863, height: 360 } },
+  { name: 'an iPhone 15 Pro on its side', viewport: { width: 734, height: 343 }, stepsAside: true },
+  { name: 'a Pixel 7 on its side', viewport: { width: 851, height: 393 }, stepsAside: true },
+  {
+    name: "Playwright's Pixel 7 landscape",
+    viewport: { width: 863, height: 360 },
+    stepsAside: true,
+  },
   { name: 'the 320px phone', viewport: { width: 320, height: 568 }, shows: true },
   { name: 'a phone', viewport: { width: 390, height: 844 }, shows: true },
   { name: 'a desktop', viewport: { width: 1280, height: 800 }, shows: true },
-  { name: '200% text', viewport: { width: 390, height: 844 }, text: '200%' },
+  { name: '200% text', viewport: { width: 390, height: 844 }, text: '200%', stepsAside: true },
   { name: '130% text on the 320px phone', viewport: { width: 320, height: 568 }, text: '130%' },
   { name: '200% text on a desktop', viewport: { width: 1280, height: 800 }, text: '200%' },
 ];
@@ -156,7 +168,7 @@ function fireInstallEvent(page: Page) {
 }
 
 interface Coverage {
-  /** The sign-in action found on the page (null: none drawn, nothing to check). */
+  /** What fills the marked slot (its button's text), or null: no marked slot drawn on the page. */
   action: string | null;
   /** How far the page's scroll box can scroll. */
   maxScroll: number;
@@ -171,14 +183,9 @@ function coverage(page: Page): Promise<Coverage> {
   return page.evaluate(() => {
     const win = globalThis as unknown as PageWindow;
     const doc = win.document;
-    const buttons = Array.from(doc.querySelectorAll('button'));
-    const action =
-      buttons.find((b) => /Continue with Google/.test(b.textContent ?? '')) ??
-      doc.querySelector('iframe[src*="accounts.google.com/gsi/button"]') ??
-      Array.from(doc.querySelectorAll('main p')).find((p) =>
-        /Loading Google sign-in/.test(p.textContent ?? ''),
-      ) ??
-      null;
+    // The slot the page marks as its primary action: Google's button, the mock button, or "Try
+    // again" where Google's script is blocked (the Docker stack). The box the card keeps clear.
+    const action = doc.querySelector('[data-install-card-keep-clear]');
     if (!action || action.getBoundingClientRect().height === 0) {
       return { action: null, maxScroll: 0, covered: [], tapLandsOnCard: false };
     }
@@ -218,7 +225,7 @@ function coverage(page: Page): Promise<Coverage> {
     }
     box.scrollTop = start;
     return {
-      action: action.id || (action.textContent ?? '').trim().slice(0, 40) || 'iframe',
+      action: (action.textContent ?? '').trim().slice(0, 40) || 'Google button (iframe)',
       maxScroll,
       covered: covered.slice(0, 3),
       tapLandsOnCard,
@@ -228,8 +235,9 @@ function coverage(page: Page): Promise<Coverage> {
 
 async function expectNeverOverTheButton(page: Page) {
   const result = await coverage(page);
-  // The Docker stack blocks Google's script before its stand-in box exists: nothing to check.
-  if (result.action === null) return;
+  // The slot is there whether Google's button loads or not: without it there is nothing the card
+  // keeps clear, so the check itself would be empty.
+  expect(result.action, 'the sign-in page marks its sign-in slot').not.toBeNull();
   expect(result.tapLandsOnCard, 'a tap at the sign-in button lands on the install card').toBe(
     false,
   );
@@ -261,6 +269,8 @@ for (const size of SIZES) {
       : await cardMounted().then(() => card.isVisible());
     if (size.shows)
       expect(shown, 'it fits below the button here, so it shows by itself').toBe(true);
+    if (size.stepsAside)
+      expect(shown, 'it would cover the button here, so it does not show by itself').toBe(false);
     if (shown) await waitForAnimations(page);
     await expectNeverOverTheButton(page);
     if (!shown) return;
@@ -337,18 +347,16 @@ test.describe('iPhone (no install API): "Install the app" still opens the card o
     await expect(card).toBeVisible();
     // Asked for, it may sit over the button: the page keeps room, so the button can still be
     // scrolled clear of it.
-    const google = page.getByRole('button', { name: /Continue with Google/ });
-    if ((await google.count()) > 0) {
-      await google.evaluate((element) =>
-        (element as unknown as { scrollIntoView: (o: object) => void }).scrollIntoView({
-          block: 'nearest',
-        }),
-      );
-      await waitForAnimations(page);
-      const a = (await google.boundingBox())!;
-      const c = (await card.boundingBox())!;
-      expect(a.y + a.height).toBeLessThanOrEqual(c.y + 0.5);
-    }
+    const slot = page.locator('[data-install-card-keep-clear]');
+    await slot.evaluate((element) =>
+      (element as unknown as { scrollIntoView: (o: object) => void }).scrollIntoView({
+        block: 'nearest',
+      }),
+    );
+    await waitForAnimations(page);
+    const a = (await slot.boundingBox())!;
+    const c = (await card.boundingBox())!;
+    expect(a.y + a.height).toBeLessThanOrEqual(c.y + 0.5);
     await card.getByRole('button', { name: 'Close' }).click();
     await expect(card).toBeHidden();
   });

@@ -94,10 +94,12 @@ describe('StudentLayout: room at the bottom (raters, 22 Dec 2026)', () => {
   it('keeps the page clear of the tab bar and the home indicator, or of the install card', () => {
     renderLayout();
     const main = screen.getByRole('main');
-    // The install card (features/install) sets --install-card-space while it shows: the page can
-    // then scroll its last line above the card as well as above the tabs.
+    // The install card (features/install) sets --install-card-space while it shows, and the
+    // toasts --toast-space (useToastSpace, F-10): the page can then scroll its last line above
+    // them as well as above the tabs; on a desktop, 4rem or a toast's space.
     expect(main.className).toContain(
-      'pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px))]',
+      'pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px),var(--toast-space,0px))]',
     );
+    expect(main.className).toContain('lg:pb-[max(4rem,var(--toast-space,0px))]');
   });
 });

@@ -92,7 +92,8 @@ export function StaffLayout() {
             the page instead of taking most of it (raters, 22 Dec 2026: 198 of 256 px). */}
         <header className="on-dark sticky top-0 z-30 bg-au-red pt-[env(safe-area-inset-top)] text-white lg:hidden [@media(max-height:500px)]:static">
           {/* Side padding grows to the safe area of a phone held sideways (the notch side). */}
-          <div className="flex h-appbar items-center gap-3 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">
+          {/* At least 56px; taller with large text, so nothing sticks out of it (F-06). */}
+          <div className="flex min-h-appbar items-center gap-3 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">
             {/* At least a 44 px square (#92); only the mark is drawn next to the page title. */}
             <Link
               to="/admin"
@@ -172,10 +173,11 @@ export function StaffLayout() {
           id="main"
           className={cn(
             // Side padding grows to the safe area of a phone held sideways (notch, rounded corners).
-            // Bottom: the tabs and 2rem, or the install card's space while it shows (features/
-            // install), whichever is more. On a short phone screen the tabs scroll with the page,
-            // so only 2rem; a short desktop window keeps the desktop's padding (max-lg).
-            'pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px))] pl-[max(1.25rem,env(safe-area-inset-left))] max-lg:[@media(max-height:500px)]:pb-[max(2rem,var(--install-card-space,0px))] lg:pt-[calc(4rem+2.5rem)] lg:pr-10 lg:pb-16 lg:pl-[calc(var(--spacing-sidebar)+2.5rem)]',
+            // Bottom: the tabs and 2rem, or the install card's or a toast's space while one shows
+            // (features/install, useToastSpace), whichever is more. On a short phone screen the
+            // tabs scroll with the page, so only 2rem; a short desktop window keeps the desktop's
+            // padding (max-lg).
+            'pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px),var(--toast-space,0px))] pl-[max(1.25rem,env(safe-area-inset-left))] max-lg:[@media(max-height:500px)]:pb-[max(2rem,var(--install-card-space,0px),var(--toast-space,0px))] lg:pt-[calc(4rem+2.5rem)] lg:pr-10 lg:pb-[max(4rem,var(--toast-space,0px))] lg:pl-[calc(var(--spacing-sidebar)+2.5rem)]',
           )}
         >
           <div className="mx-auto max-w-6xl">

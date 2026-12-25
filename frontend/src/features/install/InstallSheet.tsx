@@ -1,9 +1,19 @@
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  Component,
+  lazy,
+  Suspense,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { useLocation } from 'react-router';
 import { useToastsShowing } from '@/components/ui';
 import { installMemory } from './installMemory';
 import {
   clearInstallSheetRequest,
+  isInstallCardUnavailable,
+  markInstallCardUnavailable,
   promptInstall,
   useAppInstalled,
   useInstallGuide,
@@ -12,6 +22,30 @@ import {
 
 // The card itself (copy and icons) loads only when it is about to show.
 const InstallSheetPanel = lazy(() => import('./InstallSheetPanel'));
+
+/**
+ * The card's code failed to load (offline before it was cached, a stale deploy): the page carries
+ * on without the card, never the app's error page (FRONTEND-15). React has already reported the
+ * error; `onFailed` makes sure it is not tried again.
+ */
+class PanelBoundary extends Component<
+  { children: ReactNode; onFailed: () => void },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onFailed();
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 /** The sign-in page: the popup asks on every visit until the app is installed. */
 const SIGN_IN_PATH = '/login';
@@ -89,8 +123,10 @@ function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
   const [closed, setClosed] = useState(false);
   // Shown by itself it would cover the page's primary action (LB-1): away for this visit.
   const [steppedAside, setSteppedAside] = useState(false);
+  // Its code could not load earlier in this page's life: no card, and no new try (FRONTEND-15).
+  const [unavailable, setUnavailable] = useState(isInstallCardUnavailable);
 
-  const variant = installed ? null : canPrompt ? 'prompt' : guide;
+  const variant = installed || unavailable ? null : canPrompt ? 'prompt' : guide;
   const automatic = variant !== null && surface !== null && !usedUp && !closed && !steppedAside;
 
   useEffect(() => {
@@ -119,20 +155,31 @@ function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
     setClosed(true);
   }
 
+  function failed() {
+    markInstallCardUnavailable();
+    clearInstallSheetRequest();
+    // After sign-in this was the session's one ask, as if it had shown: the next home page does not
+    // load it again (also after a reload).
+    if (surface === 'home') installMemory.rememberShown();
+    setUnavailable(true);
+  }
+
   return (
-    <Suspense fallback={null}>
-      <InstallSheetPanel
-        variant={variant}
-        onInstall={install}
-        onClose={close}
-        takeFocus={requested}
-        // Shown by itself it never covers the page's primary action (the sign-in button): where
-        // it would, it steps aside for this visit. Asked for ("Install the app"), it stays.
-        onCovers={requested ? undefined : () => setSteppedAside(true)}
-        // Seen once after sign-in: that was this session's one time (also if it goes unanswered).
-        // Counted once it has really appeared, not when it was due (or stepped aside at once).
-        onShown={surface === 'home' ? () => installMemory.rememberShown() : undefined}
-      />
-    </Suspense>
+    <PanelBoundary onFailed={failed}>
+      <Suspense fallback={null}>
+        <InstallSheetPanel
+          variant={variant}
+          onInstall={install}
+          onClose={close}
+          takeFocus={requested}
+          // Shown by itself it never covers the page's primary action (the sign-in button): where
+          // it would, it steps aside for this visit. Asked for ("Install the app"), it stays.
+          onCovers={requested ? undefined : () => setSteppedAside(true)}
+          // Seen once after sign-in: that was this session's one time (also if it goes unanswered).
+          // Counted once it has really appeared, not when it was due (or stepped aside at once).
+          onShown={surface === 'home' ? () => installMemory.rememberShown() : undefined}
+        />
+      </Suspense>
+    </PanelBoundary>
   );
 }

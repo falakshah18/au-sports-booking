@@ -141,8 +141,9 @@ export default function LoginPage() {
   return (
     // max-lg white ring: the blue one is 2.9:1 on the dark page (WCAG 1.4.11); blue again on the
     // light desktop column.
-    // max-lg scroll padding: a focused link is never left under the install card (WCAG 2.4.11).
-    <div className="relative flex h-dvh flex-col overflow-x-hidden overflow-y-auto bg-signin text-white max-lg:scroll-pb-[var(--install-card-space,0px)] max-lg:[&_:focus-visible]:outline-white lg:grid lg:bg-au-offwhite lg:text-ink lg:grid-cols-[minmax(460px,42%)_1fr] lg:overflow-hidden">
+    // max-lg scroll padding: a focused link is never left under the install card or a toast
+    // (WCAG 2.4.11).
+    <div className="relative flex h-dvh flex-col overflow-x-hidden overflow-y-auto bg-signin text-white max-lg:scroll-pb-[max(var(--install-card-space,0px),var(--toast-space,0px))] max-lg:[&_:focus-visible]:outline-white lg:grid lg:bg-au-offwhite lg:text-ink lg:grid-cols-[minmax(460px,42%)_1fr] lg:overflow-hidden">
       {/* The photo: decorative, nothing written over it on desktop. */}
       <figure
         aria-hidden="true"
@@ -299,8 +300,10 @@ export default function LoginPage() {
           </div>
 
           {/* Help: the official help points, then the sports page, privacy and install. On touch
-            screens every row is 44px tall (each link's hit area fills its row). */}
-          <footer className="relative mx-5 mt-4 flex max-w-[400px] flex-col gap-2 border-t border-white/12 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[0.8125rem] text-white/55 min-[440px]:mx-auto min-[440px]:w-full lg:mx-0 lg:gap-2.5 lg:border-line-strong lg:pt-5 lg:pb-8 lg:text-slate pointer-coarse:gap-0 pointer-coarse:pt-1 pointer-coarse:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            screens every row is 44px tall (each link's hit area fills its row). On a desktop it
+            ends above a toast while one shows (F-10, 25 Dec 2026: "A new version of the app is
+            ready" sat over Privacy): the column's free space takes the difference. */}
+          <footer className="relative mx-5 mt-4 flex max-w-[400px] flex-col gap-2 border-t border-white/12 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[0.8125rem] text-white/55 min-[440px]:mx-auto min-[440px]:w-full lg:mx-0 lg:gap-2.5 lg:border-line-strong lg:pt-5 lg:pb-[max(2rem,var(--toast-space,0px))] lg:text-slate pointer-coarse:gap-0 pointer-coarse:pt-1 pointer-coarse:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
             <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-[18px] gap-y-1 leading-5 pointer-coarse:gap-y-0">
               <dt className="text-white/60 lg:font-semibold lg:text-charcoal pointer-coarse:py-3">
                 Help Desk
@@ -398,14 +401,15 @@ export default function LoginPage() {
         </div>
       </main>
 
-      {/* While the install card shows (features/install), the page's scroll area ends in a space
-          as tall as the card, so the help footer and "Install the app" (and the Google button,
-          when the card was asked for) can all be scrolled above it; nothing on the page moves
-          when it appears. Phones and tablets only: from lg the card sits over the photo. */}
+      {/* While the install card or a toast shows (features/install, layouts/useToastSpace), the
+          page's scroll area ends in a space as tall as it, so the help footer and "Install the
+          app" (and the Google button, when the card was asked for) can all be scrolled above it;
+          nothing on the page moves when it appears. Phones and tablets only: from lg the card
+          sits over the photo and the footer itself ends above a toast. */}
       <div
         aria-hidden="true"
         data-install-card-spacer=""
-        className="h-[var(--install-card-space,0px)] shrink-0 lg:hidden"
+        className="h-[max(var(--install-card-space,0px),var(--toast-space,0px))] shrink-0 lg:hidden"
       />
     </div>
   );
