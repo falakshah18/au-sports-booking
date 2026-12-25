@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi import status as http_status
 from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime
@@ -36,7 +36,13 @@ from app.services import booking_history
 from app.services.booking_overrides import override_booking
 from app.services.manual_booking import manual_book
 from app.services.roster import get_roster
-from app.services.spreadsheets import CSV_TYPE, XLSX_TYPE, attachment
+from app.services.spreadsheets import (
+    CLIENT_CLOSED_REQUEST,
+    CSV_TYPE,
+    XLSX_TYPE,
+    ClientGoneError,
+    attachment,
+)
 from app.services.today_board import get_today_board
 
 router = APIRouter(prefix="/admin/bookings", tags=["admin-bookings"])
@@ -230,6 +236,7 @@ async def read_booking_history(
     user: Annotated[User, Depends(require_permission(Permission.VIEW_HISTORY))],
     session: Annotated[AsyncSession, Depends(get_session)],
     now: Annotated[datetime, Depends(get_now)],
+    request: Request,
     response: Response,
     user_id: Annotated[uuid.UUID | None, Query()] = None,
     sport_id: Annotated[int | None, Query(ge=INT4_MIN, le=INT4_MAX)] = None,
@@ -250,7 +257,7 @@ async def read_booking_history(
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
     format: Annotated[Literal["json", "csv", "xlsx"], Query()] = "json",
-) -> HistoryPage | StreamingResponse:
+) -> HistoryPage | Response:
     """All staff (``VIEW_HISTORY``). No dates means the last 30 days (IST).
 
     Newest start first. ``format=csv`` / ``xlsx`` ignore ``page`` and ``page_size`` and download
@@ -279,7 +286,12 @@ async def read_booking_history(
         return StreamingResponse(
             booking_history.csv_chunks(session, filters), media_type=CSV_TYPE, headers=headers
         )
-    file = await booking_history.xlsx_file(session, filters)
+    try:
+        file = await booking_history.xlsx_file(
+            session, filters, client_gone=request.is_disconnected
+        )
+    except ClientGoneError:
+        return Response(status_code=CLIENT_CLOSED_REQUEST)
     return StreamingResponse(
         booking_history.read_chunks(file), media_type=XLSX_TYPE, headers=headers
     )

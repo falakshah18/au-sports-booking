@@ -3,10 +3,11 @@
 Super admins and Admins (the router checks ``VIEW_AUDIT_LOG``, as for the page). The download has
 every row the page would list for the same filters, newest first, with no paging, capped at
 ``MAX_EXPORT_ROWS`` (``422`` above it, before anything is sent). Rows are read in batches through
-a server-side cursor (``stream_audit_logs``); each batch gets its labels and plain-English
-summaries from ``activity_log.build_items``, the code behind the page, so a row says exactly what
-the page says. CSV streams batch by batch; Excel is written in openpyxl's write-only mode to a
-spooled temporary file and zipped off the event loop.
+a server-side cursor (``stream_audit_logs``); each batch gets its labels
+(``activity_log.resolve_rows``) and then, in a worker thread, its plain-English summaries
+(``activity_log.items_from``), the code behind the page, so a row says exactly what the page says.
+CSV streams batch by batch; Excel is written in openpyxl's write-only mode to a spooled temporary
+file and zipped, both off the event loop.
 
 Every text cell has the control characters XML cannot hold dropped (in CSV too, so both files
 match), then a leading ``'`` when it would start a formula (``app/services/spreadsheets.py``).
@@ -16,13 +17,14 @@ Rows hold names, reasons and redacted ``details``, so nothing here logs them or 
 ``log_export`` writes ids, counts and which filters were used.
 """
 
+import contextlib
 import csv
 import io
 import json
 import logging
 import tempfile
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import date, datetime
 from typing import Any, Final
 
@@ -37,14 +39,18 @@ from app.repositories import audit_logs as audit_repo
 from app.repositories.audit_logs import AuditLogFilters
 from app.schemas.audit_logs import AuditLogItem
 from app.services import spreadsheets
-from app.services.activity_log import DELETED_USER, build_items
+from app.services.activity_log import DELETED_USER, ResolvedRows, items_from, resolve_rows
 from app.services.audit_summaries import ROLE_WORDS
 from app.services.spreadsheets import (
     UTF8_BOM,
+    ClientGone,
+    discarded_on_error,
     escape_cell,
     naive_ist,
+    off_the_loop,
     saved_workbook,
     set_column_widths,
+    stop_if_gone,
     text_cell,
     without_illegal_characters,
 )
@@ -178,11 +184,12 @@ async def count_for_export(session: AsyncSession, filters: AuditLogFilters) -> i
     return total
 
 
-async def _item_batches(
+async def _row_batches(
     session: AsyncSession, filters: AuditLogFilters
-) -> AsyncIterator[list[AuditLogItem]]:
-    async for rows in audit_repo.stream_audit_logs(session, filters):
-        yield await build_items(session, rows)
+) -> AsyncGenerator[ResolvedRows]:
+    async with contextlib.aclosing(audit_repo.stream_audit_logs(session, filters)) as batches:
+        async for rows in batches:
+            yield await resolve_rows(session, rows)
 
 
 async def csv_chunks(session: AsyncSession, filters: AuditLogFilters) -> AsyncIterator[bytes]:
@@ -191,32 +198,49 @@ async def csv_chunks(session: AsyncSession, filters: AuditLogFilters) -> AsyncIt
     writer = csv.writer(buffer)
     buffer.write(UTF8_BOM)
     writer.writerow(COLUMNS)
-    async for items in _item_batches(session, filters):
-        writer.writerows(csv_cells(item) for item in items)
-        yield buffer.getvalue().encode("utf-8")
-        buffer.seek(0)
-        buffer.truncate()
+
+    def write(batch: ResolvedRows) -> None:
+        writer.writerows(csv_cells(item) for item in items_from(batch))
+
+    async with contextlib.aclosing(_row_batches(session, filters)) as batches:
+        async for batch in batches:
+            await off_the_loop(write, batch)
+            yield buffer.getvalue().encode("utf-8")
+            buffer.seek(0)
+            buffer.truncate()
     if tail := buffer.getvalue():  # only the header when nothing matched
         yield tail.encode("utf-8")
 
 
 async def xlsx_file(
-    session: AsyncSession, filters: AuditLogFilters
+    session: AsyncSession, filters: AuditLogFilters, *, client_gone: ClientGone | None = None
 ) -> tempfile.SpooledTemporaryFile[bytes]:
-    """The workbook (one "Activity" sheet, frozen header, auto-filter), rewound for reading."""
+    """The workbook (one "Activity" sheet, frozen header, auto-filter), rewound for reading.
+
+    Raises ``ClientGoneError`` when ``client_gone`` says the download is no longer wanted.
+    """
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet(_SHEET)
     sheet.freeze_panes = "A2"
     set_column_widths(sheet, COLUMN_WIDTHS)
     sheet.append(spreadsheets.bold_header(sheet, COLUMNS))
-    rows = 1
-    async for items in _item_batches(session, filters):
+
+    def append(batch: ResolvedRows) -> int:
+        items = items_from(batch)
         for item in items:
             cell = WriteOnlyCell(sheet, value=naive_ist(item.created_at))
             cell.number_format = "yyyy-mm-dd hh:mm"
             texts = (_fit(text) for text in _plain_texts(item))  # the same cells as xlsx_values
             sheet.append([cell, *(text_cell(sheet, text) for text in texts)])
-            rows += 1
+        return len(items)
+
+    rows = 1
+    with discarded_on_error(workbook):
+        async with contextlib.aclosing(_row_batches(session, filters)) as batches:
+            async for batch in batches:
+                await stop_if_gone(client_gone)
+                rows += await off_the_loop(append, batch)
+        await stop_if_gone(client_gone)  # before the zip
     sheet.auto_filter.ref = f"A1:{chr(ord('A') + len(COLUMNS) - 1)}{rows}"
     return await saved_workbook(workbook)
 

@@ -8,7 +8,7 @@ targets it shows come from ``app/repositories/audit_targets.py``.
 """
 
 import uuid
-from collections.abc import AsyncIterator, Callable, Collection, Mapping
+from collections.abc import AsyncGenerator, Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
@@ -387,7 +387,7 @@ async def list_audit_logs(
 
 async def stream_audit_logs(
     session: AsyncSession, filters: AuditLogFilters
-) -> AsyncIterator[list[AuditLogRow]]:
+) -> AsyncGenerator[list[AuditLogRow]]:
     """Every matching row, newest first, in batches of up to ``STREAM_BATCH`` (the download).
 
     One statement through a server-side cursor, so the whole export reads one snapshot and never

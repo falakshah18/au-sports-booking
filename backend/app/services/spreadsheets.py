@@ -7,13 +7,19 @@ openpyxl in write-only mode. A spreadsheet opens a CSV cell starting with ``=``,
 text (never a formula) and marks a formula-like start "quote prefix" (Excel keeps it text even
 after an edit), with no apostrophe on screen (raters, 22 Dec 2026). XML (so Excel) cannot hold
 most control characters and openpyxl raises on them, so ``xlsx_text`` drops them first.
+
+A download can be 100,000 rows, so both format them with ``off_the_loop``, batch by batch, and
+an Excel file stops being built once ``stop_if_gone`` sees that the client has left.
 """
 
+import contextlib
 import tempfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, cast
 
+import anyio
+import anyio.lowlevel
 import anyio.to_thread
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
@@ -29,17 +35,23 @@ from app.core.time import to_ist
 
 __all__ = [
     "BATCH_ROWS",
+    "CLIENT_CLOSED_REQUEST",
     "CSV_TYPE",
     "UTF8_BOM",
     "XLSX_TYPE",
+    "ClientGone",
+    "ClientGoneError",
     "attachment",
     "bold_header",
+    "discarded_on_error",
     "escape_cell",
     "export_filename",
     "naive_ist",
+    "off_the_loop",
     "read_chunks",
     "saved_workbook",
     "set_column_widths",
+    "stop_if_gone",
     "text_cell",
     "without_illegal_characters",
     "xlsx_text",
@@ -57,6 +69,18 @@ _READ_BYTES: Final = 64 * 1024
 # Never "AU" alone (decisions log): the file says whose it is in full.
 _FILENAME_PREFIX: Final = "ahmedabad-university-sports"
 _BOLD: Final = Font(bold=True)
+# One batch is formatted at a time, as when it ran on the event loop. More threads would not
+# finish sooner (the GIL), only leave the loop a smaller share of it.
+_FORMATTING: Final = anyio.CapacityLimiter(1)
+# nginx's "Client Closed Request": nobody is left to read it, but the access log shows it.
+CLIENT_CLOSED_REQUEST: Final = 499
+
+ClientGone = Callable[[], Awaitable[bool]]
+"""``Request.is_disconnected``."""
+
+
+class ClientGoneError(Exception):
+    """The client left while its file was being built, so the rest is not worth building."""
 
 
 def escape_cell(value: str) -> str:
@@ -148,6 +172,48 @@ def naive_ist(value: datetime) -> datetime:
 def attachment(filename: str) -> str:
     """The ``Content-Disposition`` value of a download (``filename`` is built from safe parts)."""
     return f'attachment; filename="{filename}"'
+
+
+async def off_the_loop[A, T](job: Callable[[A], T], batch: A) -> T:
+    """``job(batch)`` in a worker thread, so other requests are served meanwhile.
+
+    ``batch`` must be plain data: an ``AsyncSession`` and its ORM objects stay on the event loop.
+    A cancelled request waits for the running batch, so nothing is torn down under the thread,
+    and stops right after it.
+    """
+    result = await anyio.to_thread.run_sync(job, batch, limiter=_FORMATTING)
+    # Cancel here, not later inside a database fetch, which would cost the connection.
+    await anyio.lowlevel.checkpoint_if_cancelled()
+    return result
+
+
+async def stop_if_gone(client_gone: ClientGone | None) -> None:
+    """Raise ``ClientGoneError`` once the client has disconnected.
+
+    Needed while a response is still being built: only a response that has started (the CSV
+    stream) is cancelled by the server when its client leaves.
+    """
+    if client_gone is not None and await client_gone():
+        raise ClientGoneError
+
+
+@contextlib.contextmanager
+def discarded_on_error(workbook: Workbook) -> Iterator[None]:
+    """Remove a write-only workbook's temporary sheet files if it is given up before saving.
+
+    openpyxl removes them when it saves. Otherwise they stay until the process exits, and on
+    Cloud Run the temporary directory is memory.
+    """
+    try:
+        yield
+    except BaseException:
+        for sheet in cast("list[WriteOnlyWorksheet]", workbook.worksheets):
+            # openpyxl has no public way to remove the file.
+            if writer := getattr(sheet, "_writer", None):
+                with contextlib.suppress(Exception):  # a half-written row must not hide the error
+                    sheet.close()
+                writer.cleanup()
+        raise
 
 
 async def saved_workbook(workbook: Workbook) -> tempfile.SpooledTemporaryFile[bytes]:

@@ -10,7 +10,7 @@ import uuid
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +22,14 @@ from app.models.enums import AuditAction, AuditTarget
 from app.models.user import User
 from app.schemas.audit_logs import AuditLogList
 from app.services import activity_export, activity_log
-from app.services.spreadsheets import CSV_TYPE, XLSX_TYPE, attachment, read_chunks
+from app.services.spreadsheets import (
+    CLIENT_CLOSED_REQUEST,
+    CSV_TYPE,
+    XLSX_TYPE,
+    ClientGoneError,
+    attachment,
+    read_chunks,
+)
 
 # One object for the router and the handler, so FastAPI runs the permission check once.
 VIEW_AUDIT_LOG = require_permission(Permission.VIEW_AUDIT_LOG)
@@ -56,6 +63,7 @@ MAX_ACTION_TYPES = 100
 async def list_audit_logs(
     user: Annotated[User, Depends(VIEW_AUDIT_LOG)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    request: Request,
     response: Response,
     actor_id: Annotated[uuid.UUID | None, Query()] = None,
     action_type: Annotated[
@@ -78,7 +86,7 @@ async def list_audit_logs(
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 25,
     format: Annotated[Literal["json", "csv", "xlsx"], Query()] = "json",
-) -> AuditLogList | StreamingResponse:
+) -> AuditLogList | Response:
     """Filter by actor, actions (any of the repeated ``action_type``), target, IST date range
     (inclusive) and ``q``. Staff with ``VIEW_AUDIT_LOG`` (Super admins and Admins).
 
@@ -128,5 +136,10 @@ async def list_audit_logs(
         return StreamingResponse(
             activity_export.csv_chunks(session, filters), media_type=CSV_TYPE, headers=headers
         )
-    file = await activity_export.xlsx_file(session, filters)
+    try:
+        file = await activity_export.xlsx_file(
+            session, filters, client_gone=request.is_disconnected
+        )
+    except ClientGoneError:
+        return Response(status_code=CLIENT_CLOSED_REQUEST)
     return StreamingResponse(read_chunks(file), media_type=XLSX_TYPE, headers=headers)
