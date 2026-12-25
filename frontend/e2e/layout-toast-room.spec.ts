@@ -10,9 +10,9 @@ import { expect, test, type Page } from '@playwright/test';
  * Any toast takes the same room. In the mock app the one that lands on the sign-in page is "Your
  * session has ended": signed in on Book a court, the session ends (the app's own event), and the
  * app goes to the sign-in page with that toast; hovering it keeps it up while the page is checked.
- * Runs with `pnpm e2e:mocks` (it needs a mock persona; the scratch run used a config that also
- * matches `layout-*` specs). Page scripts are functions with the few browser members they use
- * typed locally: the e2e project has no DOM types.
+ * Runs with `pnpm e2e:mocks` (it needs a mock persona; playwright.mocks.config.ts matches
+ * `layout-*` specs). Page scripts are functions with the few browser members they use typed
+ * locally: the e2e project has no DOM types.
  */
 const MOCKS = process.env.E2E_MOCKS === '1';
 

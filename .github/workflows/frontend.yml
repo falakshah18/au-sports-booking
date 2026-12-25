@@ -69,3 +69,62 @@ jobs:
         run: pnpm check:dist
       - name: Check the performance budget (JS per route, CSS, fonts)
         run: pnpm check:budget
+
+  e2e-mocks:
+    # Playwright against the dev server's mock backend (playwright.mocks.config.ts): the specs that
+    # need no Docker stack (the install card, 200% text, room under toasts, History, the native date
+    # and time fields). One job per project, side by side: the whole suite took 30 min in one go on
+    # a busy PC (25 Dec 2026). The Docker-stack specs run in the E2E workflow.
+    name: Playwright, mock backend (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: android-chromium
+            browser: chromium
+          - project: iphone-webkit
+            browser: webkit
+          - project: desktop-chromium
+            browser: chromium
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      PROJECT: ${{ matrix.project }}
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies and the project's browser
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps "$BROWSER"
+
+      - name: Run the tests (starts pnpm dev:mocks itself)
+        run: pnpm e2e:mocks --project="$PROJECT"
+
+      - name: Upload the Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-mocks-${{ matrix.project }}
+          path: |
+            frontend/e2e/report/mocks
+            frontend/e2e/test-results
+          retention-days: 7

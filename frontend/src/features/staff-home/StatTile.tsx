@@ -21,7 +21,11 @@ export function StatTile({ icon: Icon, label, value, subtitle, className }: Stat
     <Card
       as="li"
       padding="md"
-      className={cn('row-span-3 grid grid-rows-subgrid content-start gap-0', className)}
+      // min-w-0 and break-words: never wider than its column, whatever the text size.
+      className={cn(
+        'row-span-3 grid min-w-0 grid-rows-subgrid content-start gap-0 break-words',
+        className,
+      )}
     >
       <p className="flex items-start gap-2 self-start text-[0.875rem] text-slate">
         <Icon aria-hidden="true" size={16} strokeWidth={1.75} className="mt-0.5 shrink-0" />

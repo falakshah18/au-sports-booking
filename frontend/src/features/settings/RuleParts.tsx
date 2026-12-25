@@ -96,9 +96,6 @@ export function PillTime({
       className={cn(
         pill,
         'min-w-0 max-w-full border-control px-3 py-1.5',
-        // `:focus-within`: on the AM/PM part Chromium matches neither `:focus` nor
-        // `:focus-visible` on the field, so it had no ring there (QA 25 Dec 2026, F-10).
-        'focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-blue focus-within:outline-solid',
         changed && 'ring-2 ring-gold ring-offset-1',
       )}
     />

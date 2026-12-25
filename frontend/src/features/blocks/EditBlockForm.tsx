@@ -26,7 +26,6 @@ import {
 import { PANEL_ACTIONS } from './BlockPanel';
 import { ClashSummary } from './ClashSummary';
 import { useCheckAgainOnEdit, useDebouncedValue } from './hooks';
-import { NATIVE_FIELD_FOCUS } from './WhenFields';
 import { PartialUpdateError, useBlockUpdatePreview, useUpdateBlocks } from './queries';
 
 export interface EditBlockFormProps {
@@ -225,7 +224,6 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         <Input
           label="Starts"
           type="time"
-          className={NATIVE_FIELD_FOCUS}
           value={start}
           step={rules.granularity * 60}
           onChange={(e) => changed(setStart, e.target.value)}
@@ -234,7 +232,6 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         <Input
           label="Ends"
           type="time"
-          className={NATIVE_FIELD_FOCUS}
           value={end}
           step={rules.granularity * 60}
           onChange={(e) => changed(setEnd, e.target.value)}

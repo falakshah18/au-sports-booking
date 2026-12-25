@@ -118,6 +118,21 @@
     border-radius: 4px;
   }
 
+  /* The browser's own date and time fields: while some of their parts have focus (Chrome's AM/PM,
+     a date's calendar button) the field matches neither :focus nor :focus-visible, so the ring
+     above did not show there (QA 25 Dec 2026, F-10). The same ring on :focus-within, here once for
+     every such field: pages add no ring of their own (nativeFieldFocus.test.ts). */
+  input:is(
+      [type='date'],
+      [type='time'],
+      [type='datetime-local'],
+      [type='month'],
+      [type='week']
+    ):focus-within {
+    outline: 3px solid var(--color-blue);
+    outline-offset: 2px;
+  }
+
   /* Toasts sit above the mobile bottom tabs only on pages that show them (ToastProvider). */
   :root:has([data-bottom-tabs]) {
     --toast-offset: var(--spacing-tabbar);

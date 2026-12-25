@@ -16,6 +16,7 @@ import { useCan, useSession } from '@/auth/useSession';
 import { Banner, Card, PageHeader, Skeleton } from '@/components/ui';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import type { StaffHomeSummary, StartingSoonSlot } from '@/lib/api/types';
+import { cn } from '@/lib/cn';
 import { useLoadFailure } from '@/lib/useLoadFailure';
 import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import {
@@ -39,6 +40,13 @@ import { StatTile } from './StatTile';
 import { TaskCard, type TaskCardProps } from './TaskCard';
 
 /**
+ * The greeting breaks inside a word only where the word alone is wider than the screen: at 200%
+ * text on a 320 px phone "afternoon," is 294 px in a 240 px column, and /admin scrolled sideways
+ * (QA 25 Dec 2026). `overflow-wrap` is inherited, so it reaches the heading from the header.
+ */
+const GREETING_WRAPS = 'break-words';
+
+/**
  * AD01 (Super admin), AD10 (Admin), AM01 (mobile) — Home.
  * Task-first: "Needs you now" cards (each with one button), then today's numbers with plain
  * subtitles and the next hour's games. Every staff role gets the same layout; cards a role can't
@@ -58,7 +66,7 @@ export default function StaffHomePage() {
   if (load.failed) {
     return (
       <>
-        <PageHeader title={`Hello, ${firstName(me.full_name)}`} />
+        <PageHeader className={GREETING_WRAPS} title={`Hello, ${firstName(me.full_name)}`} />
         <Banner
           tone="danger"
           title="We couldn't load today's numbers."
@@ -83,7 +91,7 @@ export default function StaffHomePage() {
     <div className="flex flex-col gap-6 md:gap-8">
       <div>
         <PageHeader
-          className="mb-0 md:mb-0"
+          className={cn('mb-0 md:mb-0', GREETING_WRAPS)}
           title={`${greetingFor(summary.server_time)}, ${firstName(me.full_name)}`}
           subtitle={`${formatDayHeading(summary.server_time)} · Courts open ${hours}`}
         />
@@ -134,12 +142,16 @@ export default function StaffHomePage() {
         )}
       </section>
 
-      <section aria-labelledby="home-right-now">
+      {/* A size container: the tiles' columns follow the room they have in rem, so larger text
+          means fewer columns (media queries do not see the page's text size). */}
+      <section aria-labelledby="home-right-now" className="@container">
         <h2 id="home-right-now" className="mb-3 text-[1.0625rem] font-semibold text-ink">
           Right now
         </h2>
-        {/* Four tiles: four columns from a portrait tablet, two by two on a phone. */}
-        <ul className="grid grid-cols-2 gap-x-3 sm:grid-cols-4 md:gap-x-4">
+        {/* Four tiles: four columns from a portrait tablet (a 640 px screen less its padding is
+            37.5rem), two by two on a phone, one under another when two do not fit (200% text on a
+            phone: the tiles made /admin 415 px wide at 393 and 320 px; QA 25 Dec 2026). */}
+        <ul className="grid grid-cols-1 gap-x-3 @min-[17rem]:grid-cols-2 @min-[37.5rem]:grid-cols-4 md:gap-x-4">
           <StatTile
             icon={LandPlot}
             label="Courts in use"
@@ -244,7 +256,7 @@ function studentsTold(count: number): string {
 function NextHour({ games, start }: { games: StartingSoonSlot[]; start: string }) {
   return (
     <Card as="section" padding="none" aria-labelledby="home-next-hour">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 md:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-line px-4 py-3 md:px-5">
         <h2 id="home-next-hour" className="font-semibold text-ink">
           Next hour
         </h2>
@@ -258,14 +270,17 @@ function NextHour({ games, start }: { games: StartingSoonSlot[]; start: string }
       </div>
       <ul>
         {games.map((game) => (
+          // Wraps where the row is too narrow (200% text on a phone: the time, court and "Booked"
+          // made /admin 415 px wide; QA 25 Dec 2026): the court then goes under the time, and
+          // "Booked" under the court. At normal text it stays one row, down to a 320 px phone.
           <li
             key={game.venue_id}
-            className="flex items-center gap-4 border-b border-line px-4 py-3 last:border-b-0 md:px-5"
+            className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-3 last:border-b-0 md:px-5"
           >
             <time dateTime={start} className="w-20 shrink-0 font-semibold text-ink">
               {formatTime(start)}
             </time>
-            <span className="min-w-0 flex-1 text-ink">
+            <span className="min-w-0 grow basis-20 break-words text-ink">
               {game.sport_name} · {game.venue_name}
             </span>
             <span className="shrink-0 text-[0.9375rem] text-slate">Booked</span>

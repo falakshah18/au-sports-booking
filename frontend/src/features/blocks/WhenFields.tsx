@@ -24,15 +24,6 @@ export interface WhenFieldsProps {
   variant: 'panel' | 'wizard';
 }
 
-/**
- * The focus ring of the browser's own time and date fields, on `:focus-within`: while the AM/PM
- * part of a time field has focus, Chromium matches neither `:focus` nor `:focus-visible` on the
- * field, so it had no ring there (QA 25 Dec 2026, F-10). The same 3 px blue ring as every other
- * control, on every part.
- */
-export const NATIVE_FIELD_FOCUS =
-  'focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-blue focus-within:outline-solid';
-
 /** Question 2 "When?": start / end time, first day, weekly repeat on weekdays until a date. */
 export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFieldsProps) {
   const step = rules.granularity * 60;
@@ -68,7 +59,6 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
       id={WHEN_IDS.firstDay}
       label="First day"
       type="date"
-      className={NATIVE_FIELD_FOCUS}
       value={draft.firstDay}
       min={rules.today}
       onChange={(e) => setFirstDay(e.target.value)}
@@ -81,7 +71,6 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
       id={WHEN_IDS.start}
       label="Starts"
       type="time"
-      className={NATIVE_FIELD_FOCUS}
       value={draft.start}
       step={step}
       onChange={(e) => onChange({ start: e.target.value })}
@@ -93,7 +82,6 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
       id={WHEN_IDS.end}
       label="Ends"
       type="time"
-      className={NATIVE_FIELD_FOCUS}
       value={draft.end}
       step={step}
       onChange={(e) => onChange({ end: e.target.value })}
@@ -165,7 +153,6 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
       id={WHEN_IDS.until}
       label="Until"
       type="date"
-      className={NATIVE_FIELD_FOCUS}
       value={draft.until}
       min={draft.firstDay || rules.today}
       max={maxDay || undefined}

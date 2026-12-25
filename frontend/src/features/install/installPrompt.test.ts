@@ -138,7 +138,15 @@ describe('installPrompt store', () => {
   });
 
   it('starts fresh in every test (setup.ts resets it)', () => {
-    expect(getInstallState()).toEqual({ canPrompt: false, installed: false, requested: false });
+    // The card's try number carries on (a fresh load is a new try); the rest starts over.
+    const { cardAttempt, ...rest } = getInstallState();
+    expect(rest).toEqual({
+      canPrompt: false,
+      installed: false,
+      requested: false,
+      cardUnavailable: false,
+    });
+    expect(cardAttempt).toBeTypeOf('number');
   });
 });
 
@@ -159,7 +167,7 @@ describe('useInstallPrompt / useInstallState', () => {
     act(() => requestInstallSheet());
     expect(result.current.requested).toBe(true);
     fire(new Event('appinstalled'));
-    expect(result.current).toEqual({ canPrompt: false, installed: true, requested: false });
+    expect(result.current).toMatchObject({ canPrompt: false, installed: true, requested: false });
   });
 });
 

@@ -11,19 +11,14 @@ import { renderApp } from '@/test/app';
  * - F-06: "to" and the closing time may shrink to the row (iPhone Safari draws a time field about
  *   410 px wide at 200% text, and the page scrolled sideways).
  * - F-10: the time fields' ring is on `:focus-within` (Chromium matches neither `:focus` nor
- *   `:focus-visible` on the field while its AM/PM part has focus).
+ *   `:focus-visible` on the field while its AM/PM part has focus), from one rule in index.css for
+ *   every native date and time field (src/styles/nativeFieldFocus.test.ts): they stay native time
+ *   fields, with no ring of their own.
  */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => resetDb());
-
-const RING = [
-  'focus-within:outline-3',
-  'focus-within:outline-offset-2',
-  'focus-within:outline-blue',
-  'focus-within:outline-solid',
-];
 
 describe('Booking rules: the opening hours row', () => {
   it('lets "to" and the closing time shrink to the row (F-06)', async () => {
@@ -38,7 +33,9 @@ describe('Booking rules: the opening hours row', () => {
   it('gives both time fields the focus ring on every part (F-10)', async () => {
     renderApp('/admin/settings', { persona: 'super_admin' });
     for (const label of ['Courts are open from', 'Courts close at']) {
-      expect(await screen.findByLabelText(label)).toHaveClass(...RING);
+      const field = await screen.findByLabelText(label);
+      expect(field).toHaveAttribute('type', 'time');
+      expect(field.className).not.toMatch(/focus-within:|outline-(none|hidden|0)\b/);
     }
   });
 });

@@ -40,13 +40,6 @@ import { downloadHistory, useHistory } from './queries';
 /** The API's search bound (api-design.md: `q` at most 100 characters, else 422). */
 const SEARCH_MAX = 100;
 
-/**
- * The date fields' focus ring on `:focus-within`: on some parts of the browser's own date field
- * Chromium matches neither `:focus` nor `:focus-visible`, so it had no ring (QA 25 Dec 2026, F-10).
- */
-const DATE_FOCUS =
-  'focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-blue focus-within:outline-solid';
-
 type StatusFilter = 'all' | 'booked' | 'played' | 'cancelled';
 type RangePreset = 'today' | 'week' | 'last7' | 'month' | 'last30' | 'custom';
 
@@ -368,7 +361,6 @@ export default function HistoryPage() {
             <Input
               label="From"
               type="date"
-              className={DATE_FOCUS}
               value={custom.from}
               max={custom.to || undefined}
               onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
@@ -378,7 +370,6 @@ export default function HistoryPage() {
             <Input
               label="To"
               type="date"
-              className={DATE_FOCUS}
               value={custom.to}
               onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
               aria-invalid={rangeError ? true : undefined}

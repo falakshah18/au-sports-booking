@@ -132,4 +132,24 @@ test.describe('the browser’s own time and date fields', () => {
     expect(blocks.length).toBeGreaterThanOrEqual(3);
     expect(blocks.filter((stop) => !stop?.ring)).toEqual([]);
   });
+
+  // Activity log's From and To were missed when each page added its own ring (QA 25 Dec 2026):
+  // one rule in index.css now covers every date and time field in the app.
+  test('Activity log: every part of the From and To dates shows the focus ring (F-10)', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Keyboard focus: a desktop check');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await openAsSuperAdmin(page, '/admin/audit');
+    await expect(page.getByRole('heading', { name: 'Activity log', level: 1 })).toBeVisible({
+      timeout: 120_000,
+    });
+    const dates = page.getByRole('group', { name: 'Dates' });
+    // From (day, month, year and, in Chrome, its calendar button: the part that had no ring),
+    // then To.
+    const stops = await focusStops(page, dates.getByLabel('From'), 5);
+    expect(new Set(stops.map((stop) => stop?.label)).size, 'From and To were both reached').toBe(2);
+    expect(stops.filter((stop) => !stop?.ring)).toEqual([]);
+  });
 });

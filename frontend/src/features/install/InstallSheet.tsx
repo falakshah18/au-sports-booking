@@ -1,18 +1,21 @@
 import {
   Component,
-  lazy,
   Suspense,
+  use,
   useEffect,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type ReactNode,
 } from 'react';
 import { useLocation } from 'react-router';
 import { useToastsShowing } from '@/components/ui';
+import { ToastContext } from '@/components/ui/toast/toastContext';
 import { installMemory } from './installMemory';
+import { loadInstallSheetPanel } from './loadInstallSheetPanel';
+import type InstallSheetPanelCard from './InstallSheetPanel';
 import {
   clearInstallSheetRequest,
-  isInstallCardUnavailable,
   markInstallCardUnavailable,
   promptInstall,
   useAppInstalled,
@@ -20,13 +23,44 @@ import {
   useInstallState,
 } from './installPrompt';
 
-// The card itself (copy and icons) loads only when it is about to show.
-const InstallSheetPanel = lazy(() => import('./InstallSheetPanel'));
+type PanelModule = { default: typeof InstallSheetPanelCard };
+
+/**
+ * The card itself (copy and icons) loads only when it is about to show, once per try
+ * (InstallState.cardAttempt): a failed load stays failed, so a new try ("Install the app" tapped
+ * after a failure) loads the file afresh. Within a try the load is shared, so a card that has
+ * loaded shows at once on the next page.
+ */
+let panelLoad: { attempt: number; module: Promise<PanelModule> } | null = null;
+
+function loadPanel(attempt: number): Promise<PanelModule> {
+  if (panelLoad?.attempt !== attempt) {
+    panelLoad = { attempt, module: loadInstallSheetPanel() };
+  }
+  return panelLoad.module;
+}
+
+/** Said when "Install the app" was tapped and the card's code still could not load. */
+export const INSTALL_CARD_FAILED_TEXT =
+  "Couldn't load the install steps. Check your connection and try again.";
+const INSTALL_CARD_FAILED_TOAST = 'install-card-failed';
+
+function InstallSheetPanel({
+  attempt,
+  ...props
+}: ComponentProps<PanelModule['default']> & { attempt: number }) {
+  const { default: Panel } = use(loadPanel(attempt));
+  const toast = use(ToastContext);
+  // The card is here: an earlier "Couldn't load the install steps" is no longer true.
+  useEffect(() => toast?.dismiss(INSTALL_CARD_FAILED_TOAST), [toast]);
+  return <Panel {...props} />;
+}
 
 /**
  * The card's code failed to load (offline before it was cached, a stale deploy): the page carries
  * on without the card, never the app's error page (FRONTEND-15). React has already reported the
- * error; `onFailed` makes sure it is not tried again.
+ * error; `onFailed` makes sure it is not tried again by itself (only "Install the app" tries
+ * again, one new boundary per try).
  */
 class PanelBoundary extends Component<
   { children: ReactNode; onFailed: () => void },
@@ -113,7 +147,14 @@ export function InstallSheet() {
 }
 
 function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
-  const { canPrompt, requested } = useInstallState();
+  // cardUnavailable: its code could not load earlier in this page's life; no card, and no new try
+  // by itself (FRONTEND-15). "Install the app" asks: each tap starts a new try (cardAttempt).
+  const {
+    canPrompt,
+    requested,
+    cardUnavailable: unavailable,
+    cardAttempt: attempt,
+  } = useInstallState();
   const installed = useAppInstalled();
   const guide = useInstallGuide();
   const toastsShowing = useToastsShowing();
@@ -123,8 +164,7 @@ function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
   const [closed, setClosed] = useState(false);
   // Shown by itself it would cover the page's primary action (LB-1): away for this visit.
   const [steppedAside, setSteppedAside] = useState(false);
-  // Its code could not load earlier in this page's life: no card, and no new try (FRONTEND-15).
-  const [unavailable, setUnavailable] = useState(isInstallCardUnavailable);
+  const toast = use(ToastContext);
 
   const variant = installed || unavailable ? null : canPrompt ? 'prompt' : guide;
   const automatic = variant !== null && surface !== null && !usedUp && !closed && !steppedAside;
@@ -161,13 +201,23 @@ function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
     // After sign-in this was the session's one ask, as if it had shown: the next home page does not
     // load it again (also after a reload).
     if (surface === 'home') installMemory.rememberShown();
-    setUnavailable(true);
+    // Someone tapped "Install the app": say it did not work, rather than nothing at all. One
+    // message however often they tap (the same id replaces it); like every error toast it stays
+    // until it is dismissed. Shown by itself, the card stays silent.
+    if (requested) {
+      toast?.show({
+        id: INSTALL_CARD_FAILED_TOAST,
+        tone: 'danger',
+        message: INSTALL_CARD_FAILED_TEXT,
+      });
+    }
   }
 
   return (
-    <PanelBoundary onFailed={failed}>
+    <PanelBoundary key={attempt} onFailed={failed}>
       <Suspense fallback={null}>
         <InstallSheetPanel
+          attempt={attempt}
           variant={variant}
           onInstall={install}
           onClose={close}
