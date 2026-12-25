@@ -23,9 +23,10 @@
 #                             on the commit (backend-nightly, the weekly security scan) do not.
 #                           Only the head of main is ever deployed. If main has moved on, a failed
 #                           run or check still fails the gate (exit 1); otherwise, including a run
-#                           that a newer push cancelled (backend, Frontend, security and
-#                           deploy-tools cancel the older commit's runs on main), it stands down
-#                           quietly (deploy=false, exit 0), because the newer commit has its own run.
+#                           that a newer push cancelled (E2E, backend, Frontend, backend-soak and
+#                           deploy-tools cancel the older commit's runs on main; security's push
+#                           runs are never cancelled), it stands down quietly (deploy=false,
+#                           exit 0), because the newer commit has its own run.
 #     Environment: REPO, EVENT, REF, TESTED_SHA, SKIP_GATE ("true" only after
 #     check-skip-gate.sh allowed it), GITHUB_OUTPUT; GATE_POLL_SECONDS (30) and
 #     GATE_TIMEOUT_SECONDS (2400) for the tests. Outputs: deploy, and with deploy=true also sha
@@ -215,8 +216,8 @@ find_full_scan() {
 # secrets_gaps: on a push, security's secrets job scans only that push's commits, so a secret it
 # found on an earlier commit is not found again later. Sets secrets_problems to a line for each
 # earlier push (back to the oldest security push run in the window) that no passed secrets scan
-# covers: its run's secrets job did not pass (failed, or cancelled by the next push before it
-# scanned), or GitHub skipped the push. A full-history scan that passed covers what is in its
+# covers: its run's secrets job did not pass (failed, or cancelled or stopped before it scanned),
+# or GitHub skipped the push. A full-history scan that passed covers what is in its
 # history. Sets secrets_waiting for earlier security runs still going.
 secrets_gaps() {
   local earlier base="" commit key id attempt status result gaps="" line

@@ -605,7 +605,7 @@ expect_output "an earlier push that mentions [skip ci] but ran" "deploy=true"
 # --- gate: security's secrets scan covers only its own push (round 3) ------------------------
 # On a push, the secrets job scans only that push's commits, so a secret found on an earlier
 # commit is not found again on a later one. An earlier security push run whose secrets job did
-# not pass (failed, or cancelled by the next push before it scanned), or a push GitHub skipped,
+# not pass (failed, or cancelled or stopped before it scanned), or a push GitHub skipped,
 # blocks until a full-history scan (weekly or manual) on the commit or before it passes.
 scenario
 runs 1 E2E:completed:success security:completed:success "security:completed:failure:$P"
@@ -617,8 +617,8 @@ expect_no_output "an earlier failed secrets scan" "deploy"
 scenario
 runs 1 E2E:completed:success security:completed:success "security:completed:cancelled:$P"
 gate
-expect_exit "an earlier secrets scan cancelled by the next push" 1
-expect_in_stdout "an earlier secrets scan cancelled by the next push" "security: the secrets scan of the earlier commit $P ended cancelled"
+expect_exit "an earlier secrets scan that was cancelled" 1
+expect_in_stdout "an earlier secrets scan that was cancelled" "security: the secrets scan of the earlier commit $P ended cancelled"
 
 scenario
 runs 1 E2E:completed:success security:completed:success "security:completed:failure:$P::::secrets=success,images (api)=failure"
@@ -783,8 +783,9 @@ expect_exit "time limit while still the head" 1
 expect_in_stdout "time limit while still the head" "::error::Gave up"
 
 # --- gate: a newer commit on main (CI-8, ci-1b) ----------------------------------------------
-# backend, Frontend, security and deploy-tools cancel the older commit's runs when a newer
-# commit is pushed. That commit was superseded, not broken: no red run, no "check failed".
+# E2E, backend, Frontend, backend-soak and deploy-tools cancel the older commit's runs when a
+# newer commit is pushed (security's push runs are never cancelled, but one may be cancelled by
+# hand). That commit was superseded, not broken: no red run, no "check failed".
 scenario
 runs 1 E2E:completed:success security:completed:success backend:completed:cancelled
 main_at 2 "$B"

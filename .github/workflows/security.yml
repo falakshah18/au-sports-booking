@@ -20,9 +20,14 @@ on:
 permissions:
   contents: read
 
+# Pull requests: a newer push to the branch cancels the older run. Pushes to main: each run has a
+# group of its own, so it is never cancelled, nor replaced while it waits. On a push the secrets
+# job scans only that push's commits, and the deploy gate needs every one of those scans
+# (docs/07-operations/ci-cd.md). Weekly and manual runs (full history) do not cancel each other;
+# a newer one may replace one still waiting, and it scans everything that one would have.
 concurrency:
-  group: security-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: security-${{ github.event_name }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:

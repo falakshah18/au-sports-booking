@@ -2,8 +2,9 @@
 # shellcheck disable=SC2016 # the ${{ }} in the patterns is GitHub's expression syntax, not the shell's
 # Structure checks for .github/workflows/deploy.yml that the script tests cannot see: where the
 # concurrency groups are, and that no step of the deploy job runs once it found its commit is no
-# longer the head of main. Run by the actionlint job in security.yml; locally:
-# bash .github/scripts/test-deploy-workflow.sh [path/to/deploy.yml]
+# longer the head of main. Also security.yml's concurrency, which the gate depends on. Run by the
+# actionlint job in security.yml; locally: bash .github/scripts/test-deploy-workflow.sh
+# [path/to/deploy.yml] (security.yml is read from the same directory).
 set -euo pipefail
 
 workflow="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../workflows" && pwd)/deploy.yml}"
@@ -61,6 +62,22 @@ grep -q 'run: bash .github/scripts/deploy-gate.sh wait' <<< "$gate" || fail "no 
 # The skip list is the committed file, not a repository variable anyone with write access can set.
 if grep -q 'DEPLOY_SKIP_GATE_USERS\|SKIP_GATE_USERS:' <<< "$text"; then
   fail "the workflow still passes a skip list from a repository variable"
+fi
+
+# security.yml feeds the gate: on a push, its secrets job scans only that push's commits, so the
+# gate needs every push run's scan (deploy-gate.sh, secrets_gaps). A push run must never be
+# cancelled by a newer one, nor replaced while it waits (GitHub keeps one waiting run per group),
+# so each push run gets a group of its own; only pull request runs cancel older ones. The
+# workflows with paths filters keep cancelling: a newer run tests the whole tree, older code too.
+security_file="$(dirname "$workflow")/security.yml"
+if [ -f "$security_file" ]; then
+  security="$(tr -d '\r' < "$security_file" | awk '/^concurrency:$/ { on = 1; next } on && /^[^ ]/ { exit } on')"
+  grep -qxF "  group: security-\${{ github.event_name }}-\${{ github.event_name == 'push' && github.run_id || github.ref }}" <<< "$security" ||
+    fail "security.yml: a push run shares a concurrency group, so a newer push can cancel or replace it"
+  grep -qxF "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" <<< "$security" ||
+    fail "security.yml: runs other than pull requests cancel each other"
+else
+  fail "no security.yml next to $workflow"
 fi
 
 [ "$failures" -eq 0 ] || { echo "deploy.yml structure: $failures failure(s)" >&2; exit 1; }
