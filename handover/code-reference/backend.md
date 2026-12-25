@@ -1233,7 +1233,7 @@ Schemas for the student booking endpoints (api-design.md "Student Booking").
 | `SlotOut` (class, BaseModel) | One slot of one court: live counts and the caller's own state. | - | services.slot_grid |
 | `VenueSlotsOut` (class, BaseModel) | One active court with its slots in time order. | - | services.slot_grid |
 | `SlotGridOut` (class, BaseModel) | `GET /slots`: the availability grid for one sport and date. | - | api.v1.slots, services.slot_grid |
-| `BookingCreate` (class, BaseModel) | `POST /bookings` body. The client never sends `spot_no`, `user_id` or `booking_date`. | - | api.v1.bookings |
+| `BookingCreate` (class, BaseModel) | `POST /bookings` body. The client never sends `spot_no`, `user_id` or `booking_date`. `companions` is 0 to `MAX_COMPANIONS` (50, every sport; 25 Dec 2026). | - | api.v1.bookings |
 | `BookingCancel` (class, BaseModel) | `POST /bookings/{id}/cancel` body (optional): the student's reason, at most 200 characters. | - | api.v1.bookings |
 | `BookingOut` (class, BaseModel) | One booking plus its slot's counts. | - | api.v1.admin_bookings, api.v1.bookings, schemas.manual_booking, schemas.my_bookings (+3) |
 
@@ -1277,7 +1277,7 @@ Booking history response: `GET /api/v1/admin/bookings/history` (api-design.md; #
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `ManualBookingCreate` (class, BaseModel) | Book one spot for `user_id` in `[start_time, end_time)` on `venue_id`. | - | api.v1.admin_bookings |
+| `ManualBookingCreate` (class, BaseModel) | Book one spot for `user_id` in `[start_time, end_time)` on `venue_id`. `companions` is 0 to `MAX_COMPANIONS` (50), as for `BookingCreate`. | - | api.v1.admin_bookings |
 
 #### `schemas/me.py`
 
@@ -1663,7 +1663,7 @@ Wording helpers shared by every email (#76): dates, slots in IST and the greetin
 | `format_day` | Format a date as `Fri 11 Dec`. | - | services.email.templates |
 | `format_time` | `5:00 PM`: 12-hour clock of `dt` as given (convert to IST first). | - | services.email.templates |
 | `format_slot` | `Fri 11 Dec, 5:00-6:00 PM` (an en dash) in IST; both meridiems across noon or midnight. | - | services.email.templates |
-| `one_line` | Drop control characters (NUL, escape ...), collapse every run of whitespace (line breaks included) to one space and trim, so a value is one line of printable text. | - | services.email.payloads, services.email.templates |
+| `one_line` | Drop control characters (NUL, escape ...) and direction controls (U+202A to U+202E, U+2066 to U+2069; joiners kept, 25 Dec 2026), collapse every run of whitespace (line breaks included) to one space and trim, so a value is one line of printable text. | - | services.email.payloads, services.email.templates |
 | `first_name` | The first word of `full_name` for "Hi …,", or `there` when nothing visible is left. | - | services.email.templates |
 
 #### `services/email/layout.py`

@@ -16,7 +16,7 @@ import { LIVE_URL, REPORT_DIR } from './e2e-live/support/live.ts';
  *
  *   LIVE_URL=https://sportsbooking-ahduni.web.app npx playwright test -c playwright.live.config.ts
  *
- * Load on production: a full run (every project) sends about 960 requests to the site, all but
+ * Load on production: a full run (every project) sends about 940 requests to the site, all but
  * about 30 of them GETs of static files from Firebase Hosting, and well under 100 to the API.
  * Keep it at about 1,000 or fewer: the 25 Dec 2026 run made about 8,000, because every test opened
  * a fresh browser context (a cold cache: about 15 requests a page) and every Firefox and WebKit
@@ -32,7 +32,8 @@ import { LIVE_URL, REPORT_DIR } from './e2e-live/support/live.ts';
  * served with Firebase's cache headers (every request counted by the server, the worker's own
  * included):
  *   http project (api-headers.spec.ts, the 25 Dec live count)  about  70
- *   pages.spec.ts, 15 device projects x 24-28                  about 390
+ *   pages.spec.ts, 14 device projects x 24-28 (without Edge,
+ *     13 projects, about 340)                                  about 365
  *   routes.spec.ts, 3 projects x 105 (each deep link also
  *     fetches its page's code before it is sent to sign-in)    about 315
  *   pwa.spec.ts (worker allowed: Chrome 42, Safari 33,
@@ -40,7 +41,7 @@ import { LIVE_URL, REPORT_DIR } from './e2e-live/support/live.ts';
  *   install.spec.ts (Chrome profile about 40, iOS meta 14)     about  55
  *   a11y.spec.ts keyboard, 2 projects x 12                     about  25
  *   self-check (local pages only)                                     0
- *                                                              about 960
+ *                                                              about 940
  * A new spec or project adds to this: count it here and in docs/04-engineering/testing-strategy.md.
  * One project at a time is cheaper still: desktop-chrome runs the most, about 230; most about 26.
  *

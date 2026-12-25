@@ -132,6 +132,10 @@ their own home.
 | `/admin/audit`         | `view_audit_log`  | `features/audit/AuditPage`                 | Activity log, its CSV / Excel download, and email problems.       |
 | `/admin/more`          | any staff role    | `features/more/MorePage`                   | Mobile menu of the pages that do not fit in the bottom tabs.      |
 
+The earlier addresses `/admin/live`, `/admin/analytics` and `/admin/audit-logs` redirect (a replace)
+to `/admin/today`, `/admin/history` and `/admin/audit`, behind the same staff check (25 Dec 2026,
+docs/02-design/pages.md §3).
+
 Each route has a `handle` object (`layouts/routeHandle.ts`) with the page `title` (used for the
 browser tab title and the staff mobile app bar) and the wireframe screen ids it implements. The tab
 title is written with `useDocumentTitle` (`lib/useDocumentTitle.ts`), which renames index.html's own
@@ -147,16 +151,26 @@ the production app sends `GET /me` on load only when `hasSessionHint()` finds th
 cookie or the `au-sports:signed-in` flag (`lib/api/sessionHint.ts`, `meQueryOptions`); without
 either the visitor is `unauthenticated` at once, with no request (auth.md). The provider keeps the
 flag in step with the session. `signOut()` calls `POST /auth/logout`, clears the query cache and
-the photo draft (memory and IndexedDB, 6.2), and goes to `/login`.
+the photo draft (memory and IndexedDB, 6.2), tells the browser's other tabs (`announceSignedOut`,
+below), and goes to `/login`.
 
-`auth/useSessionEvents.ts` listens to two window events the API client fires:
+`auth/crossTab.ts` (25 Dec 2026, F-07) carries "signed out" between the tabs of one browser:
+`announceSignedOut()` posts `{ type: 'signed-out', tab }` on the BroadcastChannel
+`au-sports:session` and writes a new value to the `localStorage` key `au-sports:signed-out`, whose
+`storage` event reaches browsers without BroadcastChannel; `onSignedOutElsewhere()` listens to both
+(a tab that hears both acts once). Only an explicit Sign out is sent, never a 401. Keep the format
+small: tabs can run different builds for a while after a deploy.
+
+`auth/useSessionEvents.ts` listens to two window events the API client fires, and to the other tabs:
 
 | Event                | Fired on                                                | Reaction                                                                                   |
 | -------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `au:session-expired` | any 401 except `/auth/*` and `GET /me`                  | Clear cached data, set `me` to null, one toast, go to `/login?next=<current path>`.        |
 | `au:access-denied`   | 403 `FORBIDDEN`, `FORBIDDEN_ROLE`, `ACCOUNT_UNVERIFIED` | Re-fetch `GET /me`. First two: toast and go home. `ACCOUNT_UNVERIFIED`: the route guard moves the student on. |
+| Sign out in another tab (`onSignedOutElsewhere`) | that tab's `signOut()` (25 Dec 2026) | The same as `au:session-expired`, at once. |
 
-Repeated events inside 3 seconds are handled once.
+Repeated events inside 3 seconds are handled once. On a 401 a `GET /me` already on its way is
+cancelled, so it cannot put the signed-in pages back.
 
 ### Student stages
 
@@ -186,6 +200,10 @@ open the photos page and is sent back to `/rejected`.
 | `RedirectIfSignedIn` | `/login`               | Signed-in users go to `?next=` (if a safe same-site path, `auth/next.ts`) or home.                     |
 | `RootRedirect`       | `/`                    | Sends the user home.                                                                                   |
 
+Every guard sends the user away with `GuardRedirect` (25 Dec 2026, F-01) rather than
+`<Navigate replace>`: it navigates with `replace`, and goes again when a Back or Forward lands on the
+page it is sending the user away from (a sheet's history entry coming off as the page unmounts
+used to undo the redirect and leave a blank page). A Back to another page is left to that page.
 ### Roles and permissions
 
 There are three roles: `student`, `admin`, `super_admin` (`lib/api/types.ts`). Permissions are the
@@ -404,9 +422,9 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | `DayStrip.tsx`               | Seven day columns ("Today" or the weekday over the date); days outside the booking window are dimmed and say "not open yet". Each day is one `aria-label`; columns at least 2.75rem, the strip scrolls when narrower; the selected day uses `Highlight` in forced colours. |
 | `SportTiles.tsx`             | Sport picker: a row of photo tiles (the University's facility photo, or the sport's mark), each with how many court-hours are free that day. Scrolls sideways on phones, wraps on desktop. Replaces `SportChips`. |
 | `ScrollTrackBar.tsx`, `useScrollMore.ts` | `useScrollTrack` measures a sideways-scrolling row; `ScrollTrackBar` draws the slim AU Red track under it that shows there is more to swipe to (sport tiles and the board). |
-| `CourtsTimesBoard.tsx`       | Courts as rows, hours as columns, one cell per slot with its state in words (Free, Booked, Yours, Closed, Over), on every screen size. Phones scroll it sideways with the court names pinned; hours that are over fold behind "Earlier". `BoardNote` explains closures under it. Replaces the phone hour list (`HourList`). One tab stop (roving tabindex): arrows, Home/End, Ctrl+Home/End, described by a hidden hint; from 768px "Scroll to earlier/later times" buttons beside the track and a right-edge fade while more hours are hidden (23 Dec 2026). From 768px the board reaches 10px left and 6px right past the column, so the rings of "Earlier" and the last hour are not clipped; the first hour has room for its ring beside the pinned names, and a focused cell is not lifted over them (24 Dec 2026). The scroller is `relative`, so it clips the screen-reader words in its cells and they never widen the page (24 Dec 2026). |
+| `CourtsTimesBoard.tsx`       | Courts as rows, hours as columns, one cell per slot with its state in words (Avl, Booked, Yours, Closed, Over; "Free" until ADR-022), on every screen size. Phones scroll it sideways with the court names pinned; hours that are over fold behind "Earlier". `BoardNote` explains closures under it. Replaces the phone hour list (`HourList`). One tab stop (roving tabindex): arrows, Home/End, Ctrl+Home/End, described by a hidden hint; from 768px "Scroll to earlier/later times" buttons beside the track and a right-edge fade while more hours are hidden (23 Dec 2026). From 768px the board reaches 10px left and 6px right past the column, so the rings of "Earlier" and the last hour are not clipped; the first hour has room for its ring beside the pinned names, and a focused cell is not lifted over them (24 Dec 2026). The scroller is `relative`, so it clips the screen-reader words in its cells and they never widen the page (24 Dec 2026). |
 | `SlotCell.tsx`               | One time slot (wraps `SlotButton`) with the deep-link highlight; takes the board's `tabIndex` and `onFocus`. |
-| `ConfirmBookingSheet.tsx`    | "Book this court?" sheet or dialog (`closeOnBack`). An always-mounted `role="status"` says "Booking…"; an error scrolls into view; the photo is hidden under 640px tall. |
+| `ConfirmBookingSheet.tsx`    | "Book this court?" sheet or dialog (`closeOnBack`). An always-mounted `role="status"` says "Booking…"; an error scrolls into view; the photo is hidden under 640px tall. "How many people are coming with you?" holds a whole number from 0 to `MAX_COMPANIONS` (50, `lib/api/types.ts`, the server's cap too; 25 Dec 2026). |
 | `BookingSuccess.tsx`         | "You're in!" screen: the venue photo (hidden under 640px tall), the details, Invite friends, Add to calendar, Done, and "Undo booking until {time}" while `undoUntil` lasts. Back calls `onDone` (`useCloseOnBack`, taking over the confirm sheet's history entry). |
 | `bookingCopy.ts`             | Wording for the confirm sheet and "You're in!": written-out days and the quota sentences. |
 | `calendarFile.ts`            | "Add to calendar": an iCalendar file for one booking, built in the browser.       |
@@ -429,7 +447,7 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | `CancelPanel.tsx`         | Cancel confirmation inside the booking's row ("Keep it" has focus first); closes with a toast when the API says it can no longer be cancelled or staff or a block already cancelled it (`BOOKING_ALREADY_CANCELLED`); a repeat of the student's own cancel answers `200` and gets the usual "Your … booking is cancelled.". The buttons stack under a 17rem container width; `BookingCards` places it across the whole card (`Row`'s `after` slot, `col-span-2`). |
 | `bookingDays.ts`          | Day headings ("Today, Saturday 19 December"), grouping by day, and the "Sports office, 18 Dec" sign-off from `cancelled_at`. |
 | `CancelSpotSheet.tsx`     | Cancel confirmation as a sheet (`closeOnBack`); used by the Book page's desktop rail (`BookingRail`). |
-| `profile/ProfilePage.tsx` | Account details, "How booking works" and where to get help (the University Centre Help Desk number and the Sports Office email). |
+| `profile/ProfilePage.tsx` | Account details, "How booking works" and where to get help (the University Centre Help Desk number and the Sports Office email). When the daily limit (`GET /me/quota/today`) fails to load, its line says "Couldn't load your daily booking limit." with Try again (F-10, 25 Dec 2026). |
 | `profile/bookingRules.ts` | Builds the rule sentences from live settings, quota and sports; no hard-coded numbers. |
 
 ### 6.5 `staff-home` and `more`
@@ -462,7 +480,7 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | --------------------------- | -------------------------------------------------------------------------------- |
 | `VerificationsPage.tsx`     | Desktop: list beside review panel (keys A approve, R reject, arrows to move, only while focus is in the panel). Phone: one waiting student at a time. Loading skeletons, a "Skip to the student under review" link, focus to the next student after a decision (the page heading when none is left), only when focus was lost (`focus.ts`, `focusWasLost`: on `<body>`, on an element that left the page, or on the page heading), list scroll kept on the phone. A decision that lands after the admin moved (a row, Previous or Next, a filter, a search, a page or Select several, counted in `moves`) leaves what they moved to (`stillOpen`, rounds 4 and 5); when no list of students could be loaded the subtitle says "Couldn't check who is waiting". |
 | `QueueList.tsx`             | Search, status chips with counts, student rows.                                  |
-| `ReviewPanel.tsx`           | One waiting student: name, both photos side by side (also on phones), access end date, Approve and Reject. The keys listen on the panel's own `<section>`; **A** commits after `shortcutUndo.ms` (5 s) behind an Undo toast, and flushes on unmount. Its decision bars carry `data-action-bar` (toasts rise above them). |
+| `ReviewPanel.tsx`           | One waiting student: name, both photos side by side (also on phones), access end date, Approve and Reject. The keys listen on the panel's own `<section>`; **A** commits after `shortcutUndo.ms` (5 s) behind an Undo toast, and flushes on unmount and, since 25 Dec 2026, on `pagehide` (a reload or a closed tab): then the `PATCH` starts at once with `keepalive` (`updateUserStatus(..., { keepalive: true })`), so the browser finishes it after the page has gone (F-03). Its decision bars carry `data-action-bar` (toasts rise above them). |
 | `RejectSheet.tsx`           | Reason (quick reasons fill the box with `reasonMessage(reason, allowReupload)`) and whether new photos are allowed; a 300-character counter. |
 | `BulkDecisionPanel.tsx`     | "Select several": approve many at once. There is no bulk reject.                 |
 | `ManagePanel.tsx`           | For students who are not waiting: change end date, revoke access, delete ID photos (Admins and Super admins). |
@@ -478,13 +496,13 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 
 | File                                        | What it does                                                          |
 | ------------------------------------------- | --------------------------------------------------------------------- |
-| `BlocksPage.tsx`                            | "Coming up" cards; desktop side panel or phone wizard; edit sheet. "Show past blocks" says "We couldn't load past blocks" with Try again when the request fails (24 Dec 2026). |
+| `BlocksPage.tsx`                            | "Coming up" cards; desktop side panel or phone wizard; edit sheet. "Show past blocks" says "We couldn't load past blocks" with Try again when the request fails (24 Dec 2026). When `GET /sports` fails, one notice, "We couldn't load the courts" with Try again, takes the form's place; with no open court, "There are no courts to block" (25 Dec 2026). |
 | `NewBlockForm.tsx`                          | Desktop form: courts, when, reason, clash check, one button.          |
 | `NewBlockWizard.tsx`                        | Phone version in three steps.                                         |
 | `useNewBlock.ts`                            | Draft, clash check and save, shared by form and wizard.               |
 | `CourtPicker.tsx`                           | Court chips per sport plus an "All" chip.                             |
 | `WhenFields.tsx`, `whenErrors.ts`           | Time, first day, weekly repeat; error ids for the error summary.      |
-| `ClashSummary.tsx`                          | Shows the clash preview (whose bookings would be cancelled).          |
+| `ClashSummary.tsx`                          | Shows the clash preview (whose bookings would be cancelled). A check that failed on the server's side or got no answer (`checkCanRetry`) has **Try again** ("Still couldn't check."), and `useCheckAgainOnEdit` asks again after the next edit, the reason included; a refusal of the times has none (F-02, 25 Dec 2026). |
 | `EditBlockForm.tsx`, `RemoveBlockSheet.tsx` | Change or remove one day or the whole series. Remove skips rows already removed (`404`) and removes the rest (`removalTargetsFor`, `useDeleteBlocks`); it says "This block was already removed." when this tap removed none, and "Part of this block is removed, but the rest is still blocked." when it stops part way (24 Dec 2026). `scopeOptions` gives each card its choices with the days each acts on: "Only {first day}"; "Every day in this series (N days)" for a series all on one card; and for a split series (`isSplit`: its days are on more than one card) "Every day on this card (N days)" when the card has several days and "The whole series (M days, including K on other cards)". `targetsFor` sends `series` only for "The whole series" or "Every day in this series", else the card's rows one by one, so a day moved on its own changes that day only unless the whole series is picked. Edit starts on `defaultEditChoice` (the card's own days), Remove on its first day, and Remove's button counts the days (round 5). An edit sent court by court that fails part way throws `PartialUpdateError` (`queries.ts`), and the form says "Only part of the block was changed" with the courts changed, not changed and perhaps changed (each with its day on a card of several days, round 4). A failed clash check stays failed while it is checked again by itself (`useLoadFailure`, keyed by the times checked, here and in `useNewBlock`). |
 | `BlockCard.tsx`, `BlockPanel.tsx`           | Card and side-panel shell (the panel scrolls with the page; `PANEL_ACTIONS`: the Cancel / save row sticks to the bottom of the window, SAD-07). `useNewBlock` takes an optional `store` so `BlocksPage` keeps one new-block draft across the panel and the phone wizard. The panel's Escape closes it only when the key comes from inside it and nothing there used it (`defaultPrevented`), so Escape in "Remove this block?" (a portal) or in the account menu (which marks its Escape used) closes only that (round 5); `BlocksPage` keys the Edit panel by block, so closing it returns focus to that block's Edit (24 Dec 2026). |
 | `blockModel.ts`                             | Draft, validation, API body, grouping and wording.                    |
@@ -506,7 +524,7 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | File                                       | What it does                                                                   |
 | ------------------------------------------ | ------------------------------------------------------------------------------ |
 | `history/HistoryPage.tsx`                  | Filters (Status dropdown: Booked, Played, Cancelled), "Show more" paging, export download. A failed "Show more" keeps the rows shown and says it failed ("Still couldn't load more." the second time); a failed refresh keeps the table and the charts (24 Dec 2026). Try again that works moves focus to the first booking's student name (round 5; it was the table). |
-| `history/HistoryCharts.tsx`                | Three charts (bookings per month, use by court, busiest hours). Bars are drawn in HTML; each chart has a text summary and a real table. No chart library is installed. Its Try again moves focus to the charts' heading (24 Dec 2026). |
+| `history/HistoryCharts.tsx`                | Three charts (bookings per month, use by court, busiest hours). Bars are drawn in HTML; each chart has a text summary and a real table. No chart library is installed. Its Try again moves focus to the charts' heading (24 Dec 2026). **Download stats CSV** and **Download stats Excel** save the server's file name, `ahmedabad-university-sports-usage-stats_<from>_<to>` (the fallback without a server name is `ahmedabad-university-sports-usage-stats.<ext>`; `au-sports-…` until 25 Dec 2026). |
 | `history/chartData.ts`                     | Turns analytics numbers into chart series ("under 1%" for a court with bookings that rounds to 0; `peakHours` keeps ties).        |
 | `history/dates.ts`                         | Plain date labels (display only).                                              |
 | `history/queries.ts`                       | `useHistory`, `useAnalytics`, `downloadHistory`.                               |
@@ -540,21 +558,32 @@ once by `RootLayout`; it decides itself where it may show. While it shows, the c
 `--install-card-space` on `<html>` (its height, its gap to the bottom and 12px): `LoginPage` ends its
 scroll area with a spacer that tall (and scroll padding) below lg, its `<main>` growing with its
 content (`grow shrink-0`), and `StudentLayout`, `StaffLayout` and the dev `PersonaSwitcher` keep
-clear of it (`max()` with their usual bottom spacing).
+clear of it (`max()` with their usual bottom spacing). Since 25 Dec 2026 (LB-1), shown by itself
+the card never covers a page's primary action: the page marks it with
+`data-install-card-keep-clear` (`KEEP_CLEAR_ATTRIBUTE`; `LoginPage` marks the slot of Google's
+button), and where the card would cover it, at any scroll position, it does not show by itself or
+steps aside for the visit (`onCovers`). Asked for ("Install the app"), it always opens and stays.
 
 | File                    | What it does                                                                                |
 | ----------------------- | ------------------------------------------------------------------------------------------- |
-| `installPrompt.ts`      | Keeps the browser's `beforeinstallprompt` event (imported early by `main.tsx`, before any page loads) and `appinstalled`. `promptInstall()` opens the browser's install dialog from the tap (the event works once; a second tap gets `unavailable`; a rejected `prompt()` never throws). `useInstallPrompt`, `useInstallGuide`, `requestInstallSheet` (the sign-in footer on an iPhone). `useAppInstalled`: running installed, an install reported or remembered, or `checkInstalledRelatedApps()` (`navigator.getInstalledRelatedApps()` on Chrome and Edge; the manifest lists the app itself under `related_applications`). A new `beforeinstallprompt` forgets a remembered install. |
+| `installPrompt.ts`      | Keeps the browser's `beforeinstallprompt` event (imported early by `main.tsx`, before any page loads) and `appinstalled`. `promptInstall()` opens the browser's install dialog from the tap (the event works once; a second tap gets `unavailable`; a rejected `prompt()` never throws). `useInstallPrompt`, `useInstallGuide`, `requestInstallSheet` (the sign-in footer on an iPhone). `useAppInstalled`: running installed, an install reported or remembered, or `checkInstalledRelatedApps()` (`navigator.getInstalledRelatedApps()` on Chrome and Edge; the manifest lists the app itself under `related_applications`). A new `beforeinstallprompt` forgets a remembered install. `markInstallCardUnavailable` and `isInstallCardUnavailable` (25 Dec 2026, FRONTEND-15): the card's code could not load, so the card is not tried again by itself for the rest of the page's life. |
+| `keepClear.ts`          | `KEEP_CLEAR_ATTRIBUTE` (`data-install-card-keep-clear`), `boxAtTop` (an element's box with every scrolling box around it at 0), `wouldCover` (a card fixed to the bottom covers the action unless the action ends above the space the card keeps free, or the two sit side by side) and `coversKeepClear` (any marked action that is drawn). Scrolling only moves the page up, so measuring with the page at the top covers every scroll position (LB-1, 25 Dec 2026). |
 | `platform.ts`           | `detectPlatform` (iOS incl. iPadOS with a Mac user agent and touch, Android, desktop; Safari, Chrome, Edge, Firefox, Samsung Internet, Opera, in-app browsers such as Instagram, Facebook, WhatsApp and Android WebViews) from words in the user agent, never version numbers. `installGuideFor` picks the written steps; `isRunningInstalled` (display-mode standalone, fullscreen, minimal-ui or window-controls-overlay, `navigator.standalone`, an `android-app://` referrer). |
 | `installMemory.ts`      | `localStorage` `install-app-installed` ("1": the app is installed, so the browser stops asking) and `sessionStorage` `install-prompt-shown-this-session` ("1": shown once after sign-in). Memory for the visit when storage is blocked or full; only "1" counts. iOS limitation: a home-screen app's storage is separate from Safari's, so Safari cannot know. |
-| `InstallSheet.tsx`      | When to show it: on `/login` every visit (the ✕ hides it until the page is opened again) and once per browser session on `/book` or `/admin`; never on other pages, never in the installed app or once installed is known, after the 4 s delay, not while a modal sheet is open (`[aria-modal="true"]`, for example booking a court) and not while a toast is on screen (`useToastsShowing`, for example "A new version of the app is ready"). It steps aside and comes back when those close. Its state is keyed to the page, so each visit to a page starts afresh. |
-| `InstallSheetPanel.tsx` | The card, lazy-loaded only when it shows: fixed at the bottom, 28px corners, a hairline border and a soft shadow, a pill Install button (it sets `--radius-au` for the Buttons inside), no app icon. "Install the app" and one 13px line. Browsers with the install API: "Book faster from your home screen.", **Install** and a round ✕ ("Close", 44px) on the same row, about 74px tall. Otherwise one line with inline icons and at most one short hint, and the ✕ (about 94px). The card is a CSS size container (`@container`): narrower than 18rem (320px at 130% text, 200% text) Install takes a row of its own under the text. Variants: Safari on iPhone and iPad ("Tap Share, then Add to Home Screen." and "No Share button? Tap ··· first."), Chrome and Edge on iOS (Share in the address bar), Firefox, Opera and in-app browsers on iOS (open the page in Safari), in-app browsers on Android (open it in Chrome), Firefox on Android (menu, Install, Add automatically). `useReservedSpace` writes `--install-card-space` (layout sizes, so the slide-in does not change it; `ResizeObserver` and window resizes) and removes it on close. A non-modal dialog (`aria-modal="false"`): shown by itself it takes no focus; asked for with "Install the app" in the sign-in footer it takes focus (`takeFocus`, 24 Dec 2026). Escape closes it; if focus was inside, it goes back to where it came from (the footer button, which focuses itself as it is pressed, so also after a tap in Safari), else to the page heading, without scrolling (24 Dec 2026); safe-area aware, logical sides (mirrors right to left), scrolls inside itself at 200% text. |
+| `InstallSheet.tsx`      | When to show it: on `/login` every visit (the ✕ hides it until the page is opened again) and once per browser session on `/book` or `/admin`; never on other pages, never in the installed app or once installed is known, after the 4 s delay, not while a modal sheet is open (`[aria-modal="true"]`, for example booking a court) and not while a toast is on screen (`useToastsShowing`, for example "A new version of the app is ready"). It steps aside and comes back when those close. Its state is keyed to the page, so each visit to a page starts afresh. Shown by itself, it passes the panel `onCovers`, which steps it aside for the visit (`steppedAside`; it does not come back); asked for, it passes none. After sign-in the session's one ask is used up only once the panel has really appeared (`onShown`). `PanelBoundary` catches a panel whose lazy code fails to load: the page carries on without the card, never the root error page, and `markInstallCardUnavailable` stops a new try (FRONTEND-15). |
+| `InstallSheetPanel.tsx` | The card, lazy-loaded only when it shows: fixed at the bottom, 28px corners, a hairline border and a soft shadow, a pill Install button (it sets `--radius-au` for the Buttons inside), no app icon. "Install the app" and one 13px line. Browsers with the install API: "Book faster from your home screen.", **Install** and a round ✕ ("Close", 44px) on the same row, about 74px tall. Otherwise one line with inline icons and at most one short hint, and the ✕ (about 94px). The card is a CSS size container (`@container`): narrower than 18rem (320px at 130% text, 200% text) Install takes a row of its own under the text. Variants: Safari on iPhone and iPad ("Tap Share, then Add to Home Screen." and "No Share button? Tap ··· first."), Chrome and Edge on iOS (Share in the address bar), Firefox, Opera and in-app browsers on iOS (open the page in Safari), in-app browsers on Android (open it in Chrome), Firefox on Android (menu, Install, Add automatically). `useReservedSpace` writes `--install-card-space` (layout sizes, so the slide-in does not change it; `ResizeObserver` and window resizes) and removes it on close; since 25 Dec 2026 it also watches each marked primary action and every box around it, and a `MutationObserver` catches an action added or marked after the card (the sign-in page can render behind a slow `GET /me`, FRONTEND-0). Each measurement runs `coversKeepClear`; a card shown by itself that would cover the action calls `onCovers`, inside `flushSync` when the check came from the browser (an observer or `resize`), so it is gone before the next paint (FRONTEND-2). A non-modal dialog (`aria-modal="false"`): shown by itself it takes no focus; asked for with "Install the app" in the sign-in footer it takes focus (`takeFocus`, 24 Dec 2026). Escape closes it; if focus was inside, it goes back to where it came from (the footer button, which focuses itself as it is pressed, so also after a tap in Safari), else to the page heading, without scrolling (24 Dec 2026); safe-area aware, logical sides (mirrors right to left), scrolls inside itself at 200% text. |
 
 Tests: `src/features/install/*.test.ts(x)` (user-agent table, standalone, the memory with blocked
 and full storage, the manifest, the store, the popup on each platform and page, an attacks file)
 and `installSheet.integration.test.tsx` (the whole app); `e2e/install-popup.spec.ts` in a real
 Chromium and WebKit, and `e2e/install-footer-focus.spec.ts` (WebKit: the card asked for from the
-footer takes focus and gives it back). Other Playwright specs start as a visitor who already has the app
+footer takes focus and gives it back). Since 25 Dec 2026: `keepClear.test.ts`,
+`InstallSheet.keepClear.test.tsx` (sideways, 200% text, a button below the screen, turning the
+phone, larger text, a button that turns up after the card, gone before the browser paints) and
+`InstallSheet.chunkFails.test.tsx` (the card's code fails to load); `e2e/install-keep-clear.spec.ts`
+(the card never covers the marked slot at any scroll position, at 734 x 343 to 1280 x 800, 130% and
+200% text, turning the phone) and `e2e/install-login-footer-room.spec.ts` (WebKit: the footer scrolls
+clear of the card). Other Playwright specs start as a visitor who already has the app
 (`e2e/helpers/test.ts`), so the popup never covers what they click.
 
 ## 7. Shared code
@@ -563,7 +592,7 @@ footer takes focus and gives it back). Other Playwright specs start as a visitor
 
 | File                                 | What it does                                                            |
 | ------------------------------------ | ----------------------------------------------------------------------- |
-| `FullPageError.tsx`                  | Whole-page error with a retry button.                                   |
+| `FullPageError.tsx`                  | Whole-page error with a retry button. When the server never answered (status 0: offline, a dropped connection, a timeout) it also retries once on each `online` event (F-08, 25 Dec 2026); an error the server answered waits for Try again. |
 | `NoAccess.tsx`                       | "You don't have access to this page".                                   |
 | `RoleTag.tsx`, `StaffBookingTag.tsx` | Role tag; "Staff" tag on a staff member's own booking.                  |
 | `BackLink.tsx`                       | "Back" for `/terms` and `/privacy` (22 Dec 2026): a real link to `fallback` that goes back in history instead when the person came from another page of the app (navigation `PUSH`, or `history.state.idx > 0`); a modified click (new tab) keeps the link. |
@@ -597,7 +626,8 @@ showed; "try again" works at once) (raters, 22 Dec 2026: a double tap sent write
 
 | File                                       | What it does                                                                        |
 | ------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `RootLayout.tsx`                           | Wraps every route: `SessionProvider`, page title, skip link, route announcer, scroll restoration, the install popup (6.12), dev persona switcher. |
+| `RootLayout.tsx`                           | Wraps every route: `SessionProvider`, page title, skip link, route announcer, scroll restoration, the install popup (6.12), the room pages keep under toasts (`useToastSpace`), dev persona switcher. |
+| `useToastSpace.ts`                         | While a toast shows outside a sheet, writes `--toast-space` on `<html>` (from the top of the highest toast to the bottom of the screen, plus 12px; removed when none shows), as the install card writes `--install-card-space`. `LoginPage` and the onboarding, student and staff layouts pad their ends by it, so every link can be scrolled clear of a toast (F-10, 25 Dec 2026). |
 | `StudentLayout.tsx`                        | Student shell: app bar and bottom tabs on phones, top bar with links on desktop. Staff who book use it too. |
 | `OnboardingLayout.tsx`                     | Shell for onboarding, status pages and `/terms`: title bar, step progress, back button. |
 | `StaffLayout.tsx`                          | Staff shell in the AU Native look: AU Red top bar with the logo and role tag, and a permission-filtered sidebar in three groups (desktop); AU Red app bar with the University's mark and bottom tabs (phone). The sidebar scrolls with CSS scroll shadows (`SCROLL_SHADOWS`) and keeps the current page in view; side padding uses `max(…, env(safe-area-inset-*))`; the app bar and tabs are static below 500 px of height. |
@@ -758,7 +788,7 @@ From `frontend/package.json`. Run with `pnpm <name>`.
 | `test`         | `vitest run`                          | Unit and page tests once.                                                       |
 | `test:watch`   | `vitest`                              | The same, watching files.                                                       |
 | `e2e`          | `playwright test`                     | Browser tests against the Docker stack.                                         |
-| `e2e:mocks`    | `playwright test -c playwright.mocks.config.ts` | `e2e/install-popup.spec.ts`, `e2e/install-footer-focus.spec.ts`, `e2e/history-table-wrap.spec.ts` and `e2e/history-book-back.spec.ts` against `pnpm dev:mocks` (no Docker): an Android phone (Chromium) and an iPhone 16 (WebKit). Starts the dev server unless one runs on 5173. |
+| `e2e:mocks`    | `playwright test -c playwright.mocks.config.ts` | The `install-*` and `history-*` specs (`install-popup`, `install-footer-focus`, `install-keep-clear`, `install-login-footer-room`, `history-table-wrap`, `history-book-back`, `history-session-ends-on-book`) against `pnpm dev:mocks` (no Docker): an Android phone (Chromium) and an iPhone 16 (WebKit). Starts the dev server unless one runs on 5173. |
 | `e2e:up`       | `node e2e/stack.ts up`                | `docker compose up -d --build --wait` for the e2e stack, clock moved back to at most noon IST. |
 | `e2e:down`     | `node e2e/stack.ts down`              | `docker compose down -v` for the e2e stack.                                     |
 | `format`       | `prettier --write .`                  | Format all files.                                                               |
@@ -807,27 +837,43 @@ Specs in `e2e/`: `a11y` (axe on every route, role and state), `sign-in-google-sc
 `student-books-court`, `student-reads-terms`, `staff-books-own-court`, `staff-cancels-booking`,
 `staff-checks-ids`, `super-admin-blocks-court`, `super-admin-publishes-privacy`,
 `super-admin-repeating-block`, `super-admin-retries-email`, `super-admin-sets-up-sports`,
-`pwa-service-worker`, `university-name`, `install-popup` and `install-footer-focus` (both also run
-without the stack: `pnpm e2e:mocks`), and `history-table-wrap` and `history-book-back` (only with
-`pnpm e2e:mocks`: no Docker project matches them). Helpers are in `e2e/helpers/` (API, auth,
+`pwa-service-worker`, `university-name` (since 25 Dec 2026 also the names of downloaded files),
+`super-admin-native-fields` (25 Dec 2026: the native time and date fields at 200% text and their
+focus ring), `install-popup`, `install-footer-focus`, `install-keep-clear` and
+`install-login-footer-room` (all four also run without the stack: `pnpm e2e:mocks`), and
+`history-table-wrap`, `history-book-back` and `history-session-ends-on-book` (only with
+`pnpm e2e:mocks`: no Docker project matches them). `layout-text-zoom` and `layout-toast-room`
+(25 Dec 2026: 200% text on phones, room under toasts) need mock personas and are written for
+`pnpm e2e:mocks`. Helpers are in `e2e/helpers/` (API, auth,
 fixtures, mail catcher, outbox, axe). `e2e/fixtures/` holds two sample ID photos.
 
 `pnpm e2e:mocks` (`playwright.mocks.config.ts`, which matches `install-*` and `history-*` specs) runs
-`install-popup`, `install-footer-focus` (WebKit only), `history-table-wrap` and `history-book-back`
-(Book a court and Back: the Book tab on "You're in!", a reload with the Invite sheet open) against
-`pnpm dev:mocks`: `android-chromium` (Pixel 7) and `iphone-webkit` (iPhone 16), one worker; the
-popup's signed-in cases (student home, staff page) and both History specs run only there.
+`install-popup`, `install-footer-focus` (WebKit only), `install-keep-clear` (LB-1: the card never
+covers the marked sign-in slot), `install-login-footer-room` (WebKit: the footer scrolls clear of
+the card), `history-table-wrap`, `history-book-back` (Book a court and Back: the Book tab on
+"You're in!", a reload with the Invite sheet open) and `history-session-ends-on-book` (F-01 and
+F-07: the session ends with the confirm sheet open) against `pnpm dev:mocks`: `android-chromium`
+(Pixel 7) and `iphone-webkit` (iPhone 16), one worker; the popup's signed-in cases (student home,
+staff page) and the History specs run only there.
 
 ### Live site checks (`e2e-live/`)
 
 `playwright.live.config.ts` checks the deployed site (`LIVE_URL`, default the production host),
 signed out and read-only: `GET`s, one CORS preflight and three unauthenticated `POST`s that must be
-refused; nothing signs in or submits a form. Specs: `pages`, `a11y`, `pwa`, `routes`, `install`
-(on every device project) and `api-headers` (project `http`). Device projects cover desktop
-Chrome, Firefox, Safari (WebKit) and Edge (when installed), iPhone SE, iPhone 15 Pro (also
-landscape), iPad Pro 11, Pixel 7, 320 px and 360 px Android phones and a Galaxy Tab S9. Helpers
-in `e2e-live/support/live.ts` (`PUBLIC_PAGES`, `PROTECTED_ROUTES`, the artefact writer); output in
-`e2e-live/results/` (git-ignored). Run with `pnpm exec playwright test -c
+refused; nothing signs in or submits a form. Since 25 Dec 2026 every device project runs only
+`pages` (each public page once, in one visit, with the layout, axe and install-card checks), and the
+rest runs on one project per engine (`MORE_SPECS` and `specsFor()` in the config): `desktop-chrome`
+(`a11y`, `routes`, `pwa`, `install`), `desktop-firefox` (`a11y`, `routes`, `pwa`), `desktop-safari`
+(`pwa`) and `iphone-15-pro` (`routes`, `install`). `api-headers` runs on project `http`, and
+`self-check` checks the suite's own helpers against local pages, offline. Device projects (14, or 13
+without Edge) cover desktop Chrome (also at 1920 x 1080), Firefox, Safari (WebKit) and Edge (when
+installed), iPhone SE, iPhone 15 Pro (also landscape), iPad Pro 11, Pixel 7 (also landscape, 863 x
+360), 320 px and 360 px Android phones and a Galaxy Tab S9. Service workers are blocked everywhere
+except `pwa.spec.ts` (and `install.spec.ts`'s own Chrome profile), and a full run sends about 940
+requests to the site (the count is in the config's header). Helpers in `e2e-live/support/`:
+`live.ts` (`PUBLIC_PAGES`, `PROTECTED_ROUTES`, the artefact writer, the service-worker refusal),
+`installCard.ts` (the card-over-button check, closing the card before a footer tap) and `focus.ts`
+(the focus check); output in `e2e-live/results/` (git-ignored). Run with `pnpm exec playwright test -c
 playwright.live.config.ts`; the rules and every project are in
 [testing-strategy.md](../../docs/04-engineering/testing-strategy.md#live-cross-browser-suite-frontende2e-live-22-dec-2026).
 
@@ -837,7 +883,7 @@ playwright.live.config.ts`; the rules and every project are in
 | ------------------------------------------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | Lint, typecheck, Vitest, build, `check:dist`, `check:budget`, no developer sign-in in `dist/` | section 10                                 | `.github/workflows/frontend.yml` (changes under `frontend/`, on pull requests and pushes to `main`) |
 | Playwright                                                                     | `pnpm e2e:up`, `pnpm e2e`, `pnpm e2e:down` | `.github/workflows/e2e.yml` (every pull request and push to `main`)                            |
-| Install popup, footer focus, History wrap and Book Back without Docker         | `pnpm e2e:mocks`                           | none (run by hand)                                                                             |
+| The `install-*` and `history-*` specs without Docker                           | `pnpm e2e:mocks`                           | none (run by hand)                                                                             |
 | Live site, read-only, cross-browser                                            | `pnpm exec playwright test -c playwright.live.config.ts` | none (run by hand)                                                               |
 
 `format:check` is not run by `frontend.yml` or `e2e.yml`.
