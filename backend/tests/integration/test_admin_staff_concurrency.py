@@ -231,6 +231,52 @@ async def test_parallel_mutual_removals_leave_one_super_admin(
 
 
 @pytest.mark.slow
+async def test_parallel_mutual_removals_by_two_admins_leave_one_admin(
+    committed_db: CommittedDb, test_config: AppConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No Super admin exists (the app only warns): the two Admins must still serialize."""
+    async with committed_db.session() as setup:
+        await make_settings(setup)
+        admin1 = await make_staff(setup, role=Role.ADMIN)
+        admin2 = await make_staff(setup, role=Role.ADMIN)
+        await setup.commit()
+
+    app = _app_on_committed_db(committed_db, test_config)
+    barrier = asyncio.Barrier(2)
+    lock = users_repo.lock_super_admins_for_no_key_update
+
+    async def synchronized_lock(session: AsyncSession) -> list[User]:
+        await asyncio.wait_for(barrier.wait(), timeout=5)
+        return await lock(session)
+
+    monkeypatch.setattr(users_repo, "lock_super_admins_for_no_key_update", synchronized_lock)
+
+    async def remove(caller: User, target: User) -> httpx.Response:
+        async with _http_client_for(caller, app) as client:
+            return await client.delete(_staff_url(target))
+
+    resps = _unwrap_responses(
+        await run_concurrently(remove(admin1, admin2), remove(admin2, admin1))
+    )
+
+    assert sorted(r.status_code for r in resps) == [204, 403]
+    loser = next(r for r in resps if r.status_code == 403)
+    assert loser.json()["error_code"] == "FORBIDDEN"  # the loser is a student by now
+    async with committed_db.session() as check:
+        admins = await check.scalar(
+            select(func.count()).select_from(User).where(User.role == Role.ADMIN)
+        )
+        staff = await check.scalar(
+            select(func.count())
+            .select_from(User)
+            .where(User.role.in_([Role.ADMIN, Role.SUPER_ADMIN]))
+        )
+    assert admins == 1
+    assert staff == 1
+    assert await _audit_actions(committed_db) == ["STAFF_REMOVED"]
+
+
+@pytest.mark.slow
 async def test_three_super_admins_stepping_down_at_once_leave_exactly_one(
     committed_db: CommittedDb, test_config: AppConfig
 ) -> None:

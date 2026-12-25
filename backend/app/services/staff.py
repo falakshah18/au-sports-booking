@@ -140,6 +140,19 @@ async def _upcoming_bookings(session: AsyncSession, users: Sequence[User]) -> di
     )
 
 
+async def _lock_actor_and_target(
+    session: AsyncSession, actor_id: uuid.UUID, user_id: uuid.UUID
+) -> None:
+    """Lock the caller and the target in ascending ``id`` order, before reading either.
+
+    Two Admins removing or changing each other must take the same rows in the same order, or
+    they can deadlock. With no Super admin row to serialize them (the app only warns about that
+    state), the ordered locks are what keeps one of the two changes from succeeding twice.
+    """
+    for locked_id in sorted({actor_id, user_id}):
+        await users_repo.get_for_update(session, locked_id)
+
+
 async def _assert_still_staff_manager(
     session: AsyncSession,
     actor_id: uuid.UUID,
@@ -149,7 +162,9 @@ async def _assert_still_staff_manager(
 ) -> User:
     """Re-read the caller, who must still hold ``MANAGE_STAFF``; return the fresh row.
 
-    PATCH and DELETE already hold the Super admin locks. ``last_admin_conflict``: the caller was
+    PATCH and DELETE hold the Super admin locks and have already locked the caller's row
+    (``_lock_actor_and_target``); ``lock_actor`` re-reads it under that lock, so a concurrent
+    demotion or removal is seen. ``last_admin_conflict``: the caller was
     a Super admin when the request started and is demoting the only other signed-in Super
     admin; if the caller has meanwhile lost the Super admin role (both of a mutual demotion
     passed the route guard), the loser must not write and gets ``409 LAST_SUPER_ADMIN``.
@@ -288,10 +303,12 @@ async def change_staff_role(
     _as_staff_role(role)
     was_super_admin = actor.role == Role.SUPER_ADMIN
     super_admins = await users_repo.lock_super_admins_for_no_key_update(session)
+    await _lock_actor_and_target(session, actor.id, user_id)
     signed_in_ids = {admin.id for admin in super_admins if admin.last_sign_in_at is not None}
     current_actor = await _assert_still_staff_manager(
         session,
         actor.id,
+        lock_actor=True,
         last_admin_conflict=(
             was_super_admin and role != Role.SUPER_ADMIN and signed_in_ids == {user_id}
         ),
@@ -356,7 +373,8 @@ async def remove_staff(
     Admin may only remove Admins (``403 FORBIDDEN_ROLE``).
     """
     super_admins = await users_repo.lock_super_admins_for_no_key_update(session)
-    current_actor = await _assert_still_staff_manager(session, actor.id)
+    await _lock_actor_and_target(session, actor.id, user_id)
+    current_actor = await _assert_still_staff_manager(session, actor.id, lock_actor=True)
     target = await users_repo.get_staff_by_id_for_no_key_update(session, user_id)
     if target is None:
         raise ApiError(404, ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE)

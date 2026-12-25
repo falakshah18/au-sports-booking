@@ -253,7 +253,7 @@ async def count_confirmed_ending_after_by_user(
         )
         .group_by(Booking.user_id)
     )
-    return {user_id: count for user_id, count in (await session.execute(stmt)).tuples()}
+    return {user_id: count for user_id, count in (await session.execute(stmt)).all()}
 
 
 async def count_expiry_cancellations_after(
