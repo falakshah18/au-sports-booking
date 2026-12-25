@@ -173,7 +173,8 @@ export default function LoginPage() {
           a landscape phone, 200% text), so the install card's spacer below always adds room. */}
       <main
         id="main"
-        className="relative flex min-h-full shrink-0 grow flex-col lg:col-start-1 lg:row-start-1 lg:h-dvh lg:min-h-0 lg:overflow-y-auto lg:px-[clamp(2.5rem,4.5vw,4.5rem)] lg:pt-10"
+        // lg scroll padding: a focused footer link is scrolled clear of a toast (WCAG 2.4.11).
+        className="relative flex min-h-full shrink-0 grow flex-col lg:col-start-1 lg:row-start-1 lg:h-dvh lg:min-h-0 lg:scroll-pb-[var(--toast-space,0px)] lg:overflow-y-auto lg:px-[clamp(2.5rem,4.5vw,4.5rem)] lg:pt-10"
       >
         {/* One column for everything, at most 400px: Google draws its button at most 400px
             wide, so the button, the text and the footer share both edges at every width. Phones
@@ -203,7 +204,21 @@ export default function LoginPage() {
         {/* Below lg: pinned to the bottom (mt-auto) with at least 24px under the logo (pt-6), over
             a dark scrim, so the white text never sits on the bright part of the photo (short
             phones, landscape, 200% zoom: down to 1.0:1 before, raters 22 Dec 2026). */}
-        <div className="relative mt-auto flex flex-col pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:-top-16 before:bottom-0 before:bg-[linear-gradient(180deg,rgb(11_12_12/0),rgb(11_12_12/0.62)_5.5rem,rgb(11_12_12/0.8)_9rem)] before:content-[''] lg:mt-0 lg:flex-1 lg:pt-0 lg:before:hidden">
+        <div className="relative mt-auto flex flex-col pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:-top-16 before:bottom-0 before:bg-[linear-gradient(180deg,rgb(11_12_12/0),rgb(11_12_12/0.62)_5.5rem,rgb(11_12_12/0.8)_9rem)] before:content-[''] lg:mt-0 lg:min-h-0 lg:flex-1 lg:pt-0 lg:before:hidden">
+          {/* From lg, while a toast shows, the footer ends above it: the room under the footer
+              grows by the extra the toast needs (the last spacer below). The column was centred
+              in the space left, so the Google button jumped by half that as a toast came or
+              went (QA 25 Dec 2026, round 2). This spacer starts at the same extra and grows like
+              the one under the column, so the column's top stays where it was:
+              (free - 2 x extra) / 2 + extra = free / 2 (the growing spacers leave the column's
+              auto margins nothing). Short of space (free < 2 x extra) it and the room shrink
+              alike, so the column still stays, and the room's inner box, which never shrinks,
+              makes the column scroll by the rest (a 1024 x 640 laptop: 30 px). The block's
+              lg:min-h-0 keeps it the screen's height, never its spacers' base sizes. */}
+          <div
+            aria-hidden="true"
+            className="hidden lg:block lg:grow lg:basis-[max(0px,calc(var(--toast-space,0px)_-_max(2rem,env(safe-area-inset-bottom))))]"
+          />
           <div className="relative mx-5 max-w-[400px] min-[440px]:mx-auto min-[440px]:w-full lg:mx-0 lg:my-auto">
             {/* The short-screen size is for phones only: on a 1366x657 laptop it overrode the
               desktop size (32px instead of at least 40px). */}
@@ -298,12 +313,27 @@ export default function LoginPage() {
               </Suspense>
             )}
           </div>
+          <div aria-hidden="true" className="hidden lg:block lg:grow lg:basis-0" />
+          {/* From lg: the room a toast needs beyond the footer's own padding (see the spacer at
+              the top), drawn after the footer (order-last) though it comes before it here, so the
+              footer stays the column's last element. It shrinks like that spacer when space is
+              short; its inner box keeps the full room, so the column scrolls far enough to bring
+              the footer above the toast. */}
+          <div
+            aria-hidden="true"
+            data-toast-room=""
+            className="hidden lg:order-last lg:block lg:min-h-0 lg:basis-[max(0px,calc(var(--toast-space,0px)_-_max(2rem,env(safe-area-inset-bottom))))]"
+          >
+            <div className="lg:h-[max(0px,calc(var(--toast-space,0px)_-_max(2rem,env(safe-area-inset-bottom))))]" />
+          </div>
 
           {/* Help: the official help points, then the sports page, privacy and install. On touch
             screens every row is 44px tall (each link's hit area fills its row). On a desktop it
             ends above a toast while one shows (F-10, 25 Dec 2026: "A new version of the app is
-            ready" sat over Privacy): the column's free space takes the difference. */}
-          <footer className="relative mx-5 mt-4 flex max-w-[400px] flex-col gap-2 border-t border-white/12 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[0.8125rem] text-white/55 min-[440px]:mx-auto min-[440px]:w-full lg:mx-0 lg:gap-2.5 lg:border-line-strong lg:pt-5 lg:pb-[max(2rem,var(--toast-space,0px))] lg:text-slate pointer-coarse:gap-0 pointer-coarse:pt-1 pointer-coarse:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            ready" sat over Privacy), touch screen or not: the touch padding is for phones and
+            tablets only (max-lg; it came later in the stylesheet and won on an iPad held
+            sideways, round 2), and the safe area counts. */}
+          <footer className="relative mx-5 mt-4 flex max-w-[400px] flex-col gap-2 border-t border-white/12 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[0.8125rem] text-white/55 min-[440px]:mx-auto min-[440px]:w-full lg:mx-0 lg:gap-2.5 lg:border-line-strong lg:pt-5 lg:pb-[max(2rem,env(safe-area-inset-bottom))] lg:text-slate pointer-coarse:gap-0 pointer-coarse:pt-1 max-lg:pointer-coarse:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
             <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-[18px] gap-y-1 leading-5 pointer-coarse:gap-y-0">
               <dt className="text-white/60 lg:font-semibold lg:text-charcoal pointer-coarse:py-3">
                 Help Desk

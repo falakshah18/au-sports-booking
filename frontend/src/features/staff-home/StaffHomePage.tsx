@@ -150,8 +150,10 @@ export default function StaffHomePage() {
         </h2>
         {/* Four tiles: four columns from a portrait tablet (a 640 px screen less its padding is
             37.5rem), two by two on a phone, one under another when two do not fit (200% text on a
-            phone: the tiles made /admin 415 px wide at 393 and 320 px; QA 25 Dec 2026). */}
-        <ul className="grid grid-cols-1 gap-x-3 @min-[17rem]:grid-cols-2 @min-[37.5rem]:grid-cols-4 md:gap-x-4">
+            phone: the tiles made /admin 415 px wide at 393 and 320 px; QA 25 Dec 2026). A row gap
+            too, so tiles one under another do not sit border on border (round 2): each tile is a
+            subgrid over three rows and sets its own gap to 0, so it stays between tiles only. */}
+        <ul className="grid grid-cols-1 gap-x-3 gap-y-3 @min-[17rem]:grid-cols-2 @min-[37.5rem]:grid-cols-4 md:gap-x-4 md:gap-y-4">
           <StatTile
             icon={LandPlot}
             label="Courts in use"

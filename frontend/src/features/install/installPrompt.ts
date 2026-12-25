@@ -141,12 +141,28 @@ export async function promptInstall(): Promise<InstallOutcome> {
 }
 
 /**
+ * The try (InstallState.cardAttempt) whose load of the card's code failed, recorded the moment it
+ * failed (InstallSheet), with or without a card on screen to catch it. A load that fails while no
+ * page shows the card (the person moved on before it settled) never reaches an error boundary, so
+ * `cardUnavailable` stays false; this still makes the next "Install the app" a new try instead of
+ * the dead load again (QA 25 Dec 2026, round 2). Not part of InstallState: recording it changes
+ * nothing on screen, so a card on screen still catches the failure itself and says so if asked for.
+ */
+let failedCardAttempt: number | null = null;
+
+/** InstallSheet: try `attempt`'s load of the card's code failed. Shows nothing by itself. */
+export function noteInstallCardLoadFailed(attempt: number): void {
+  failedCardAttempt = attempt;
+}
+
+/**
  * Show the install popup now (the sign-in footer's "Install the app" where steps are needed). If
  * the card's code failed to load, this tap tries once more (and InstallSheet says so if it fails).
  */
 export function requestInstallSheet(): void {
+  const loadFailed = state.cardUnavailable || failedCardAttempt === state.cardAttempt;
   update(
-    state.cardUnavailable
+    loadFailed
       ? { requested: true, cardUnavailable: false, cardAttempt: state.cardAttempt + 1 }
       : { requested: true },
   );
@@ -227,6 +243,7 @@ export function loadInstallCardAfreshForTests(): void {
 /** Tests only (setup.ts, after every test): forget the event, the request and what is remembered. */
 export function resetInstallPromptForTests(): void {
   deferred = null;
+  failedCardAttempt = null;
   // The try number carries on, so a later fresh load (loadInstallCardAfreshForTests) is a new one.
   state = { ...INITIAL, cardAttempt: state.cardAttempt };
   installMemory.resetMemory();

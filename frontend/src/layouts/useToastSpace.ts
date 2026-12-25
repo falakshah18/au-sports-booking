@@ -32,13 +32,17 @@ export function findToastStack(doc: Document = document): HTMLElement | null {
 }
 
 /**
- * How much room the page keeps under the stack whose box is `stack` on a screen `viewportHeight`
- * tall: from the top of the highest toast to the bottom of the screen and 12px more, or 0 while no
- * toast shows (the empty stack has no height).
+ * The room the page keeps under a stack `stackHeight` px tall: from the top of the highest toast to
+ * the bottom of the screen and 12px more, or null while no toast shows (the empty stack has no
+ * height). Only the height is measured: the stack's lift from the bottom of the screen is CSS,
+ * `--toast-lift` (index.css, the same as ToastProvider's `bottom`), which follows `--toast-offset`.
+ * So when bottom tabs or a decision bar mount or go and the stack moves without changing size,
+ * the room moves with it and nothing has to measure again (QA 25 Dec 2026, round 2: signed in
+ * from /login with a toast up, Book a court kept 64 px too little).
  */
-export function toastSpaceFor(stack: { top: number; height: number }, viewportHeight: number) {
-  if (stack.height < 1) return 0;
-  return Math.max(0, Math.ceil(viewportHeight - stack.top + GAP_ABOVE_PX));
+export function toastSpaceFor(stackHeight: number): string | null {
+  if (stackHeight < 1) return null;
+  return `calc(${Math.ceil(stackHeight)}px + var(--toast-lift) + ${GAP_ABOVE_PX}px)`;
 }
 
 /**
@@ -52,9 +56,8 @@ export function useToastSpace() {
     if (!stack) return;
     const root = document.documentElement;
     const measure = () => {
-      const box = stack.getBoundingClientRect();
-      const space = toastSpaceFor(box, window.innerHeight);
-      if (space > 0) root.style.setProperty(TOAST_SPACE, `${space}px`);
+      const space = toastSpaceFor(stack.getBoundingClientRect().height);
+      if (space) root.style.setProperty(TOAST_SPACE, space);
       else root.style.removeProperty(TOAST_SPACE);
     };
     measure();

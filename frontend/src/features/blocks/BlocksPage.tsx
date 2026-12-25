@@ -1,5 +1,8 @@
 import { CalendarCheck, History, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { can } from '@/auth/permissions';
+import { useSession } from '@/auth/useSession';
 import { Banner, Button, EmptyState, PageHeader, Sheet, Skeleton } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import { addDays } from '@/lib/time';
@@ -80,6 +83,8 @@ export default function BlocksPage() {
   // goes (the panel on desktop, under New block on a phone). It was a bare line at the top with no
   // Try again, and the panel stayed a skeleton for good (QA 25 Dec 2026, F-10).
   const courtsLoad = useLoadFailure(courts.query);
+  const { me } = useSession();
+  const canSetUp = can(me, 'manage_setup');
   const noCourts =
     !courtsLoad.failed &&
     courts.query.data !== undefined &&
@@ -102,7 +107,21 @@ export default function BlocksPage() {
     <Banner
       tone="info"
       title="There are no courts to block"
-      text="No sport has a court open for booking. Courts are added in Sports & courts."
+      text={
+        // Sports & courts is Super admin only (manage_setup): an Admin was sent to a page they
+        // cannot open (QA 25 Dec 2026, round 2).
+        canSetUp ? (
+          <>
+            No sport has a court open for booking. Courts are added in{' '}
+            <Link to="/admin/sports" className="font-semibold underline underline-offset-2">
+              Sports &amp; courts
+            </Link>
+            .
+          </>
+        ) : (
+          'No sport has a court open for booking. Ask a Super admin to open one in Sports & courts.'
+        )
+      }
     />
   ) : null;
 

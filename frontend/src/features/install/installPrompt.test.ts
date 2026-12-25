@@ -6,6 +6,8 @@ import {
   checkInstalledRelatedApps,
   clearInstallSheetRequest,
   getInstallState,
+  markInstallCardUnavailable,
+  noteInstallCardLoadFailed,
   promptInstall,
   requestInstallSheet,
   useAppInstalled,
@@ -135,6 +137,29 @@ describe('installPrompt store', () => {
     expect(getInstallState().requested).toBe(true);
     clearInstallSheetRequest();
     expect(getInstallState().requested).toBe(false);
+  });
+
+  it("a tap starts a new try at the card's code only after the current try failed", () => {
+    const start = getInstallState().cardAttempt;
+    requestInstallSheet();
+    expect(getInstallState()).toMatchObject({ requested: true, cardAttempt: start });
+    clearInstallSheetRequest();
+    // Caught by the card on screen (cardUnavailable)...
+    markInstallCardUnavailable();
+    requestInstallSheet();
+    expect(getInstallState()).toMatchObject({ cardUnavailable: false, cardAttempt: start + 1 });
+    clearInstallSheetRequest();
+    // ...or failed while no card was on screen (round 2, f-3): recorded, nothing else changes.
+    const before = getInstallState();
+    noteInstallCardLoadFailed(start + 1);
+    expect(getInstallState()).toBe(before);
+    requestInstallSheet();
+    expect(getInstallState()).toMatchObject({ requested: true, cardAttempt: start + 2 });
+    clearInstallSheetRequest();
+    // A failure of an older try says nothing about the current one.
+    noteInstallCardLoadFailed(start + 1);
+    requestInstallSheet();
+    expect(getInstallState().cardAttempt).toBe(start + 2);
   });
 
   it('starts fresh in every test (setup.ts resets it)', () => {

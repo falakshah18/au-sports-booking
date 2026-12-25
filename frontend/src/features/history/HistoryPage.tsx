@@ -468,7 +468,9 @@ export default function HistoryPage() {
                     scope="col"
                     // Sticky under the app bar, so a long list keeps its column names. On a short
                     // screen (a phone on its side) the app bar scrolls away, so it sticks at the top.
-                    className={`z-10 border-y border-line bg-paper px-4 py-2.5 whitespace-nowrap md:sticky md:top-[calc(var(--spacing-appbar)+env(safe-area-inset-top))] max-lg:[@media(max-height:500px)]:top-[env(safe-area-inset-top)] lg:top-16 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 4 ? 'rounded-tr-xl border-r' : ''}`}
+                    // Under the phone bar's real height (StaffLayout publishes it): it grows with
+                    // the text, and at 200% covered these names (QA 25 Dec 2026, round 2).
+                    className={`z-10 border-y border-line bg-paper px-4 py-2.5 whitespace-nowrap md:sticky md:top-[var(--staff-appbar-height,calc(var(--spacing-appbar)+env(safe-area-inset-top)))] max-lg:[@media(max-height:500px)]:top-[env(safe-area-inset-top)] lg:top-16 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 4 ? 'rounded-tr-xl border-r' : ''}`}
                   >
                     {h}
                   </th>

@@ -1,6 +1,6 @@
 import '@fontsource/playfair-display/latin-400.css';
 import { LogOut } from 'lucide-react';
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties, type RefObject } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { can } from '@/auth/permissions';
 import { useSession } from '@/auth/useSession';
@@ -36,6 +36,8 @@ export function StaffLayout() {
   const { title } = useRouteHandle();
   const { pathname } = useLocation();
   const sidebarRef = useRef<HTMLElement>(null);
+  const phoneBarRef = useRef<HTMLElement>(null);
+  usePublishedHeight(phoneBarRef, STAFF_APPBAR_HEIGHT);
   // The sidebar scrolls when it is taller than the screen (1280x800, landscape tablets): keep the
   // current page in view there (super admin raters, 22 Dec 2026: "Activity log" sat hidden).
   useEffect(() => {
@@ -90,24 +92,38 @@ export function StaffLayout() {
         {/* Phone app bar: AU Red, the page title beside the University's mark. */}
         {/* On a short screen (a phone on its side, 400% zoom) the app bar and the tabs scroll with
             the page instead of taking most of it (raters, 22 Dec 2026: 198 of 256 px). */}
-        <header className="on-dark sticky top-0 z-30 bg-au-red pt-[env(safe-area-inset-top)] text-white lg:hidden [@media(max-height:500px)]:static">
+        {/* A size container: whether the title fits beside the mark and the role tag depends on
+            the room in rem, which large text shrinks (media queries do not see the text size).
+            Its height is published for what sticks under it (STAFF_APPBAR_HEIGHT). */}
+        <header
+          ref={phoneBarRef}
+          className="@container on-dark sticky top-0 z-30 bg-au-red pt-[env(safe-area-inset-top)] text-white lg:hidden [@media(max-height:500px)]:static"
+        >
           {/* Side padding grows to the safe area of a phone held sideways (the notch side). */}
           {/* At least 56px; taller with large text, so nothing sticks out of it (F-06). */}
-          <div className="flex min-h-appbar items-center gap-3 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">
-            {/* At least a 44 px square (#92); only the mark is drawn next to the page title. */}
+          <div className="flex min-h-appbar flex-wrap items-center gap-x-3 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">
+            {/* At least a 44 px square (#92); only the mark is drawn next to the page title, at its
+                own 32 px (a picture: large text leaves the title the room instead). */}
             <Link
               to="/admin"
               aria-label="Ahmedabad University Sports Booking home"
               className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-au"
             >
-              <Wordmark compact />
+              <Wordmark compact className="size-[32px]!" />
             </Link>
-            <p className="min-w-0 flex-1 truncate text-lg font-semibold">
+            {/* The title wraps instead of being cut off; with less than 8rem left beside the mark
+                and the role tag it takes a row of its own under them (200% text on a 393 px
+                phone: one letter and "…", QA 25 Dec 2026 round 2). */}
+            <p className={cn('min-w-0 flex-1 text-lg font-semibold break-words', OWN_ROW[role])}>
               {title ?? 'Sports Office'}
             </p>
             {/* Below 360 px the page title needs the room ("To…" at 130% text); the role shows
                 on More. */}
-            <RoleTag role={role} variant="onDark" className="shrink-0 max-[359px]:hidden" />
+            <RoleTag
+              role={role}
+              variant="onDark"
+              className={cn('shrink-0 max-[359px]:hidden', ROLE_FIRST_ROW[role])}
+            />
           </div>
         </header>
 
@@ -194,6 +210,56 @@ export function StaffLayout() {
     </SurfaceContext.Provider>
   );
 }
+
+/**
+ * The staff phone bar's real height, on <html> while it is drawn (phones and tablets): at least
+ * 56 px (`--spacing-appbar`), taller with large text (F-06) or a title on two rows. What sticks
+ * under the bar (History's column names, the page's scroll padding) stays under it with this
+ * (QA 25 Dec 2026, round 2: the 88 px bar at 200% text covered History's column names).
+ */
+export const STAFF_APPBAR_HEIGHT = '--staff-appbar-height';
+
+/** Keeps `name` on <html> at the element's height while it is drawn; removed otherwise. */
+function usePublishedHeight(ref: RefObject<HTMLElement | null>, name: string) {
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const publish = () => {
+      const height = element.getBoundingClientRect().height;
+      if (height > 0) root.style.setProperty(name, `${height}px`);
+      else root.style.removeProperty(name);
+    };
+    publish();
+    const resizes = typeof ResizeObserver === 'function' ? new ResizeObserver(publish) : null;
+    resizes?.observe(element);
+    // Across lg the bar is hidden or shown (no size of its own to report while hidden).
+    window.addEventListener('resize', publish);
+    return () => {
+      resizes?.disconnect();
+      window.removeEventListener('resize', publish);
+      root.style.removeProperty(name);
+    };
+  }, [ref, name]);
+}
+
+/*
+ * The phone bar's title takes a row of its own, under the mark and the role tag, when less than
+ * 8rem would be left for it: the side padding (1rem each), the 2.75rem home link, the gaps
+ * (0.75rem) and the role tag ("Super admin" 6.7rem, "Admin" 4.5rem, measured) leave 8rem from
+ * 21rem and 18.75rem. Under 360 px the role tag is hidden: 13.5rem. In rem, so large text counts.
+ */
+const OWN_ROW: Record<StaffRole, string> = {
+  super_admin:
+    '@max-[13.5rem]:order-last @max-[13.5rem]:basis-full @max-[13.5rem]:pb-2 min-[360px]:@max-[21rem]:order-last min-[360px]:@max-[21rem]:basis-full min-[360px]:@max-[21rem]:pb-2',
+  admin:
+    '@max-[13.5rem]:order-last @max-[13.5rem]:basis-full @max-[13.5rem]:pb-2 min-[360px]:@max-[18.75rem]:order-last min-[360px]:@max-[18.75rem]:basis-full min-[360px]:@max-[18.75rem]:pb-2',
+};
+/** ...and the role tag then ends the first row. */
+const ROLE_FIRST_ROW: Record<StaffRole, string> = {
+  super_admin: 'min-[360px]:@max-[21rem]:ml-auto',
+  admin: 'min-[360px]:@max-[18.75rem]:ml-auto',
+};
 
 /** Sidebar group heading: plain sentence case, quiet (no tracked capitals). */
 const GROUP_LABEL = 'px-3 pt-4 pb-1.5 text-[0.8125rem] font-semibold text-slate';

@@ -93,8 +93,10 @@
 
 @layer base {
   html {
-    /* WCAG 2.4.11: a focused element is never hidden under the app bar, bottom tabs or sticky save bar. */
-    scroll-padding-top: calc(var(--spacing-appbar) + 1rem);
+    /* WCAG 2.4.11: a focused element is never hidden under the app bar, bottom tabs or sticky save bar.
+       The staff phone bar grows with the text (88 px or more at 200%): its real height while it is
+       drawn (StaffLayout's --staff-appbar-height, QA 25 Dec 2026 round 2), else 56 px. */
+    scroll-padding-top: calc(var(--staff-appbar-height, var(--spacing-appbar)) + 1rem);
     scroll-padding-bottom: calc(var(--spacing-tabbar) + 5rem);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
@@ -131,6 +133,19 @@
     ):focus-within {
     outline: 3px solid var(--color-blue);
     outline-offset: 2px;
+  }
+
+  /* The toasts' stack's distance from the bottom of the screen: the same as ToastProvider's
+     `bottom` and `lg:bottom`. The room pages keep under a toast (--toast-space, useToastSpace) is
+     the stack's measured height plus this, so it follows --toast-offset when bottom tabs or a
+     decision bar come or go, with nothing measured again (QA 25 Dec 2026, round 2). */
+  :root {
+    --toast-lift: calc(var(--toast-offset, 0px) + 0.75rem + env(safe-area-inset-bottom));
+  }
+  @media (width >= 64rem) {
+    :root {
+      --toast-lift: calc(var(--toast-offset-lg, 0px) + 1.5rem);
+    }
   }
 
   /* Toasts sit above the mobile bottom tabs only on pages that show them (ToastProvider). */

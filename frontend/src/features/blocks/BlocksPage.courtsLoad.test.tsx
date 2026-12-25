@@ -7,7 +7,7 @@ import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { clearViewport, PHONE, setViewport } from '@/test/a11y';
-import { makeMe, makeSession, renderWithProviders } from '@/test/utils';
+import { makeMe, makeSession, renderRoutes } from '@/test/utils';
 import BlocksPage from './BlocksPage';
 
 /*
@@ -32,7 +32,11 @@ const OUR_SIDE = 'Something went wrong on our side. Please try again.';
 
 function renderPage() {
   const me = makeMe({ id: 'u-sonia', role: 'super_admin', full_name: 'Sonia Mehta' });
-  return renderWithProviders(<BlocksPage />, { session: makeSession(me) });
+  // In a router: the "no courts" notice links a Super admin to Sports & courts.
+  return renderRoutes([{ path: '/admin/blocks', element: <BlocksPage /> }], {
+    initialPath: '/admin/blocks',
+    session: makeSession(me),
+  });
 }
 
 /** `GET /sports` fails until `state.down` is set to false. */

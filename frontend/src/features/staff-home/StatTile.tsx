@@ -15,6 +15,8 @@ export interface StatTileProps {
  * One number with a label and a plain-language subtitle (AD01 "Right now"). The tile spans three
  * rows of its list's grid (a subgrid), so the labels, numbers and subtitles of tiles side by side
  * share rows: a label that wraps no longer drops its number below the others (raters, 22 Dec).
+ * Its own gap is 0: the list's row gap, which separates tiles one under another, is not put
+ * between the tile's own rows (QA 25 Dec 2026, round 2).
  */
 export function StatTile({ icon: Icon, label, value, subtitle, className }: StatTileProps) {
   return (

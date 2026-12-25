@@ -17,6 +17,7 @@ import type InstallSheetPanelCard from './InstallSheetPanel';
 import {
   clearInstallSheetRequest,
   markInstallCardUnavailable,
+  noteInstallCardLoadFailed,
   promptInstall,
   useAppInstalled,
   useInstallGuide,
@@ -29,13 +30,16 @@ type PanelModule = { default: typeof InstallSheetPanelCard };
  * The card itself (copy and icons) loads only when it is about to show, once per try
  * (InstallState.cardAttempt): a failed load stays failed, so a new try ("Install the app" tapped
  * after a failure) loads the file afresh. Within a try the load is shared, so a card that has
- * loaded shows at once on the next page.
+ * loaded shows at once on the next page. A failure is recorded as it happens, also when no page
+ * shows the card by then (noteInstallCardLoadFailed), so the next tap is a new try.
  */
 let panelLoad: { attempt: number; module: Promise<PanelModule> } | null = null;
 
 function loadPanel(attempt: number): Promise<PanelModule> {
   if (panelLoad?.attempt !== attempt) {
-    panelLoad = { attempt, module: loadInstallSheetPanel() };
+    const module = loadInstallSheetPanel();
+    module.catch(() => noteInstallCardLoadFailed(attempt));
+    panelLoad = { attempt, module };
   }
   return panelLoad.module;
 }
