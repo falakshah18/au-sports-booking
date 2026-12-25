@@ -100,9 +100,7 @@ async def test_a_kept_picture_does_not_wait_for_one_being_drawn(
             stuck = asyncio.create_task(client.get("/invite/card.jpg?venue=slow"))
             try:
                 await asyncio.wait_for(drawing.wait(), timeout=10)
-                again = await asyncio.wait_for(
-                    client.get("/invite/card.jpg?venue=kept"), timeout=2
-                )
+                again = await asyncio.wait_for(client.get("/invite/card.jpg?venue=kept"), timeout=2)
             finally:
                 release.set()
                 await stuck
