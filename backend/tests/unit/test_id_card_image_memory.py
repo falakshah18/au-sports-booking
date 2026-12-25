@@ -354,3 +354,84 @@ def test_the_worst_allowed_webp_alone_and_two_at_once_stay_within_budget(tmp_pat
     assert outcomes == ["ok", "ok"]
     assert together < alone + 60
     assert together < BUDGET_MIB  # a 24 MP one took about 380 MiB, before and after the fix
+
+
+# --- The worst allowed layouts (IDPHOTO-1 and -11, 25 Dec 2026) ----------------------------------
+# A progressive (multi-scan) JPEG keeps libjpeg's full-size coefficient buffer whatever the draft
+# (2 bytes per coefficient: 3 bytes a pixel at 4:2:0, 6 at 4:4:4, 8 for CMYK 4:4:4), and a 4:4:4 or
+# 10-bit HEIC costs up to twice a 4:2:0 one. Before the fix a 704-byte progressive CMYK JPEG
+# claiming 6399 x 6399 took about 470 MiB and a 4:4:4 HEIC at 48 MP about 434 MiB, both accepted.
+
+
+def _progressive_cmyk_444(size: tuple[int, int]) -> bytes:
+    return imaging.encode(size, "JPEG", "CMYK", quality=70, progressive=True, subsampling=0)
+
+
+@pytest.mark.slow
+@needs_proc
+@pytest.mark.parametrize("size", [(6399, 6399), (10_000, 5_000)])
+def test_the_reported_progressive_cmyk_jpegs_cost_almost_nothing(
+    tmp_path: Path, size: tuple[int, int]
+) -> None:
+    attack = imaging.jpeg_declaring(*size, "CMYK", progressive=True, subsampling=0)
+    assert len(attack) < 1000
+    delta, outcomes = _peak_above_idle(tmp_path, 1, attack)
+    assert outcomes == [f"The front photo {TOO_MANY}"]
+    assert delta < 40  # was about 470 and 430 MiB, and accepted
+
+
+@pytest.mark.slow
+@needs_proc
+def test_the_worst_allowed_progressive_jpeg_stays_within_budget(tmp_path: Path) -> None:
+    # 16 MP and too short to be decoded at reduced size: the full-size coefficient buffer (8 bytes
+    # a pixel) and the whole CMYK image at once.
+    worst = _progressive_cmyk_444((4000, 4000))
+    alone, outcomes = _peak_above_idle(tmp_path, 1, worst)
+    assert outcomes == ["ok"]
+    assert alone < 250
+    together, outcomes = _peak_above_idle(tmp_path, 2, worst)
+    assert outcomes == ["ok", "ok"]
+    assert together < alone + 60
+    assert together < BUDGET_MIB
+
+
+@pytest.mark.slow
+@needs_proc
+@pytest.mark.parametrize("mode", ["RGB", "CMYK"])
+def test_the_costliest_one_scan_jpeg_stays_within_budget(tmp_path: Path, mode: str) -> None:
+    # 41 MP, just too small for libjpeg's 1/2 decode, so decoded whole (about 205 MiB).
+    worst = imaging.encode((6399, 6399), "JPEG", mode, quality=70)
+    delta, outcomes = _peak_above_idle(tmp_path, 1, worst)
+    assert outcomes == ["ok"]
+    assert delta < 260
+
+
+@pytest.mark.slow
+@needs_proc
+def test_a_4_4_4_heic_at_the_camera_cap_is_refused_before_it_costs_memory(tmp_path: Path) -> None:
+    attack = imaging.heic((8064, 6048), chroma=444)
+    delta, outcomes = _peak_above_idle(tmp_path, 1, attack)
+    assert outcomes == [f"The front photo {TOO_MANY}"]
+    assert delta < 40  # was about 434 MiB, and accepted
+
+
+@pytest.mark.slow
+@needs_proc
+def test_the_worst_heic_at_the_camera_cap_stays_within_budget(tmp_path: Path) -> None:
+    # 48 MP, 4:2:0 and 10-bit: libheif's 16-bit planes, its RGB buffer and Pillow's copy.
+    worst = imaging.heic_high_bit_depth(imaging.gradient((8064, 6048)), chroma=420)
+    delta, outcomes = _peak_above_idle(tmp_path, 1, worst)
+    assert outcomes == ["ok"]
+    assert delta < BUDGET_MIB  # about 360 MiB; an 8-bit one about 340
+
+
+@pytest.mark.slow
+@needs_proc
+def test_the_worst_heic_at_the_16_mp_cap_stays_within_budget(tmp_path: Path) -> None:
+    # 16 MP, 4:4:4, 10-bit, transparent: every plane at full size and 16 bits.
+    rgba = imaging.gradient((4000, 4000)).convert("RGBA")
+    rgba.putalpha(128)
+    worst = imaging.heic_high_bit_depth(rgba, chroma=444)
+    delta, outcomes = _peak_above_idle(tmp_path, 1, worst)
+    assert outcomes == ["ok"]
+    assert delta < BUDGET_MIB  # about 310 MiB

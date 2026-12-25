@@ -268,13 +268,13 @@ def test_one_pixel_past_the_longest_side_is_refused(size: tuple[int, int]) -> No
 
 
 def test_exactly_the_pixel_limit_passes_the_header_check() -> None:
-    # 10000 x 5000 = MAX_IMAGE_PIXELS exactly, for a camera format (JPEG): not "too many pixels".
-    # libjpeg fills the missing scan data, so this one is even accepted (S-01 tests).
+    # 10000 x 5000 = MAX_IMAGE_PIXELS exactly, for a camera layout (a one-scan JPEG): not "too many
+    # pixels". Its 16 x 16 of scan data cannot cover that frame, so it is refused as unreadable
+    # instead of decoded grey at full size (IDPHOTO-12, 25 Dec 2026).
     assert MAX_IMAGE_PIXELS == 10_000 * 5_000
-    try:
-        process_id_card(imaging.jpeg_declaring(10_000, 5_000), "front")
-    except ApiError as error:
-        assert "too many pixels" not in error.message
+    error = refused(imaging.jpeg_declaring(10_000, 5_000))
+    assert "too many pixels" not in error.message
+    assert "could not be read" in error.message
 
 
 def test_exactly_the_lossless_pixel_limit_passes_the_header_check() -> None:

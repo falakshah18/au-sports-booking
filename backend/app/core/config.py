@@ -286,7 +286,10 @@ class AppConfig(BaseSettings):
     # CSRF header token is then checked against the session's jti alone (it is an HMAC over it).
     CSRF_COOKIE_FORWARDED: bool = True
     # Proxies in front of the api that append to X-Forwarded-For (#296). 0: the socket peer is the
-    # client (nginx overwrites the header). n: the n-th entry from the right is the client.
+    # client (nginx overwrites the header). n: with exactly n entries (the shape the proxies
+    # produce) the n-th from the right, which is the left-most, is the client; with any other
+    # count it is the right-most entry, the one the nearest proxy wrote; with no usable entry, the
+    # socket peer (LP-01, app/core/client_ip.py).
     TRUSTED_PROXY_HOPS: int = Field(default=0, ge=0, le=5)
     # Set by Cloud Run itself (the service name); None anywhere else. Production on Cloud Run
     # must run in the Firebase Hosting mode above (#296).

@@ -47,7 +47,7 @@ Pushing to `main` deploys by itself once the GitHub setup in [ci-cd.md](../../do
 
 On Windows, run it from Git Bash as before: `deploy.sh` stops Git Bash from rewriting the `VITE_*` values (on 20 Dec 2026 a build turned `/api/v1` into `C:/Program Files/Git/api/v1` and the live site could not reach the API), and `pnpm check:dist` now refuses a bundle whose API base is not a path on the site. After a hosting deploy, open the site and check the sign-in page loads, not "We couldn't reach the server".
 
-After the first deploy, also run `./deploy/gcp/deploy.sh --print-forwarded-for`. Check that `client_ip` in the api log is your own public IP. If it isn't, set `TRUSTED_PROXY_HOPS` in `config.env` so it is, and deploy again.
+After the first deploy, and after any change to Hosting or Cloud Run, run `./deploy/gcp/deploy.sh --print-forwarded-for`. It sends one request through Hosting and prints the api's access log line for it: `client_ip` must be your own public IP and `edge_ip` a Google address (Hosting's). If `client_ip` is a Google address and `edge_ip` is empty, `X-Forwarded-For` no longer has the two entries `TRUSTED_PROXY_HOPS=2` expects, and every user shares one rate-limit key: set `TRUSTED_PROXY_HOPS` in `config.env` to the new number of entries and deploy again. (Before 25 Dec 2026 this command asked for `/api/v1/health`, which production does not log, so its `client_ip` column was always empty.)
 
 ## First run: check the real sports and courts
 

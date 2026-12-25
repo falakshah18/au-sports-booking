@@ -578,7 +578,7 @@ Structured IST JSON logging, PII/secret redaction, and pure ASGI access-log midd
 | `JsonFormatter` (class, logging.Formatter) | Emit one JSON object per line with IST timestamps and request_id correlation. | - | - |
 | `JsonFormatter.formatException()` | Format a logged exception; if a database or validation error is in its chain or in any member of an exception group (Python prints those too), drop every message. | - | - |
 | `configure_logging` | Configure root, uvicorn, and uvicorn.error loggers for one-line IST JSON on stdout. | - | main, seed.cli, worker.runner |
-| `AccessLogMiddleware` (class) | Pure ASGI middleware logging one structured JSON line per HTTP request (no PII). Its `client_ip` is the rate limiter's trusted address (`trusted_proxy_hops`), never one the caller chose, plus `edge_ip` when that differs. | - | core.errors, main |
+| `AccessLogMiddleware` (class) | Pure ASGI middleware logging one structured JSON line per HTTP request (no PII). Its `client_ip` is the address the rate limiter keys on (`trusted_proxy_hops`); on Cloud Run a direct caller who forges exactly one `X-Forwarded-For` entry can still pick it (security.md, residual risk), so `edge_ip`, the address Cloud Run saw, is added when it differs. | - | core.errors, main |
 
 #### `core/rate_limit.py`
 
@@ -1776,7 +1776,7 @@ Queue the "your access is ending" email once per `verified_until` (#80; business
 
 #### `services/id_card_images.py`
 
-Validate and re-encode one uploaded ID card photo (ADR-006; security.md "ID card photos"). Since 23 Dec 2026 it also refuses a photo under 400 px on its short side (`MIN_SHORT_SIDE_PIXELS`, read from the header before decoding) and an incomplete file (`_jpeg_is_complete` walks a JPEG's segments to its `FF D9` end, skipping an EXIF thumbnail and allowing data after the end; `_png_is_complete` checks every PNG chunk's CRC up to `IEND`), and every `INVALID_ID_CARD_FILE` it raises carries `details={"side": "front" | "back"}`. Since 25 Dec 2026 (S-01) it keeps a decode within a 1 GiB instance: `MAX_IMAGE_PIXELS` (50 MP) applies only to a JPEG or HEIC without transparency and `MAX_LOSSLESS_PIXELS` (16 MP) to PNG, WebP and transparent photos, both read from the header; a big JPEG is decoded at reduced size (`_draft_size`), a photo is shrunk before it is flattened or turned upright (`_small_rgb`, `_upright_method`), and decoding runs one at a time per process (`MAX_CONCURRENT_DECODES`). The measured peaks are in the module docstring.
+Validate and re-encode one uploaded ID card photo (ADR-006; security.md "ID card photos"). Since 23 Dec 2026 it also refuses a photo under 400 px on its short side (`MIN_SHORT_SIDE_PIXELS`, read from the header before decoding) and an incomplete file (`_jpeg_is_complete` walks a JPEG's segments to its `FF D9` end, skipping an EXIF thumbnail and allowing data after the end; `_png_is_complete` checks every PNG chunk's CRC up to `IEND`), and every `INVALID_ID_CARD_FILE` it raises carries `details={"side": "front" | "back"}`. Since 25 Dec 2026 (S-01) it keeps a decode within a 1 GiB instance: `MAX_IMAGE_PIXELS` (50 MP) applies only to a photo laid out the way cameras write it (`_camera_layout`: a one-scan baseline JPEG, or a 4:2:0 or grey HEIC of at most 10 bits, without transparency) and `MAX_LOSSLESS_PIXELS` (16 MP) to everything else (PNG, WebP, transparent photos, progressive JPEGs, other HEICs; IDPHOTO-1, -11), both read from the header; `_jpeg_layout` walks a JPEG's markers once before Pillow does and refuses over `MAX_JPEG_SCANS` scans, `MAX_JPEG_MARKERS` markers, `MAX_JPEG_SKIPPED_BYTES` of junk, or a scan with less data than its blocks need (IDPHOTO-0, -12); only the image the checks saw is decoded (a HEIC's primary, IDPHOTO-2); a big JPEG is decoded at reduced size (`_draft_size`); a JPEG or HEIC in L, RGB or CMYK is shrunk before it is flattened, any other photo (transparency, a palette, 16 bits) is flattened at full size and then shrunk, and every photo is turned upright after that (`_small_rgb`, `_upright_method`; IDPHOTO-15); and decoding runs one at a time per process (`MAX_CONCURRENT_DECODES`), an upload waiting over `DECODE_WAIT_SECONDS` for it getting `503 SERVICE_UNAVAILABLE` (IDPHOTO-0). The measured peaks are in the module docstring.
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
@@ -1785,7 +1785,7 @@ Validate and re-encode one uploaded ID card photo (ADR-006; security.md "ID card
 | `ProcessedImage` (class) | A re-encoded photo: the WebP bytes and what to log (never the content). | - | - |
 | `sniff_format` | The image type from the leading magic bytes, or `None` if it is none of the four. | - | - |
 | `process_id_card` | Validate `data` and return it re-encoded as a clean WebP (see the module docstring). | _invalid | - |
-| `process_id_card_async` | `process_id_card` in a worker thread, one at a time per process (S-01). | - | services.onboarding |
+| `process_id_card_async` | `process_id_card` in a worker thread, one at a time per process (S-01); waits at most `DECODE_WAIT_SECONDS` for the slot. | _invalid, SERVICE_UNAVAILABLE | services.onboarding |
 
 #### `services/id_photos.py`
 

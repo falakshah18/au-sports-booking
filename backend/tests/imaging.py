@@ -82,25 +82,91 @@ def png_rgba(
     )
 
 
-def jpeg_declaring(width: int, height: int) -> bytes:
-    """A complete 16 x 16 JPEG whose frame header (SOF0) claims ``width`` x ``height``."""
-    data = bytearray(encode((16, 16), "JPEG"))
-    sof = bytes(data).index(b"\xff\xc0")
+def _jpeg_segments(data: bytes) -> list[tuple[int, int]]:
+    """``(offset, marker)`` of every segment from SOI to EOI, each scan's data skipped."""
+    out: list[tuple[int, int]] = []
+    pos = 2
+    while pos < len(data):
+        assert data[pos] == 0xFF, f"not a marker at {pos}"
+        marker = data[pos + 1]
+        out.append((pos, marker))
+        if marker == 0xD9:
+            return out
+        pos += 2 + int.from_bytes(data[pos + 2 : pos + 4], "big")
+        if marker == 0xDA:  # skip the entropy-coded data up to the next real marker
+            while not (data[pos] == 0xFF and data[pos + 1] not in (0x00, *range(0xD0, 0xD8))):
+                pos += 1
+    raise AssertionError("no EOI")
+
+
+def jpeg_scan_count(data: bytes) -> int:
+    """How many scans (SOS segments) a JPEG has before its end marker."""
+    return sum(1 for _, marker in _jpeg_segments(data) if marker == 0xDA)
+
+
+def jpeg_with_extra_scans(data: bytes, extra: int) -> bytes:
+    """``data`` with its last scan (SOS header and data) repeated ``extra`` more times before its
+    end marker: a few bytes each, yet libjpeg walks every block of the frame again for each one
+    (IDPHOTO-0, 25 Dec 2026)."""
+    start = data.rindex(b"\xff\xda")
+    end = data.rindex(b"\xff\xd9")
+    return data[:end] + data[start:end] * extra + data[end:]
+
+
+def jpeg_declaring(width: int, height: int, mode: str = "RGB", /, **params: object) -> bytes:
+    """A complete 16 x 16 JPEG whose frame header (SOF0, or SOF2 with ``progressive=True``)
+    claims ``width`` x ``height``. ``mode`` and ``params`` (``subsampling``...) go to Pillow."""
+    data = bytearray(encode((16, 16), "JPEG", mode, **params))
+    [sof] = [pos for pos, marker in _jpeg_segments(bytes(data)) if marker in (0xC0, 0xC1, 0xC2)]
     data[sof + 5 : sof + 9] = struct.pack(">HH", height, width)
     return bytes(data)
 
 
-def heic(size: tuple[int, int] = (640, 480)) -> bytes:
+def jpeg_with_frame_marker(data: bytes, marker: int) -> bytes:
+    """``data`` with its frame header's marker byte changed (SOF9 arithmetic, SOF3 lossless...)."""
+    out = bytearray(data)
+    [sof] = [pos for pos, found in _jpeg_segments(data) if found in (0xC0, 0xC1, 0xC2)]
+    out[sof + 1] = marker
+    return bytes(out)
+
+
+def heic(size: tuple[int, int] = (640, 480), **params: object) -> bytes:
+    """A real HEIC of ``gradient(size)``; ``params`` (``chroma=444``...) go to the encoder."""
     out = io.BytesIO()
-    gradient(size).save(out, format="HEIF", quality=70)
+    gradient(size).save(out, format="HEIF", quality=70, **params)
     return out.getvalue()
 
 
-def heic_declaring(width: int, height: int, mode: str = "RGB") -> bytes:
-    """A 64 x 64 HEIC whose image size box (``ispe``, which an alpha plane shares) claims
-    ``width`` x ``height``."""
+def heic_high_bit_depth(image: Image.Image, **params: object) -> bytes:
+    """``image`` (RGB or RGBA) as a 10-bit HEIC, the way some phones save HDR photos."""
+    data = image.tobytes()
+    wide = bytearray(2 * len(data))
+    wide[1::2] = data  # little-endian 16-bit samples: each 8-bit value becomes value << 8
+    heif = pillow_heif.from_bytes(mode=f"{image.mode};16", size=image.size, data=bytes(wide))
     out = io.BytesIO()
-    Image.new(mode, (64, 64), (200, 30, 30, 128)[: len(mode)]).save(out, format="HEIF", quality=50)
+    heif.save(out, quality=50, **params)
+    return out.getvalue()
+
+
+def heic_with_hidden_first_image(
+    hidden: Image.Image, primary_size: tuple[int, int] = (800, 600)
+) -> bytes:
+    """A HEIC of two top-level images: ``hidden`` first (index 0) and a red ``primary_size``
+    primary (index 1), which is what a viewer shows and what the header checks see (IDPHOTO-2)."""
+    heif = pillow_heif.from_pillow(hidden)
+    heif.add_from_pillow(Image.new("RGB", primary_size, (200, 0, 0)))
+    out = io.BytesIO()
+    heif.save(out, quality=50, primary_index=1)
+    return out.getvalue()
+
+
+def heic_declaring(width: int, height: int, mode: str = "RGB", **params: object) -> bytes:
+    """A 64 x 64 HEIC whose image size box (``ispe``, which an alpha plane shares) claims
+    ``width`` x ``height``. ``params`` (``chroma=444``...) go to the encoder."""
+    out = io.BytesIO()
+    Image.new(mode, (64, 64), (200, 30, 30, 128)[: len(mode)]).save(
+        out, format="HEIF", quality=50, **params
+    )
     data = bytearray(out.getvalue())
     found, start = 0, 0
     while (index := bytes(data).find(b"ispe", start)) >= 0:

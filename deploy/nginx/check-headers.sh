@@ -25,6 +25,7 @@ SPA_CSP="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/c
 API_CSP="default-src 'none'; frame-ancestors 'none'"
 path=""
 status=""
+behind_tls=false
 
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
@@ -63,16 +64,32 @@ spa_headers() { # spa_headers <expected CSP>
   absent Content-Security-Policy-Report-Only
 }
 
-api_headers() {
+api_headers() { # api_headers nginx|api: who answered, nginx itself (its JSON errors) or FastAPI
   is Content-Security-Policy "$API_CSP"
   is X-Content-Type-Options "nosniff"
   is Referrer-Policy "no-referrer"
   is Cross-Origin-Resource-Policy "same-origin"
   is Cache-Control "no-store"
+  # Once, on every API answer: FastAPI sends it, and so do nginx's own API errors
+  # (api-security-headers.inc) since LP-03 (25 Dec 2026); nginx adds no second copy.
+  is X-Frame-Options "DENY"
   absent Content-Security-Policy-Report-Only
-  # The SPA's headers stay off API answers: nginx adds nothing to what FastAPI sends.
-  absent X-Frame-Options
+  # The SPA's other headers stay off API answers: nginx adds nothing to what FastAPI sends.
   absent Permissions-Policy
+  api_hsts "$1"
+}
+
+api_hsts() { # api_hsts nginx|api: HSTS as each sends it on an API answer
+  if [[ "$1" == api ]]; then
+    # FastAPI sends HSTS when the stack sets COOKIE_SECURE (HTTPS), whatever the request said.
+    if grep -qi '^Strict-Transport-Security:' "$HDR"; then
+      is Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    fi
+  elif [[ "$behind_tls" == true ]]; then
+    is Strict-Transport-Security "max-age=31536000"
+  else
+    absent Strict-Transport-Security
+  fi
 }
 
 # 1. SPA pages, deep links and a sign-in link carrying ?next= (the Referrer-Policy keeps that path
@@ -128,24 +145,54 @@ printf 'PASS: assets, a missing asset and a refused dotfile send the security he
 
 # 4. API answers: FastAPI's headers once (nginx must not add a second CSP), or with nothing behind
 #    /api, nginx's own 503 envelope with the same headers.
-fetch "/api/v1/me"
-if [[ "$NO_API" == true ]]; then
-  [[ "$status" == "503" ]] || fail "$path: status $status, expected nginx's 503"
-else
-  [[ "$status" == "401" ]] || fail "$path: status $status, expected 401 from the API"
-fi
-api_headers
-printf 'PASS: API answers send the API security headers once\n'
+for behind_tls in false true; do
+  tls_header=()
+  [[ "$behind_tls" == true ]] && tls_header=(-H 'X-Forwarded-Proto: https')
+  fetch "/api/v1/me" ${tls_header[@]+"${tls_header[@]}"}
+  if [[ "$NO_API" == true ]]; then
+    [[ "$status" == "503" ]] || fail "$path: status $status, expected nginx's 503"
+    api_headers nginx
+  else
+    [[ "$status" == "401" ]] || fail "$path: status $status, expected 401 from the API"
+    api_headers api
+  fi
+done
+printf 'PASS: API answers send the API security headers once, HSTS only behind TLS\n'
 
 # 5. nginx's own JSON errors never reach FastAPI: 413 (body over 1 MB) and 429 (upload limit).
 head -c 2000000 /dev/zero >"$TMP_DIR/big"
+behind_tls=false
 fetch "/api/v1/auth/logout" -X POST -H 'Content-Type: application/json' --data-binary "@$TMP_DIR/big"
 [[ "$status" == "413" ]] || fail "$path: status $status, expected 413"
-api_headers
+api_headers nginx
+behind_tls=true
+fetch "/api/v1/auth/logout" -X POST -H 'Content-Type: application/json' \
+  -H 'X-Forwarded-Proto: https' --data-binary "@$TMP_DIR/big"
+[[ "$status" == "413" ]] || fail "$path: status $status, expected 413"
+api_headers nginx
+behind_tls=false
 for _ in $(seq 1 12); do
   fetch "/api/v1/me/onboarding" -X POST
   [[ "$status" == "429" ]] && break
 done
 [[ "$status" == "429" ]] || fail "$path: never rate limited (last status $status)"
-api_headers
-printf 'PASS: nginx 413 and 429 errors send the API security headers\n'
+api_headers nginx
+printf 'PASS: nginx 413 and 429 errors send the API security headers, HSTS only behind TLS\n'
+
+# 6. A malformed address (an incomplete %-escape nginx cannot decode) still gets the app's page and
+#    its headers, with status 400, not nginx's bare "400 Bad Request" page (F-10, 25 Dec 2026): the
+#    app then shows "We can't find that page". Well-formed addresses are unchanged (section 1).
+for p in "/%E0%A4%A" "/book/%zz" "/%"; do
+  body="$(curl -sS -D "$HDR" -w '\n%{http_code}' "${BASE_URL}${p}")"
+  path="$p"
+  status="${body##*$'\n'}"
+  [[ "$status" == "400" ]] || fail "$path: status $status, expected 400"
+  spa_headers "$SPA_CSP"
+  grep -q 'id="root"' <<<"$body" || fail "$path: not the app's page"
+  if grep -qi '<center>nginx</center>\|400 Bad Request' <<<"$body"; then fail "$path: nginx's own error page"; fi
+  page_nonce="$(grep -oE '<meta name="csp-nonce" content="[^"]*"' <<<"$body" | sed -E 's/.*content="([^"]*)"/nonce-\1/')"
+  header_nonce="$(value Content-Security-Policy | grep -oE "nonce-[0-9a-f]{32}" | head -n1)"
+  [[ -n "$header_nonce" && "$page_nonce" == "$header_nonce" ]] \
+    || fail "$path: page nonce '${page_nonce:-<missing>}' differs from the CSP's '${header_nonce:-<missing>}'"
+done
+printf "PASS: a malformed address gets the app's page with status 400 and the security headers\n"
