@@ -1,8 +1,9 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
-import { MOCK_CSRF_TOKEN } from '@/mocks/utils';
+import { api, MOCK_CSRF_TOKEN } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -86,5 +87,34 @@ describe('Staff & roles — an Admin cannot reach Super admins', () => {
     expect(res.status).toBe(403);
     await expect(res.json()).resolves.toMatchObject({ error_code: 'FORBIDDEN_ROLE' });
     expect(db.users.some((u) => u.email === 'evil.boss@ahduni.edu.in')).toBe(false);
+  });
+});
+
+describe('Add staff member — a change typed while the save is on its way', () => {
+  it('typing in the email still confirms it and closes the sheet', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let sent = 0;
+    server.use(
+      http.post(api('/admin/staff'), async () => {
+        sent += 1;
+        await gate;
+        return undefined; // fall through to the mock backend
+      }),
+    );
+    const { user, dialog, email } = await openAdd();
+    await user.type(email, 'meera.coach@ahduni.edu.in');
+    await user.click(within(dialog).getByRole('button', { name: 'Add as Admin' }));
+    await waitFor(() => expect(sent).toBe(1));
+
+    // Typing while the POST is on its way must not reset the mutation.
+    await user.type(email, '2');
+
+    release();
+    expect(await screen.findByText(/Added meera.coach@ahduni.edu.in as Admin/)).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent).toBe(1);
   });
 });

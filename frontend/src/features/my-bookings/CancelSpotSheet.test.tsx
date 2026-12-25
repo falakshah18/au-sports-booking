@@ -96,6 +96,29 @@ describe('CancelSpotSheet and the Back button', () => {
     expect(page()).toBe('book');
   });
 
+  it('"Keep my booking" cannot close the sheet while the cancel is on its way', async () => {
+    server.use(
+      http.post(api('/bookings/:id/cancel'), async () => {
+        await delay(300);
+        return apiError(500, 'INTERNAL_ERROR', 'Something went wrong.');
+      }),
+    );
+    renderWithProviders(<Page />, { session: makeSession(makeMe()) });
+    const sheet = screen.getByRole('alertdialog', { name: 'Cancel your 5:00 PM booking?' });
+    const yes = within(sheet).getByRole('button', { name: 'Yes, cancel it' });
+    const keep = within(sheet).getByRole('button', { name: 'Keep my booking' });
+    // Both clicks before React re-renders (so `disabled` has not landed yet): only the in-flight
+    // guard can keep the sheet, and its result, on screen.
+    act(() => {
+      yes.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      keep.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+
+    expect(await within(sheet).findByText(/^Something went wrong\./)).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  });
+
   /*
    * Round 4 (student-r3-4): closed by Back, the sheet's entry stays as a Forward one. Forward
    * landed on it with nothing open, so the next Back did nothing visible. The page now steps back

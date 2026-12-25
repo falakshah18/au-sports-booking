@@ -1,5 +1,5 @@
 import { Check, Plus } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Banner, Button, ErrorSummary, Input, Sheet, Stepper, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -35,6 +35,9 @@ export function NameSheet({ sport, onClose }: { sport?: AdminSport; onClose: () 
   // One request however fast the taps: `pending` arrives a render after the tap (raters,
   // 22 Dec 2026: a double tap added the sport, then said the name was taken).
   const flight = useSingleFlight(pending);
+  // From the tap until the request settles: a reset() while it is in flight would drop its
+  // toast/close/error (see Edit block), and `pending` only arrives with a later render.
+  const saving = useRef(false);
 
   function save() {
     if (pending) return;
@@ -48,25 +51,33 @@ export function NameSheet({ sport, onClose }: { sport?: AdminSport; onClose: () 
         onClose();
         return;
       }
-      flight.run((done) =>
+      flight.run((done) => {
+        saving.current = true;
         update.mutate(
           { id: sport.id, patch: { name: clean } },
           {
-            onSettled: done,
+            onSettled: () => {
+              saving.current = false;
+              done();
+            },
             onSuccess: () => {
               toast.show({ tone: 'success', icon: Check, message: `Renamed to ${clean}.` });
               onClose();
             },
           },
-        ),
-      );
+        );
+      });
       return;
     }
-    flight.run((done) =>
+    flight.run((done) => {
+      saving.current = true;
       create.mutate(
         { name: clean, court_count: courts },
         {
-          onSettled: done,
+          onSettled: () => {
+            saving.current = false;
+            done();
+          },
           onSuccess: () => {
             toast.show({
               tone: 'success',
@@ -76,8 +87,8 @@ export function NameSheet({ sport, onClose }: { sport?: AdminSport; onClose: () 
             onClose();
           },
         },
-      ),
-    );
+      );
+    });
   }
 
   return (
@@ -115,8 +126,10 @@ export function NameSheet({ sport, onClose }: { sport?: AdminSport; onClose: () 
           placeholder="For example: Squash"
           maxLength={SPORT_NAME_MAX * 2}
           onChange={(e) => {
-            create.reset();
-            update.reset();
+            if (!saving.current) {
+              create.reset();
+              update.reset();
+            }
             setName(e.target.value);
           }}
           error={nameError}

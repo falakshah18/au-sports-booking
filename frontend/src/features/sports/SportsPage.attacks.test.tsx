@@ -599,3 +599,35 @@ describe('axe in every state of the page', () => {
     expect(await axeViolations()).toEqual([]);
   });
 });
+
+describe('NameSheet — a change typed while the save is on its way', () => {
+  it('typing in the name still confirms it and closes the sheet', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let posts = 0;
+    server.use(
+      http.post(api('/admin/sports'), async () => {
+        posts += 1;
+        await gate;
+        return undefined; // fall through to the mock backend
+      }),
+    );
+    const { user } = open();
+    await user.click(await screen.findByRole('button', { name: 'Add a sport' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a sport' });
+    const field = within(dialog).getByRole('textbox', { name: /Sport name/ });
+    await user.type(field, 'Archery');
+    await user.click(within(dialog).getByRole('button', { name: 'Add sport' }));
+    await waitFor(() => expect(posts).toBe(1));
+
+    // Typing while the POST is on its way must not reset the mutation.
+    await user.type(field, ' Club');
+
+    release();
+    expect(await screen.findByText('Archery added with 4 courts.')).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(posts).toBe(1);
+  });
+});
