@@ -98,12 +98,14 @@ test('Sign out in another tab with the sheet open here: this tab goes to sign-in
   await expect(other.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible({
     timeout: 60_000,
   });
-  const started = Date.now();
   await other.getByRole('button', { name: 'Sign out' }).click();
   await expect(other).toHaveURL(/\/login$/);
+  // Timed from the other tab's own arrival at sign-in: its sign-out request and the /login
+  // page can take 12 s on a busy dev server, but the signal itself lands in under a second
+  // (0.03 to 0.6 s measured, 25 Dec 2026), well before the board's next 15 s poll.
+  const signedOutAt = Date.now();
 
-  // On the signal, within moments, not on the board's next 15 s poll.
   await expect(page).toHaveURL(/\/login\?next=%2Fbook$/, { timeout: 5_000 });
-  expect(Date.now() - started).toBeLessThan(5_000);
+  expect(Date.now() - signedOutAt).toBeLessThan(5_000);
   await expectSignIn(page);
 });
