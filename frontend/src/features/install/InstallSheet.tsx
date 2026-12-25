@@ -66,8 +66,12 @@ function useModalOpen(active: boolean): boolean {
  *
  * It never sits over a modal sheet (booking a court) or a toast (the "new version" toast), and it
  * does not block the page; shown by itself it takes no focus, asked for from the sign-in footer it
- * does (review of #354). Escape or the X closes it. Mounted once, by RootLayout; its state starts
- * afresh on every page (the `key`), so closing lasts for one visit to the page.
+ * does (review of #354). Shown by itself it never covers the page's primary action (the sign-in
+ * button, LB-1, keepClear.ts): on a screen too short for it to sit below that (a phone on its side,
+ * very large text) it does not show by itself, and if the phone turns so it would, it steps aside
+ * for the visit; "Install the app" still opens it. Escape or the X closes it. Mounted once, by
+ * RootLayout; its state starts afresh on every page (the `key`), so closing lasts for one visit to
+ * the page.
  */
 export function InstallSheet() {
   const { pathname } = useLocation();
@@ -83,9 +87,11 @@ function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
   const [usedUp] = useState(() => surface === 'home' && installMemory.shownThisSession());
   const [due, setDue] = useState(false);
   const [closed, setClosed] = useState(false);
+  // Shown by itself it would cover the page's primary action (LB-1): away for this visit.
+  const [steppedAside, setSteppedAside] = useState(false);
 
   const variant = installed ? null : canPrompt ? 'prompt' : guide;
-  const automatic = variant !== null && surface !== null && !usedUp && !closed;
+  const automatic = variant !== null && surface !== null && !usedUp && !closed && !steppedAside;
 
   useEffect(() => {
     if (!automatic || due) return;
@@ -99,11 +105,6 @@ function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
   const wanted = variant !== null && (requested || (automatic && due && !toastsShowing));
   const blocked = useModalOpen(wanted);
   const visible = wanted && !blocked;
-
-  useEffect(() => {
-    // Seen once after sign-in: that was this session's one time (also if it goes unanswered).
-    if (visible && surface === 'home') installMemory.rememberShown();
-  }, [visible, surface]);
 
   if (!visible || variant === null) return null;
 
@@ -125,6 +126,12 @@ function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
         onInstall={install}
         onClose={close}
         takeFocus={requested}
+        // Shown by itself it never covers the page's primary action (the sign-in button): where
+        // it would, it steps aside for this visit. Asked for ("Install the app"), it stays.
+        onCovers={requested ? undefined : () => setSteppedAside(true)}
+        // Seen once after sign-in: that was this session's one time (also if it goes unanswered).
+        // Counted once it has really appeared, not when it was due (or stepped aside at once).
+        onShown={surface === 'home' ? () => installMemory.rememberShown() : undefined}
       />
     </Suspense>
   );

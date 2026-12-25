@@ -215,7 +215,13 @@ export default function LoginPage() {
               fellow students to join you.
             </p>
 
-            <div className="mt-[1.125rem] lg:mt-[clamp(1.25rem,3.5dvh,2rem)]">
+            {/* The page's one action: the install card never covers it (LB-1, keepClear.ts). On a
+                phone held sideways or with very large text it does not show by itself, as it
+                would sit over this button. */}
+            <div
+              data-install-card-keep-clear=""
+              className="mt-[1.125rem] lg:mt-[clamp(1.25rem,3.5dvh,2rem)]"
+            >
               {/* DEV first, so a production build drops the mock button entirely (check:dist). */}
               {import.meta.env.DEV && env.authMocked ? (
                 <Button
@@ -393,9 +399,9 @@ export default function LoginPage() {
       </main>
 
       {/* While the install card shows (features/install), the page's scroll area ends in a space
-          as tall as the card, so the Google button, the help footer and "Install the app" can all
-          be scrolled above it; nothing on the page moves when it appears. Phones and tablets
-          only: from lg the card sits over the photo. */}
+          as tall as the card, so the help footer and "Install the app" (and the Google button,
+          when the card was asked for) can all be scrolled above it; nothing on the page moves
+          when it appears. Phones and tablets only: from lg the card sits over the photo. */}
       <div
         aria-hidden="true"
         data-install-card-spacer=""

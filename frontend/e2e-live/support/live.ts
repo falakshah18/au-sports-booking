@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test as base, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { RECORD_CARD_MOUNT } from './installCard';
 
 /** The deployed site under test. */
 export const LIVE_URL = (process.env.LIVE_URL ?? 'https://sportsbooking-ahduni.web.app').replace(
@@ -119,6 +120,11 @@ export async function watchPage(page: Page): Promise<PageLog> {
     }
   });
   return log;
+}
+
+/** Empties a page log, so the next page visited in the same test starts a fresh one. */
+export function clearLog(log: PageLog): void {
+  for (const entries of Object.values(log) as string[][]) entries.length = 0;
 }
 
 /** CSP violations the page recorded (init script above). */
@@ -468,5 +474,28 @@ export function blockingIssues(report: LayoutReport): LayoutIssue[] {
   return report.issues.filter((i) => !advisory.includes(i.kind));
 }
 
-export const test = base;
+/**
+ * Service workers are blocked in every live spec except pwa.spec.ts (and install.spec.ts's own
+ * Chrome profile): each fresh Firefox or WebKit context would otherwise install the worker and
+ * precache the app shell, about 10 to 20 more requests to production per test that Playwright
+ * cannot even see (live run, 25 Dec 2026). Playwright's `serviceWorkers: 'block'` makes
+ * `register()` resolve to nothing, which the app reads as a registration and throws on (a page
+ * error on every page); a browser that refuses service workers (Firefox private windows) rejects
+ * instead, and the app handles that (a console warning, and it works without the worker). So the
+ * live `test` makes `register()` reject wherever workers are blocked.
+ */
+export const REFUSE_SERVICE_WORKERS = `
+if (self.ServiceWorkerContainer) {
+  ServiceWorkerContainer.prototype.register = () =>
+    Promise.reject(new DOMException('Service workers are blocked in the live suite', 'SecurityError'));
+}`;
+
+export const test = base.extend({
+  context: async ({ context, serviceWorkers }, provide) => {
+    if (serviceWorkers === 'block') await context.addInitScript(REFUSE_SERVICE_WORKERS);
+    // So a check can tell an install card that stepped aside from one not loaded yet.
+    await context.addInitScript(RECORD_CARD_MOUNT);
+    await provide(context);
+  },
+});
 export { expect };

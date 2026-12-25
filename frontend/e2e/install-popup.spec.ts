@@ -17,6 +17,7 @@ import { waitForAnimations } from './helpers/a11y';
  * what to tap. The rules (owner, 22 Dec 2026): never in the installed app; in the browser, on the
  * sign-in page every visit and once per browser session on the first home page after sign-in.
  * The look (owner, 23 Dec 2026): small and at the bottom of the screen, like naknav.in's.
+ * Where it may show by itself (never over the sign-in button, LB-1): install-keep-clear.spec.ts.
  * Page scripts are functions (the stack's CSP refuses string evaluation) with the few browser
  * members they use typed locally: the e2e project has no DOM types.
  */
@@ -37,6 +38,7 @@ interface PageWindow {
   getComputedStyle: (element: unknown) => { getPropertyValue: (name: string) => string };
   document: {
     activeElement: { tagName: string } | null;
+    querySelectorAll: (selector: string) => ArrayLike<{ removeAttribute: (name: string) => void }>;
     documentElement: {
       scrollWidth: number;
       clientWidth: number;
@@ -81,6 +83,23 @@ async function open(page: Page, path: string, persona = 'signed_out') {
   await page.addInitScript(`localStorage.setItem('au-mock-persona', '${persona}')`);
   await page.goto(path);
   await expect(page.locator('main h1').first()).toBeVisible({ timeout: 120_000 });
+}
+
+/**
+ * The sign-in page marks its Google button so the card never covers it (LB-1): on a phone held
+ * sideways and with large text the card then does not show by itself there
+ * (install-keep-clear.spec.ts checks that). The card's own layout at those sizes still matters
+ * (asked for from the footer on an iPhone, and on pages with nothing to keep clear, like the
+ * student home), so it is checked here with the mark taken off before the card is due.
+ */
+async function withoutKeepClear(page: Page) {
+  await page.evaluate(() => {
+    const marked = (globalThis as unknown as PageWindow).document.querySelectorAll(
+      '[data-install-card-keep-clear]',
+    );
+    for (const element of Array.from(marked))
+      element.removeAttribute('data-install-card-keep-clear');
+  });
 }
 
 /** The card sits inside the screen and the page does not scroll sideways because of it. */
@@ -252,21 +271,26 @@ test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
     await expect(sheet).toBeHidden();
   });
 
-  for (const [name, size, setup, maxHeight] of [
-    ['320 x 568', { width: 320, height: 568 }, null, MAX_HEIGHT.prompt],
-    ['375 x 667', { width: 375, height: 667 }, null, MAX_HEIGHT.prompt],
-    ['390 x 844', { width: 390, height: 844 }, null, MAX_HEIGHT.prompt],
-    ['412 x 915', { width: 412, height: 915 }, null, MAX_HEIGHT.prompt],
+  // Sizes marked `layoutOnly`: the sign-in page keeps the card away by itself there (it would
+  // cover the Google button), so its own layout is checked with the page's mark taken off.
+  for (const [name, size, setup, maxHeight, layoutOnly] of [
+    ['320 x 568', { width: 320, height: 568 }, null, MAX_HEIGHT.prompt, false],
+    ['375 x 667', { width: 375, height: 667 }, null, MAX_HEIGHT.prompt, false],
+    ['390 x 844', { width: 390, height: 844 }, null, MAX_HEIGHT.prompt, false],
+    ['412 x 915', { width: 412, height: 915 }, null, MAX_HEIGHT.prompt, false],
     // Landscape: never taller than 40% of the screen.
-    ['a landscape phone', { width: 844, height: 390 }, null, 390 * 0.4],
-    ['a desktop', { width: 1280, height: 800 }, null, MAX_HEIGHT.prompt],
-    ['130% text at 320px', { width: 320, height: 568 }, 'text130', 568 * 0.4],
-    ['200% text', { width: 390, height: 844 }, 'zoom', 844],
-    ['right-to-left', { width: 390, height: 844 }, 'rtl', MAX_HEIGHT.prompt],
+    ['a landscape phone', { width: 844, height: 390 }, null, 390 * 0.4, true],
+    ['a desktop', { width: 1280, height: 800 }, null, MAX_HEIGHT.prompt, false],
+    ['130% text at 320px', { width: 320, height: 568 }, 'text130', 568 * 0.4, true],
+    ['200% text', { width: 390, height: 844 }, 'zoom', 844, true],
+    ['right-to-left', { width: 390, height: 844 }, 'rtl', MAX_HEIGHT.prompt, false],
   ] as const) {
-    test(`small, at the bottom and usable at ${name}`, async ({ page }) => {
+    test(`small, at the bottom and usable at ${name}${layoutOnly ? ' (its own layout)' : ''}`, async ({
+      page,
+    }) => {
       await page.setViewportSize(size);
       await open(page, '/login');
+      if (layoutOnly) await withoutKeepClear(page);
       if (setup) {
         await page.evaluate((change) => {
           const root = (globalThis as unknown as PageWindow).document.documentElement;
@@ -293,11 +317,15 @@ test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
     });
   }
 
-  test('turning the phone while it shows: it stays at the bottom and the page keeps room', async ({
+  // Shown by itself on the sign-in page it now steps aside when the phone turns sideways (it would
+  // cover the Google button: install-keep-clear.spec.ts); its own layout through the turns is
+  // checked with the page's mark taken off, as on a page with nothing to keep clear.
+  test('turning the phone while it shows: it stays at the bottom and the page keeps room (its own layout)', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, '/login');
+    await withoutKeepClear(page);
     await fireInstallEvent(page, 'accepted');
     const sheet = sheetOf(page);
     await expect(sheet).toBeVisible({ timeout: DELAY_MS + 6_000 });
@@ -327,6 +355,8 @@ test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
   test('a much longer text (a translation, 130% text) wraps inside the card', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await open(page, '/login');
+    // At 130% text on this phone the sign-in page keeps the card away by itself: its own layout.
+    await withoutKeepClear(page);
     await page.evaluate(() => {
       (globalThis as unknown as PageWindow).document.documentElement.style.fontSize = '130%';
     });
@@ -371,7 +401,8 @@ test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
     await expectAtBottom(page, sheet);
     await expectHeightAtMost(sheet, MAX_HEIGHT.prompt);
     await page
-      .getByRole('button', { name: /, Free, .*book the whole court/ })
+      // A free hour (#355 renamed the word Free to Avl).
+      .getByRole('button', { name: /, Avl, .*book the whole court/ })
       .first()
       .click();
     await expect(page.getByRole('dialog', { name: 'Book this court?' })).toBeVisible();
