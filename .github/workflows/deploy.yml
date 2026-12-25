@@ -8,8 +8,10 @@ name: deploy
 # push skips them, and its code is what they last tested on an earlier commit). The `gate` job
 # therefore does not trust the trigger alone: for every workflow that runs on pushes to main, it
 # waits for the newest run on the commit, or on the nearest earlier commit for a workflow that
-# skipped it, and requires it to have passed. One failed test, scan or build means no deploy. Only
-# the head of main is ever deployed. The logic is in .github/scripts/deploy-gate.sh (tests:
+# skipped it (only if no change since should have started it: a run deleted, or missed while the
+# workflow was turned off, blocks), and requires it to have passed. One failed test, scan or build
+# means no deploy, nor does a push that no secrets scan covered. Only the head of main is ever
+# deployed. The logic is in .github/scripts/deploy-gate.sh (tests:
 # test-deploy-gate.sh).
 #
 # The deploy runs deploy/gcp/deploy.sh, the same script a person runs by hand. It signs in to
@@ -67,7 +69,7 @@ jobs:
       group: deploy-gate-${{ github.run_id }}
       cancel-in-progress: false
     permissions:
-      contents: read # the head of main, the commits before it, the workflow files in it, and the gate scripts
+      contents: read # the head of main, the commits and pushes before it, the workflow files in it, and the gate scripts
       actions: read # the push runs on main and their jobs, security's full scans, and the list of workflows
       checks: read # the check runs of the commit
       statuses: read # the combined commit status

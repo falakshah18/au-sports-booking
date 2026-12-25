@@ -25,14 +25,20 @@ C=cccccccccccccccccccccccccccccccccccccccc # newer still
 X=9999999999999999999999999999999999999999 # not in A's history (main was force-pushed past it)
 
 mkdir -p "$tmp/bin"
-# gh api [--paginate] <path> [--jq <expr>]. The head of main, the push runs on main, the check
-# runs, the commit status, the workflows list, the workflow files in the commit (contents) and a
-# workflow's full-history scans: answer N for the Nth call of each kind, or the last answer there
-# is. A run's jobs: the file jobs.<run id>. compare/<base>...<head>: the state from the file
-# `history` (ahead, behind, identical or diverged) and, for ahead, the commits after base up to
-# head from the file `order` with their messages (msg.<sha>), 2 to a page with --paginate; a 404
-# for a commit in the file `gone`, and a 500 for every compare while `compare.error` exists. A
-# runs query by head_sha or event gets only those runs, as the real API does. Every call is logged.
+# gh api [--paginate] [-H header] <path> [--jq <expr>]. The head of main, the push runs on main,
+# the check runs, the commit status, the workflows list, the workflow files in the commit
+# (contents), a workflow's full-history scans and the pushes to main (activity): answer N for the
+# Nth call of each kind, or the last answer there is. A run's jobs: the file jobs.<run id>. A
+# workflow file's text: wf/<file name> (404 if there is none). A commit: its parents from
+# parents.<sha> (a count, default 1) and its files from files.<sha> (a 500 while commits.error
+# exists, and no files key while commits.nofiles exists). compare/<base>...<head>: the state from
+# the file `history` (ahead, behind, identical or diverged) and, for ahead, the commits after base
+# up to head from the file `order` with their messages (msg.<sha>) and parents, 2 to a page with
+# --paginate, and the files they changed (files.<sha>, a line each, "new<TAB>old" for a rename; at
+# most 300, on the first page only, as the real API does, and none at all while compare.nofiles
+# exists); a 404 for a commit in the file `gone`, and a 500 for every compare while
+# `compare.error` exists. A runs query by head_sha or event gets only those runs, as the real API
+# does. Every call is logged.
 cat > "$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -43,6 +49,7 @@ while [ "$#" -gt 0 ]; do
     api) ;;
     --paginate) paginate=" --paginate" ;;
     --jq) shift; expr="$1" ;;
+    -H) shift ;;
     *) path="$1" ;;
   esac
   shift
@@ -60,8 +67,31 @@ case "$path" in
   */actions/workflows/*/runs\?*) kind=scans ;;
   */actions/workflows\?*) kind=workflows ;;
   */contents/.github/workflows\?ref=*) kind=contents ;;
+  */contents/.github/workflows/*\?ref=*)
+    file="${path%%\?*}" && file="${file##*/}"
+    [ -f "$dir/wf/$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    cat "$dir/wf/$file"
+    exit 0 ;;
+  */activity\?*) kind=activity ;;
   */check-runs\?*) kind=checks ;;
   */status) kind=status ;;
+  */commits/*)
+    # One commit: its parents, and the files it changed (at most 3,000; 100 to a page with
+    # --paginate, else the first 300).
+    commit="${path##*/commits/}" && commit="${commit%%\?*}"
+    if [ -f "$dir/commits.error" ] && [[ "$path" == *\?* ]]; then echo "gh: Server Error (HTTP 500)" >&2; exit 1; fi
+    files='[]'
+    [ ! -f "$dir/files.$commit" ] || files="$(jq -Rsc '[split("\n")[] | select(length > 0) | split("\t")
+      | {filename: .[0]} + (if length > 1 then {previous_filename: .[1]} else {} end)] | .[:3000]' < "$dir/files.$commit")"
+    size=0
+    [ -z "$paginate" ] || size=100
+    pages="$(jq -c --arg sha "$commit" --argjson n "$(cat "$dir/parents.$commit" 2> /dev/null || echo 1)" \
+      --argjson size "$size" '. as $f | {sha: $sha, parents: [range($n) | {sha: "parent"}]} as $c
+      | if $size == 0 then $c + {files: $f[:300]}
+        else range(0; ([($f | length), 1] | max); $size) as $i | $c + {files: $f[$i:$i + $size]} end' <<< "$files")"
+    [ ! -f "$dir/commits.nofiles" ] || pages="$(jq -c 'del(.files)' <<< "$pages")"
+    while IFS= read -r page; do reply "$page"; done <<< "$pages"
+    exit 0 ;;
   */compare/*)
     # Reads its input, as a program may: the gate must not hand it the list it is looping over.
     cat > /dev/null
@@ -77,20 +107,30 @@ case "$path" in
     elif grep -qxF "$head $base" "$dir/history"; then state=ahead
     elif grep -qxF "$base $head" "$dir/history"; then state=behind
     else state=diverged; fi
-    commits='[]'
+    commits='[]' files='[]'
     if [ "$state" = ahead ]; then
-      args=()
+      args=() lists=()
       while IFS= read -r c; do
-        args+=("$c" "$(cat "$dir/msg.$c" 2> /dev/null || echo "Change things")")
+        args+=("$c" "$(cat "$dir/msg.$c" 2> /dev/null || echo "Change things")" "$(cat "$dir/parents.$c" 2> /dev/null || echo 1)")
+        [ ! -f "$dir/files.$c" ] || lists+=("$dir/files.$c")
       done < <(awk -v b="$base" -v h="$head" '$0 == b { on = 1; next } on { print } $0 == h { exit }' "$dir/order")
-      commits="$(jq -cn '$ARGS.positional as $a | [range(0; $a | length; 2) | {sha: $a[.], commit: {message: $a[. + 1]}}]' \
+      commits="$(jq -cn '$ARGS.positional as $a | [range(0; $a | length; 3)
+        | {sha: $a[.], commit: {message: $a[. + 1]}, parents: [range($a[. + 2] | tonumber) | {sha: "parent"}]}]' \
         --args ${args[@]+"${args[@]}"})"
+      if [ "${#lists[@]}" -gt 0 ]; then
+        files="$(cat "${lists[@]}" | jq -Rsc '[split("\n")[] | select(length > 0) | split("\t")
+          | {filename: .[0], status: (if length > 1 then "renamed" else "modified" end)}
+            + (if length > 1 then {previous_filename: .[1]} else {} end)] | unique_by(.filename) | .[:300]')"
+      fi
     fi
     size=0
     [ -z "$paginate" ] || size=2
-    pages="$(jq -c --arg s "$state" --argjson size "$size" '. as $c
-      | if $size == 0 then {status: $s, commits: $c}
-        else range(0; ([($c | length), 1] | max); $size) as $i | {status: $s, commits: $c[$i:$i + $size]} end' <<< "$commits")"
+    [ ! -f "$dir/compare.nofiles" ] || files=null
+    pages="$(jq -c --arg s "$state" --argjson size "$size" --argjson files "$files" '. as $c
+      | (if $files == null then {} else {files: $files} end) as $f
+      | if $size == 0 then {status: $s, commits: $c} + $f
+        else range(0; ([($c | length), 1] | max); $size) as $i
+          | {status: $s, commits: $c[$i:$i + $size]} + (if $i == 0 then $f else {} end) end' <<< "$commits")"
     while IFS= read -r page; do reply "$page"; done <<< "$pages"
     exit 0 ;;
   *) echo "fake gh: unexpected call: $path" >&2; exit 2 ;;
@@ -129,15 +169,32 @@ num() {
   done
   printf -v "$1" '%s' "$hash"
 }
-# history SHA ...: the commits of main, oldest first; each is an ancestor of every later one.
+# history SHA ...: the commits of main, oldest first; each is an ancestor of every later one. Each
+# was pushed on its own (pushes changes that).
 history() {
-  local i j list=("$@")
+  local i j list=("$@") before=0000000000000000000000000000000000000000 specs=()
   printf '%s\n' "$@" > "$tmp/gh/order"
   : > "$tmp/gh/history"
   for ((i = 0; i < ${#list[@]}; i++)); do
     for ((j = i + 1; j < ${#list[@]}; j++)); do echo "${list[j]} ${list[i]}" >> "$tmp/gh/history"; done
+    specs=("$before:${list[i]}" ${specs[@]+"${specs[@]}"})
+    before="${list[i]}"
   done
+  pushes ${specs[@]+"${specs[@]}"}
 }
+# pushes before:after ...: the pushes to main, newest first (the repository's activity).
+pushes() {
+  local spec items=()
+  for spec in "$@"; do items+=("{\"before\":\"${spec%%:*}\",\"after\":\"${spec#*:}\",\"ref\":\"refs/heads/main\",\"activity_type\":\"push\"}"); done
+  local IFS=,
+  printf '[%s]\n' "${items[*]}" > "$tmp/gh/activity.1"
+}
+# changes SHA file ...: the files SHA changed ("new<TAB>old" for a rename).
+changes() { local sha="$1"; shift; printf '%s\n' "$@" > "$tmp/gh/files.$sha"; }
+# merge SHA: SHA is a merge commit (two parents).
+merge() { echo 2 > "$tmp/gh/parents.$1"; }
+# workflow_file NAME TEXT: the text of .github/workflows/NAME.yml in the commit under test.
+workflow_file() { printf '%s\n' "$2" > "$tmp/gh/wf/$1.yml"; }
 # message SHA TEXT: the commit message of SHA (default "Change things").
 message() { printf '%s' "$2" > "$tmp/gh/msg.$1"; }
 # jobs_of SPEC FILE: writes the jobs answer for a run; SPEC is job=conclusion,... ("null" for none).
@@ -249,9 +306,17 @@ scans() {
 # status N state total_count: the Nth answer for the combined commit status.
 status() { printf '{"state":"%s","total_count":%s}\n' "$2" "$3" > "$tmp/gh/status.$1"; }
 
-# A fresh scenario: A is the head of main and every check on it has passed.
+# A fresh scenario: A is the head of main and every check on it has passed. The workflow files
+# are the real ones in .github/workflows, under the names the tests use.
+workflow_dir="$script_dir/../workflows"
 scenario() {
-  rm -rf "$tmp/gh" && mkdir -p "$tmp/gh"
+  local name file
+  rm -rf "$tmp/gh" && mkdir -p "$tmp/gh/wf"
+  for name in E2E:e2e security:security backend:backend Frontend:frontend backend-soak:backend-soak \
+    deploy-tools:deploy-tools backend-nightly:backend-nightly deploy:deploy; do
+    file="${name#*:}" && name="${name%%:*}"
+    cp "$workflow_dir/$file.yml" "$tmp/gh/wf/$name.yml"
+  done
   history "$Q" "$P" "$A" "$B" "$C"
   workflows E2E security backend Frontend backend-soak deploy-tools backend-nightly deploy
   scans
@@ -400,13 +465,13 @@ gate
 expect_exit "a failure after a compare" 1
 expect_in_stdout "a failure after a compare" "workflow Frontend: failure on the earlier commit $Q"
 
-# Only the newest earlier run counts, and older ones are not even compared.
+# Only the newest earlier run counts. (Q is compared once, as the oldest commit in the window.)
 scenario
 runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P" "backend:completed:failure:$Q"
 gate
 expect_exit "an older failure under a newer pass" 0
 expect_output "an older failure under a newer pass" "deploy=true"
-[ "$(calls_to "compare/$Q")" = 0 ] || fail "an older failure under a newer pass: compared $Q after finding $P"
+[ "$(calls_to "compare/$Q")" -le 1 ] || fail "an older failure under a newer pass: compared $Q $(calls_to "compare/$Q") times"
 
 scenario
 runs 1 E2E:completed:success security:completed:success "backend:completed:failure:$P" "backend:completed:success:$Q"
@@ -457,6 +522,7 @@ expect_in_stdout "review scenario: A's gate" "workflow backend: failure on the e
 expect_no_output "review scenario: A's gate" "deploy"
 rm -f "$tmp/gh"/count.* "$tmp/gh"/head.* "$tmp/gh"/runs.*
 main_at 1 "$C"
+pushes "$A:$C" "$P:$A" "$Q:$P" # B and C were pushed together
 runs 1 "E2E:completed:success:$C" "security:completed:success:$C" "backend:completed:success:$C" \
   E2E:completed:success security:completed:success \
   "E2E:cancelled:cancelled:$P" "security:completed:success:$P" "backend:completed:failure:$P"
@@ -508,13 +574,45 @@ expect_exit "security turned off" 1
 expect_in_stdout "security turned off" "workflow security: turned off (disabled_manually)"
 [ "$(polls)" = 0 ] || fail "security turned off: polled $(polls) times, expected 0 (it will never run)"
 
-# One with no push run in the window is not checked, and the log says it is turned off.
+# One with no push run in the window fails too (round 4): its runs ageing out of the window does
+# not end the block. Its file says whether it runs on pushes to main at all.
 scenario
 workflows E2E security backend Frontend backend-soak deploy-tools:disabled_manually backend-nightly deploy
 gate
-expect_exit "a turned-off workflow without runs" 0
-grep -qF "deploy-tools (turned off: disabled_manually)" <<< "$(grep "^Not checked" "$tmp/out" || true)" ||
-  { show; fail "a turned-off workflow without runs: not listed as turned off"; }
+expect_exit "a turned-off workflow without runs" 1
+expect_in_stdout "a turned-off workflow without runs" "workflow deploy-tools: turned off (disabled_manually), and it did not run on this commit"
+expect_no_output "a turned-off workflow without runs" "deploy"
+[ "$(polls)" = 0 ] || fail "a turned-off workflow without runs: polled $(polls) times, expected 0"
+
+# backend-nightly runs on a schedule only: turned off (GitHub does that after 60 days without
+# activity) it does not block a deploy.
+scenario
+workflows E2E security backend Frontend backend-soak deploy-tools backend-nightly:disabled_inactivity deploy
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P"
+gate
+expect_exit "a turned-off scheduled workflow" 0
+expect_output "a turned-off scheduled workflow" "deploy=true"
+grep -qF "backend-nightly (turned off: disabled_inactivity)" <<< "$(grep "^Not checked" "$tmp/out" || true)" ||
+  { show; fail "a turned-off scheduled workflow: not listed as turned off"; }
+
+# One whose push trigger runs on tags only, or on other branches, is not needed either.
+for trigger in $'on:\n  push:\n    tags: ["v*"]' $'on:\n  push:\n    branches: [release]' \
+  $'on:\n  push:\n    branches-ignore: [main]'; do
+  scenario
+  workflows E2E security backend Frontend backend-soak deploy-tools backend-nightly deploy release:disabled_manually
+  workflow_file release "$trigger"
+  gate
+  expect_exit "a turned-off workflow that never runs on main ($trigger)" 0
+done
+
+# The advice no longer stops at "push again" (round 4): a push that does not touch the
+# workflow's paths never runs it, and the next gate would take its run from before the gap.
+scenario
+workflows E2E security backend Frontend backend-soak:disabled_manually deploy-tools backend-nightly deploy
+gate
+expect_exit "the advice for a turned-off workflow" 1
+expect_in_stdout "the advice for a turned-off workflow" "push a commit that changes one of its paths so that it runs"
+if grep -qF "and push again" "$tmp/out"; then show; fail "the advice for a turned-off workflow: still says to push again"; fi
 
 # --- gate: a workflow file that is gone (round 3) --------------------------------------------
 # GitHub keeps listing a workflow as "active" after its file is deleted, and a renamed file is a
@@ -551,27 +649,274 @@ gate
 [ "$code" != 0 ] || fail "the workflow files cannot be read: exit 0"
 expect_no_output "the workflow files cannot be read" "deploy"
 
-# --- gate: a push GitHub skipped ([skip ci], round 3) ----------------------------------------
-# A push with [skip ci] (or [ci skip], [no ci], [skip actions], [actions skip], a skip-checks:
-# true trailer) starts no workflow. An earlier run before it never saw its code, so it cannot
-# vouch for the commit.
+# --- gate: a run that should exist but does not (round 4) ------------------------------------
+# A workflow with `paths` that has no run on the commit is judged by its newest earlier run only
+# if no change after that run matches its push filters (read from its file in the commit). If one
+# does, the run that should have checked that change is missing: deleted (anyone with write
+# access can delete a run), the workflow was turned off then, or GitHub skipped the push. That
+# blocks, whatever the earlier run's result.
+scenario
+changes "$A" backend/app/main.py
+runs 1 E2E:completed:success security:completed:success backend-soak:completed:success "backend:completed:success:$P"
+gate
+expect_exit "a deleted failed run on the commit" 1
+expect_in_stdout "a deleted failed run on the commit" "workflow backend: its newest run is on the earlier commit $P, but a change after $P should have started it (backend/app/main.py matches its paths)"
+expect_in_stdout "a deleted failed run on the commit" "A missing run: push a commit that changes one of that workflow's paths"
+expect_no_output "a deleted failed run on the commit" "deploy"
+[ "$(polls)" = 0 ] || fail "a deleted failed run on the commit: polled $(polls) times, expected 0"
+
+# backend-soak runs on backend/** too: without its own run, the same change blocks it.
+scenario
+changes "$A" backend/app/main.py
+runs 1 E2E:completed:success security:completed:success backend:completed:success "backend-soak:completed:success:$P"
+gate
+expect_exit "a missing backend-soak run" 1
+expect_in_stdout "a missing backend-soak run" "workflow backend-soak: its newest run is on the earlier commit $P"
+
+# A run deleted on an earlier commit: the older run before it cannot vouch for that change.
+scenario
 history "$Q" "$P" "$X" "$A" "$B" "$C"
+changes "$X" backend/app/rules.py
+runs 1 E2E:completed:success security:completed:success "E2E:completed:success:$X" "security:completed:success:$X" \
+  "backend-soak:completed:success:$X" "backend:completed:success:$P"
+gate
+expect_exit "a deleted run on an earlier commit" 1
+expect_in_stdout "a deleted run on an earlier commit" "workflow backend: its newest run is on the earlier commit $P, but a change after $P should have started it (backend/app/rules.py matches its paths)"
+
+# With no run in the window at all, a change since its oldest commit counts the same way.
+scenario
+changes "$A" .github/deploy-tools/package-lock.json
+runs 1 E2E:completed:success security:completed:success "security:completed:success:$P"
+gate
+expect_exit "a missing run of a workflow with none in the window" 1
+expect_in_stdout "a missing run of a workflow with none in the window" "workflow deploy-tools: it has no push run among the newest 100 on main, but a change after $P should have started it (.github/deploy-tools/package-lock.json matches its paths)"
+
+# The off-and-on gap (round 4): backend-soak was turned off when X changed backend/, and turned
+# back on before A, a docs change. Its newest run, on P, is from before X.
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+changes "$X" backend/app/booking.py
+changes "$A" docs/README.md
+runs 1 E2E:completed:success security:completed:success "E2E:completed:success:$X" "security:completed:success:$X" \
+  "backend:completed:success:$X" "backend-soak:completed:success:$P"
+gate
+expect_exit "turned off, then on again" 1
+expect_in_stdout "turned off, then on again" "workflow backend-soak: its newest run is on the earlier commit $P, but a change after $P should have started it (backend/app/booking.py matches its paths)"
+# The remedy: a commit that changes one of its paths runs it, and that run counts.
+changes "$A" .github/workflows/backend-soak.yml
+runs 1 E2E:completed:success security:completed:success backend-soak:completed:success \
+  "E2E:completed:success:$X" "security:completed:success:$X" "backend:completed:success:$X" "backend-soak:completed:success:$P"
+gate
+expect_exit "turned off, then on again: a run on the commit" 0
+expect_output "turned off, then on again: a run on the commit" "deploy=true"
+
+# Changes outside a workflow's paths need no new run: no false block on routine pushes.
+for file in docs/README.md frontend/src/App.tsx sub/docker-compose.yml backend .github/workflows/e2e.yml; do
+  scenario
+  changes "$A" "$file"
+  runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P" "backend-soak:completed:success:$P" \
+    "Frontend:completed:success:$A" "deploy-tools:completed:success:$Q"
+  gate
+  expect_exit "a change outside the paths ($file)" 0
+  expect_output "a change outside the paths ($file)" "deploy=true"
+done
+
+# backend's paths name two frontend files and docker-compose*.yml: those need a backend run.
+for file in frontend/src/auth/permissions.ts docker-compose.dev.yml deploy/gcp/deploy.sh \
+  $'backend/app/new_name.py\tbackend/app/old_name.py' $'docs/moved.md\tbackend/app/moved.md'; do
+  scenario
+  changes "$A" "$file"
+  runs 1 E2E:completed:success security:completed:success "Frontend:completed:success:$A" "backend:completed:success:$P" \
+    "backend-soak:completed:success:$P"
+  gate
+  expect_exit "a change inside backend's paths ($file)" 1
+  expect_in_stdout "a change inside backend's paths ($file)" "workflow backend: its newest run is on the earlier commit $P"
+done
+
+# GitHub's patterns: ** with or without directories, a leading ! that excludes again, ? and
+# paths-ignore. lint is a workflow of the test's own.
+lint_paths=$'on:\n  push:\n    branches: [main]\n    paths:\n      - "docs/**/*.md"\n      - "src/**"\n      - "!src/gen/**"\n      - "*.jsx?"'
+for case in "docs/README.md:1" "docs/a/b/guide.md:1" "docs/notes.txt:0" "src/app.ts:1" "src/gen/api.ts:0" \
+  "page.js:1" "page.jsx:1" "page.jsxx:0" "lib/page.js:0" "docsXREADME.md:0"; do
+  file="${case%:*}" want="${case##*:}"
+  scenario
+  workflows E2E security backend Frontend backend-soak deploy-tools backend-nightly deploy lint
+  workflow_file lint "$lint_paths"
+  changes "$A" "$file"
+  runs 1 E2E:completed:success security:completed:success "lint:completed:success:$P"
+  gate
+  expect_exit "lint's patterns ($file)" "$want"
+done
+
+for case in "docs/a.md:0" "src/x.ts:1"; do
+  scenario
+  workflows E2E security backend Frontend backend-soak deploy-tools backend-nightly deploy lint
+  workflow_file lint $'on:\n  push:\n    paths-ignore:\n      - "docs/**"'
+  changes "$A" "${case%:*}"
+  runs 1 E2E:completed:success security:completed:success "lint:completed:success:$P"
+  gate
+  expect_exit "paths-ignore (${case%:*})" "${case##*:}"
+done
+
+# A workflow without a paths filter runs on every push: an earlier run never stands in for it.
+scenario
+workflows E2E security backend Frontend backend-soak deploy-tools backend-nightly deploy lint
+workflow_file lint $'on: [push, pull_request]'
+runs 1 E2E:completed:success security:completed:success "lint:completed:success:$P"
+gate
+expect_exit "a workflow that runs on every push" 1
+expect_in_stdout "a workflow that runs on every push" "workflow lint: its newest run is on the earlier commit $P, but a change after $P should have started it (it runs on every push)"
+
+# A file the gate cannot read fails it, and says why. One that cannot be fetched fails it too.
+scenario
+workflows E2E security backend Frontend backend-soak deploy-tools backend-nightly deploy lint
+workflow_file lint $'on:\n  push:\n    paths: &p\n      - "src/**"'
+runs 1 E2E:completed:success security:completed:success "lint:completed:success:$P"
+gate
+expect_exit "a workflow file the gate cannot read" 1
+expect_in_stdout "a workflow file the gate cannot read" "workflow lint: the gate cannot read when it runs on a push"
+
+scenario
+rm "$tmp/gh/wf/backend.yml"
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P"
+gate
+[ "$code" != 0 ] || fail "a workflow file that cannot be fetched: exit 0"
+expect_no_output "a workflow file that cannot be fetched" "deploy"
+
+# A compare lists at most 300 files. Past that, each commit is read on its own (up to 3,000 files
+# each); a commit of 3,000 files or more cannot be told apart, and blocks.
+many() { local i out=(); for ((i = 0; i < $2; i++)); do out+=("$1/file$i.md"); done; printf '%s\n' "${out[@]}"; }
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+mapfile -t list < <(many docs 200) && changes "$X" "${list[@]}"
+mapfile -t list < <(many notes 150) && changes "$A" "${list[@]}"
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P" "backend-soak:completed:success:$P"
+gate
+expect_exit "350 changed files outside the paths, in two commits" 0
+[ "$(calls_to "commits/$X?")" = 1 ] && [ "$(calls_to "commits/$A?")" = 1 ] ||
+  { cat "$tmp/gh/calls" >&2; fail "350 changed files: the commits were not read one by one, once each"; }
+
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+mapfile -t list < <(many docs 200) && changes "$X" "${list[@]}"
+mapfile -t list < <(many notes 150) && changes "$A" "${list[@]}" backend/app/late.py
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P" "backend-soak:completed:success:$P"
+gate
+expect_exit "350 changed files, one inside backend's paths" 1
+expect_in_stdout "350 changed files, one inside backend's paths" "(backend/app/late.py matches its paths)"
+
+# One commit of 301 files: the compare's 300 end before backend/ (they are sorted by name).
+scenario
+mapfile -t list < <(many aaa 300) && changes "$A" "${list[@]}" backend/app/late.py
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P" "backend-soak:completed:success:$P"
+gate
+expect_exit "one commit of 301 files, the last inside backend's paths" 1
+expect_in_stdout "one commit of 301 files, the last inside backend's paths" "(backend/app/late.py matches its paths)"
+
+scenario
+mapfile -t list < <(many docs 300) && changes "$A" "${list[@]}"
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P" "backend-soak:completed:success:$P"
+gate
+expect_exit "one commit of 300 files outside the paths" 0
+
+scenario
+mapfile -t list < <(many docs 3000) && changes "$A" "${list[@]}"
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P" "backend-soak:completed:success:$P"
+gate
+expect_exit "one commit of 3,000 files" 1
+expect_in_stdout "one commit of 3,000 files" "more files changed than the API lists"
+
+# The pushes (activity) are not needed for that.
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+mapfile -t list < <(many docs 200) && changes "$X" "${list[@]}"
+mapfile -t list < <(many notes 150) && changes "$A" "${list[@]}"
+rm "$tmp/gh/activity.1"
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P" "backend-soak:completed:success:$P"
+gate
+expect_exit "350 changed files, and the pushes cannot be read" 0
+
+scenario
+mapfile -t list < <(many docs 300) && changes "$A" "${list[@]}"
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P" "backend-soak:completed:success:$P"
+touch "$tmp/gh/commits.error"
+gate
+[ "$code" != 0 ] || fail "the files of a commit cannot be read: exit 0"
+expect_no_output "the files of a commit cannot be read" "deploy"
+
+# A compare without a files list (GitHub leaves it out of some large comparisons) is not "nothing
+# changed": each commit is read on its own, and one without a list cannot be told apart either.
+scenario
+changes "$A" backend/app/main.py
+touch "$tmp/gh/compare.nofiles"
+runs 1 E2E:completed:success security:completed:success backend-soak:completed:success "backend:completed:success:$P"
+gate
+expect_exit "a compare without a files list" 1
+expect_in_stdout "a compare without a files list" "(backend/app/main.py matches its paths)"
+touch "$tmp/gh/commits.nofiles"
+gate
+expect_exit "a compare and a commit without a files list" 1
+expect_in_stdout "a compare and a commit without a files list" "more files changed than the API lists"
+
+scenario
+touch "$tmp/gh/compare.nofiles" "$tmp/gh/commits.nofiles"
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$A"
+gate
+expect_exit "no files lists, but nothing to judge" 0
+
+# Right after the push (a manual deploy run started at once), a run that should start is waited
+# for, not failed: the commit's own E2E run is not two minutes old.
+scenario
+changes "$A" backend/app/main.py
+runs 1 E2E:completed:success security:completed:success backend-soak:completed:success "backend:completed:success:$P"
+gate GATE_NOW="$(jq -n '"2026-12-25T10:58:30Z" | fromdateiso8601')" GATE_TIMEOUT_SECONDS=0
+expect_exit "a run that may not have started yet" 1
+expect_in_stdout "a run that may not have started yet" "::error::Gave up"
+expect_in_stdout "a run that may not have started yet" "workflow backend: not started yet"
+
+# --- gate: a push GitHub skipped (round 3, round 4) ------------------------------------------
+# GitHub reads skip instructions in the message of a push's head commit only. A skipped push
+# starts no workflow: a workflow whose paths it touched is caught above, and no secrets scan read
+# its commits, so it blocks until a full-history scan covers it. Which commits were the heads of
+# pushes comes from the repository's activity: a commit inside a push (rebase or merge commit)
+# never has runs of its own, whatever its message says.
 for skip in "[skip ci]" "[ci skip]" "[no ci]" "[skip actions]" "[actions skip]" "[SKIP CI]" \
   $'Tidy up\n\nskip-checks: true' $'Tidy up\n\nskip-checks:true'; do
   scenario
   history "$Q" "$P" "$X" "$A" "$B" "$C"
   message "$X" "Change the booking rules $skip"
-  runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P"
+  runs 1 E2E:completed:success security:completed:success "security:completed:success:$P"
   gate
-  expect_exit "a skipped push after the earlier run ($skip)" 1
-  expect_in_stdout "a skipped push after the earlier run ($skip)" "workflow backend: its newest run is on the earlier commit $P, but GitHub skipped the push of $X"
-  expect_no_output "a skipped push after the earlier run ($skip)" "deploy"
+  expect_exit "a skipped push ($skip)" 1
+  expect_in_stdout "a skipped push ($skip)" "security: GitHub skipped the push of $X (a skip instruction in its message)"
+  expect_no_output "a skipped push ($skip)" "deploy"
 done
+
+# A skipped push that touched backend's paths: backend never checked it.
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+message "$X" "Quick fix [skip ci]"
+changes "$X" backend/app/main.py
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P" "backend-soak:completed:success:$P"
+gate
+expect_exit "a skipped push inside backend's paths" 1
+expect_in_stdout "a skipped push inside backend's paths" "workflow backend: its newest run is on the earlier commit $P, but a change after $P should have started it (backend/app/main.py matches its paths)"
+
+# One outside its paths leaves backend's earlier run standing (only the secrets scan is missing).
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+message "$X" "Docs [skip ci]"
+changes "$X" docs/README.md
+runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P" "security:completed:success:$P"
+gate
+expect_exit "a skipped push outside backend's paths" 1
+expect_in_stdout "a skipped push outside backend's paths" "security: GitHub skipped the push of $X"
+if grep -qF "workflow backend:" "$tmp/out"; then show; fail "a skipped push outside backend's paths: blocked backend"; fi
 
 scenario
 history "$Q" "$X" "$P" "$A" "$B" "$C"
 message "$X" "Docs [skip ci]"
-runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P"
+runs 1 E2E:completed:success security:completed:success "security:completed:success:$P"
 gate
 expect_exit "a skipped push before the earlier run" 0
 expect_output "a skipped push before the earlier run" "deploy=true"
@@ -580,27 +925,78 @@ expect_output "a skipped push before the earlier run" "deploy=true"
 scenario
 history "$Q" "$P" "$B" "$C" "$X" "$A"
 message "$X" "Rename things [skip ci]"
-runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P"
+runs 1 E2E:completed:success security:completed:success "security:completed:success:$P" \
+  "E2E:completed:success:$B" "security:completed:success:$B" "E2E:completed:success:$C" "security:completed:success:$C"
 gate
 expect_exit "a skipped push on the compare's second page" 1
+expect_in_stdout "a skipped push on the compare's second page" "GitHub skipped the push of $X"
 
-# A push that ran (it has an E2E or security run) was not skipped, whatever its message says.
+# A push that ran (it has a push run) was not skipped, whatever its message says.
 scenario
 history "$Q" "$P" "$X" "$A" "$B" "$C"
-message "$A" "Explain why we never use [skip ci] on main"
-runs 1 E2E:completed:success security:completed:success "backend:completed:success:$P"
+message "$A" "Explain why main never gets skip instructions [skip ci]"
+runs 1 E2E:completed:success security:completed:success "security:completed:success:$P" \
+  "E2E:completed:success:$X" "security:completed:success:$X"
 gate
-expect_exit "the commit's own message mentions [skip ci]" 0
-expect_output "the commit's own message mentions [skip ci]" "deploy=true"
+expect_exit "the commit's own message holds a skip instruction" 0
+expect_output "the commit's own message holds a skip instruction" "deploy=true"
 
 scenario
 history "$Q" "$P" "$X" "$A" "$B" "$C"
 message "$X" "Document [skip ci]"
 runs 1 E2E:completed:success security:completed:success "E2E:completed:success:$X" "security:completed:success:$X" \
-  "backend:completed:success:$P"
+  "security:completed:success:$P"
 gate
-expect_exit "an earlier push that mentions [skip ci] but ran" 0
-expect_output "an earlier push that mentions [skip ci] but ran" "deploy=true"
+expect_exit "an earlier push that holds a skip instruction but ran" 0
+expect_output "an earlier push that holds a skip instruction but ran" "deploy=true"
+
+# Round 4: a commit inside a push is not a push. Rebase and merge pushed X and A together; X's
+# message holds a skip instruction, but GitHub reads only A's, and the push ran on A.
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+pushes "$P:$A" "$Q:$P"
+message "$X" "WIP [skip ci]"
+runs 1 E2E:completed:success security:completed:success "security:completed:success:$P"
+gate
+expect_exit "a skip instruction inside a rebased push" 0
+expect_output "a skip instruction inside a rebased push" "deploy=true"
+
+# The same commits as a merge commit (A merges X): no skipped push, but the merge needs a full
+# scan (below), and with one it deploys.
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+pushes "$P:$A" "$Q:$P"
+merge "$A"
+message "$X" "WIP [skip ci]"
+runs 1 E2E:completed:success security:completed:success "security:completed:success:$P"
+gate
+expect_exit "a skip instruction inside a merged branch" 1
+if grep -qF "GitHub skipped" "$tmp/out"; then show; fail "a skip instruction inside a merged branch: called a skipped push"; fi
+scans "workflow_dispatch:completed:success:$A"
+gate
+expect_exit "a skip instruction inside a merged branch, after a full scan" 0
+
+# Without the activity (it cannot be read, or does not reach back far enough), every commit with
+# a skip instruction and no push run counts as skipped, as before: safe, and the log says why.
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+pushes "$P:$A" "$Q:$P"
+rm "$tmp/gh/activity.1"
+message "$X" "WIP [skip ci]"
+runs 1 E2E:completed:success security:completed:success "security:completed:success:$P"
+gate
+expect_exit "a skip instruction, and the pushes cannot be read" 1
+expect_in_stdout "a skip instruction, and the pushes cannot be read" "GitHub skipped the push of $X"
+expect_in_stdout "a skip instruction, and the pushes cannot be read" "::warning::Could not read the pushes to main"
+
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+pushes "$X:$A"
+message "$X" "WIP [skip ci]"
+runs 1 E2E:completed:success security:completed:success "security:completed:success:$P"
+gate
+expect_exit "a skip instruction, and the pushes do not reach back" 1
+expect_in_stdout "a skip instruction, and the pushes do not reach back" "GitHub skipped the push of $X"
 
 # --- gate: security's secrets scan covers only its own push (round 3) ------------------------
 # On a push, the secrets job scans only that push's commits, so a secret found on an earlier
@@ -710,6 +1106,67 @@ rm "$tmp/gh/scans.1"
 gate
 [ "$code" != 0 ] || fail "the full scans cannot be read: exit 0"
 expect_no_output "the full scans cannot be read" "deploy"
+
+# A merge commit (round 4): gitleaks-action scans a push with --first-parent --no-merges, so the
+# commits a merge brought in are never scanned on a push. A merge commit blocks until a
+# full-history scan on it or after it passes, on the commit itself or on an earlier one.
+scenario
+merge "$A"
+gate
+expect_exit "the commit is a merge commit" 1
+expect_in_stdout "the commit is a merge commit" "security: $A is a merge commit, and no push scan reads the commits it merged"
+expect_in_stdout "the commit is a merge commit" "Merge pull requests with Squash and merge"
+scans "workflow_dispatch:completed:success:$A"
+gate
+expect_exit "the commit is a merge commit, after a full scan" 0
+expect_output "the commit is a merge commit, after a full scan" "deploy=true"
+
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+merge "$X"
+runs 1 E2E:completed:success security:completed:success "E2E:completed:success:$X" "security:completed:success:$X" \
+  "security:completed:success:$P"
+gate
+expect_exit "an earlier merge commit" 1
+expect_in_stdout "an earlier merge commit" "security: $X is a merge commit"
+for scan in "schedule:completed:success:$A:0" "schedule:completed:success:$X:0" "schedule:completed:success:$P:1"; do
+  scans "${scan%:*}"
+  gate
+  expect_exit "an earlier merge commit, full scan ${scan%:*}" "${scan##*:}"
+done
+
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+merge "$X"
+runs 1 E2E:completed:success security:completed:success "security:completed:success:$P"
+gate
+expect_exit "a merge commit inside a push" 1
+expect_in_stdout "a merge commit inside a push" "security: $X is a merge commit"
+
+# A deleted security push run (round 4): the push's head ran (E2E did), but no security run is
+# left to show its secrets scan passed.
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+runs 1 E2E:completed:success security:completed:success "E2E:completed:success:$X" "security:completed:success:$P"
+gate
+expect_exit "a deleted security run on an earlier push" 1
+expect_in_stdout "a deleted security run on an earlier push" "security: the push of $X has no security run (deleted, or security was turned off then)"
+
+# Every run of that push deleted: the activity still shows the push.
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+runs 1 E2E:completed:success security:completed:success "security:completed:success:$P"
+gate
+expect_exit "every run of an earlier push deleted" 1
+expect_in_stdout "every run of an earlier push deleted" "security: the push of $X has no security run"
+
+scenario
+history "$Q" "$P" "$X" "$A" "$B" "$C"
+rm "$tmp/gh/activity.1"
+runs 1 E2E:completed:success security:completed:success "E2E:completed:success:$X" "security:completed:success:$P"
+gate
+expect_exit "a deleted security run, and the pushes cannot be read" 1
+expect_in_stdout "a deleted security run, and the pushes cannot be read" "security: the push of $X has no security run"
 
 # --- gate: skip ------------------------------------------------------------------------------
 scenario
@@ -920,7 +1377,8 @@ expect_exit "a failed check without an app" 1
 # --- gate: API budget ------------------------------------------------------------------------
 # GITHUB_TOKEN allows 1,000 API requests an hour per repository, for every job together, and a
 # gate polls up to 80 times in 40 minutes. A poll is 4 requests (the push runs on main, the check
-# runs, the commit status, the head of main); the workflows list and each compare are read once.
+# runs, the commit status, the head of main); the workflows list, each compare, each workflow file
+# the gate needs (those without a run on the commit) and the commit's parents are read once.
 scenario
 runs 1 E2E:completed:success security:completed:success "backend:in_progress:null:$P" "Frontend:completed:success:$P"
 runs 4 E2E:completed:success security:completed:success "backend:completed:success:$P" "Frontend:completed:success:$P"
@@ -929,8 +1387,12 @@ expect_exit "API budget" 0
 expect_output "API budget" "deploy=true"
 [ "$(polls)" = 3 ] || fail "API budget: polled $(polls) times, expected 3"
 calls="$(wc -l < "$tmp/gh/calls" | tr -d ' ')"
-[ "$calls" = 20 ] || { cat "$tmp/gh/calls" >&2; fail "API budget: $calls API calls, expected 20 (head, workflows, workflow files, one compare, then 4 polls of 4)"; }
-[ "$(calls_to "contents/")" = 1 ] || fail "API budget: read the workflow files $(calls_to "contents/") times"
+[ "$calls" = 26 ] || { cat "$tmp/gh/calls" >&2; fail "API budget: $calls API calls, expected 26 (head, workflows, the list of workflow files, one compare, 5 workflow files, the commit's parents, then 4 polls of 4)"; }
+[ "$(calls_to "contents/.github/workflows?ref=")" = 1 ] || fail "API budget: listed the workflow files $(calls_to "contents/.github/workflows?ref=") times"
+[ "$(grep -F "contents/.github/workflows/" "$tmp/gh/calls" | sort | uniq -d | wc -l | tr -d ' ')" = 0 ] ||
+  fail "API budget: read a workflow file more than once"
+[ "$(calls_to "contents/.github/workflows/E2E.yml")" = 0 ] || fail "API budget: read the file of a workflow that ran on the commit"
+[ "$(calls_to "/activity")" = 0 ] || fail "API budget: read the pushes with no earlier security run"
 # Every page of a compare: the commits after the earlier run, with their messages.
 [ "$(grep -F "compare/" "$tmp/gh/calls" | grep -cF -- "--paginate" || true)" = 1 ] ||
   fail "API budget: the compare is not paginated"
@@ -1116,10 +1578,14 @@ expect_output "deploy job, main moved" "current=false"
 expect_in_stdout "deploy job, main moved" "::error::Nothing deployed: $A is no longer the head of main ($B)"
 grep -q "Nothing deployed" "$tmp/summary" || fail "deploy job, main moved: no summary"
 # Precise advice (round 3): wait for the newest commit's own run; a manual run only if that one
-# ends cancelled. A second run for the same commit would replace it in deploy-production.
-expect_in_stdout "deploy job, main moved" "Start a manual run only if that run ends cancelled"
+# ends cancelled, or (round 4) its gate gives up waiting: nothing redeploys main then, and a
+# manual run passes once the runs it waited for have finished. A second run for the same commit
+# would replace it in deploy-production.
+expect_in_stdout "deploy job, main moved" "Start a manual run only if that run ends cancelled or its gate gives up waiting"
 grep -qF "Do not start a manual run while that run is still going" "$tmp/summary" ||
   fail "deploy job, main moved: the summary does not say to wait"
+grep -qF 'because its gate gave up waiting ("Gave up after 40 minutes"): then start it once the runs that gate was waiting for have finished' "$tmp/summary" ||
+  fail "deploy job, main moved: the summary does not cover a gate that gave up waiting"
 if grep -qiF "is not live" "$tmp/out" "$tmp/summary"; then fail "deploy job, main moved: still says to act when the newest commit is not live"; fi
 
 scenario
@@ -1127,6 +1593,73 @@ main_at 1 "$B"
 current GITHUB_STEP_SUMMARY=
 expect_exit "deploy job, main moved, no step summary" 1
 expect_output "deploy job, main moved, no step summary" "current=false"
+
+# --- the gate's messages and docs never spell out a skip instruction (round 4) ----------------
+# Text copied from a message or a doc into a commit message must not make GitHub skip a push.
+# deploy-gate.sh keeps them only in its pattern (written as a regular expression).
+root="$script_dir/../.."
+for doc in .github/scripts/deploy-gate.sh docs/07-operations/ci-cd.md handover/runbook.md; do
+  [ -f "$root/$doc" ] || { fail "skip instructions: $doc not found"; continue; }
+  if grep -niE '\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|skip-checks: ?true' "$root/$doc"; then
+    fail "skip instructions: $doc spells one out"
+  fi
+done
+
+# --- the push trigger reader -----------------------------------------------------------------
+# trigger TEXT: what deploy-gate.sh push-trigger reads from TEXT (compact JSON).
+trigger() { printf '%s\n' "$1" | bash "$script_dir/deploy-gate.sh" push-trigger 2> /dev/null | jq -c . 2> /dev/null || true; }
+expect_trigger() {
+  local got
+  got="$(trigger "$2")"
+  [ "$got" = "$3" ] || fail "push trigger, $1: $got, expected $3"
+}
+expect_trigger_error() {
+  local got
+  got="$(trigger "$2")"
+  jq -e 'has("error")' <<< "$got" > /dev/null || fail "push trigger, $1: $got, expected an error"
+}
+expect_trigger "on: push" 'on: push' '{"push":true,"filters":{}}'
+expect_trigger "a list of events" 'on: [pull_request, "push"]' '{"push":true,"filters":{}}'
+expect_trigger "no push" $'on: pull_request\njobs:\n  push:\n    runs-on: x' '{"push":false}'
+expect_trigger "no on" $'name: x\njobs: {}' '{"push":false}'
+expect_trigger "a block list of events" $'on:\n- pull_request\n- push' '{"push":true,"filters":{}}'
+expect_trigger "an indented list of events" $'on:\n  - push' '{"push":true,"filters":{}}'
+expect_trigger "push with no filters" $'on:\n  push:\n  workflow_dispatch:' '{"push":true,"filters":{}}'
+expect_trigger "push: null" $'on:\n  push: null # all branches' '{"push":true,"filters":{}}'
+expect_trigger "quoted keys, lists at the key's indentation, comments" \
+  $'"on": # events\n  pull_request:\n    paths:\n      - "z/**"\n  push:\n    branches:\n    - main\n    paths:\n    - \'a/**\' # A\n    # a comment line\n\n    - "b # not a comment"\n  workflow_dispatch:' \
+  '{"push":true,"filters":{"branches":["main"],"paths":["a/**","b # not a comment"]}}'
+expect_trigger "flow lists and scalars" $'on:\n  push:\n    branches: main\n    paths: [ "x/**", y.txt, \'it\'\'s\' ]\n    tags: []' \
+  '{"push":true,"filters":{"branches":["main"],"paths":["x/**","y.txt","it'"'"'s"],"tags":[]}}'
+expect_trigger "paths-ignore and escapes" $'on:\n  push:\n    paths-ignore:\n      - "docs/\\\\"' \
+  '{"push":true,"filters":{"paths-ignore":["docs/\\"]}}'
+expect_trigger "Windows line ends" $'on:\r\n  push:\r\n    paths:\r\n      - "a/**"\r' '{"push":true,"filters":{"paths":["a/**"]}}'
+expect_trigger_error "an anchor" $'on:\n  push:\n    paths: &p\n      - "a/**"'
+expect_trigger_error "an alias" $'on:\n  push:\n    paths:\n      - *p'
+expect_trigger_error "a flow mapping" $'on:\n  push: {branches: [main]}'
+expect_trigger_error "on as a flow mapping" 'on: {push: {}}'
+expect_trigger_error "a list over two lines" $'on:\n  push:\n    paths: ["a/**",\n      "b"]'
+expect_trigger_error "a block scalar" $'on:\n  push:\n    paths: |\n      a/**'
+expect_trigger_error "an unknown key" $'on:\n  push:\n    path:\n      - "a/**"'
+expect_trigger_error "a tab" $'on:\n  push:\n\tpaths: ["a"]'
+expect_trigger_error "an unclosed quote" $'on:\n  push:\n    paths:\n      - "a/**'
+expect_trigger_error "an odd escape" $'on:\n  push:\n    paths:\n      - "a\\n"'
+# Every workflow file in the repository is read without an error, and as the gate needs it.
+for file in "$workflow_dir"/*.yml; do
+  got="$(bash "$script_dir/deploy-gate.sh" push-trigger < "$file")"
+  jq -e 'has("error") | not' <<< "$got" > /dev/null || fail "push trigger: $file: $got"
+done
+for case in e2e:true security:true backend:true frontend:true backend-soak:true deploy-tools:true \
+  backend-nightly:false deploy:false; do
+  got="$(bash "$script_dir/deploy-gate.sh" push-trigger < "$workflow_dir/${case%:*}.yml" | jq -c '.push')"
+  [ "$got" = "${case#*:}" ] || fail "push trigger: ${case%:*}.yml runs on a push: $got, expected ${case#*:}"
+done
+for case in backend:backend/** backend:frontend/src/auth/permissions.ts frontend:frontend/** \
+  backend-soak:backend/** deploy-tools:.github/deploy-tools/** deploy-tools:.github/workflows/deploy.yml; do
+  bash "$script_dir/deploy-gate.sh" push-trigger < "$workflow_dir/${case%%:*}.yml" |
+    jq -e --arg p "${case#*:}" '.filters.paths | index($p)' > /dev/null ||
+    fail "push trigger: ${case%%:*}.yml's push paths do not hold ${case#*:}"
+done
 
 [ "$failures" -eq 0 ] || { echo "deploy gate: $failures failure(s)" >&2; exit 1; }
 echo "deploy gate: all cases passed"
