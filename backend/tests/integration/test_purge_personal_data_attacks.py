@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import func, select, text
 
+from app.core.time import today_ist
 from app.models import AuditLog, User
 from app.models.enums import (
     AuditAction,
@@ -28,6 +29,7 @@ from app.repositories import personal_data as personal_data_repo
 from app.repositories.audit_logs import add_audit_log
 from app.services.activity_log import DELETED_USER, list_activity
 from app.services.personal_data_retention import purge_expired_personal_data
+from app.services.staff import remove_staff
 from app.services.verification import add_months
 from app.storage.id_cards import write_new_file
 from tests.conftest import CommittedDb, run_concurrently
@@ -633,3 +635,67 @@ async def test_terms_acceptance_is_cleared_and_the_students_own_terms_rows_do_no
     [item] = page.items
     assert item.summary == f"{DELETED_USER} accepted the terms and conditions"
     assert item.details["after"] == {"terms_version": "2026-12"}
+
+
+# --- Removed from staff: the clock starts at the removal ----------------------------------------
+
+
+async def test_removing_a_staff_member_does_not_wipe_their_account_that_night(
+    committed_db: CommittedDb, tmp_path: Path
+) -> None:
+    """Staff are never deleted, so their sign-in dates can be years old by the time they are
+    removed. They are a student "using the system" until that day: the 6 months start there."""
+    ancient = datetime(2019, 1, 1, tzinfo=UTC)
+    async with committed_db.session() as s:
+        boss = await make_staff(s, role=Role.SUPER_ADMIN)
+        helper = await make_staff(s, role=Role.ADMIN, created_at=ancient, last_sign_in_at=ancient)
+        await s.commit()
+    async with committed_db.session() as s:
+        actor = await s.get_one(User, boss.id)
+        await remove_staff(s, actor=actor, user_id=helper.id, super_admin_emails=[])
+        await s.commit()
+    assert (await load(committed_db, helper)).role == Role.STUDENT
+
+    async with committed_db.session() as s:
+        stats = await purge_expired_personal_data(s, today_ist(), storage_root=tmp_path)
+
+    assert stats["users"] == 0
+    assert not await gone(committed_db, helper)
+
+
+async def test_a_removed_staff_member_is_deleted_six_months_after_the_removal(
+    committed_db: CommittedDb, tmp_path: Path
+) -> None:
+    ancient = datetime(2019, 1, 1, tzinfo=UTC)
+    async with committed_db.session() as s:
+        boss = await make_staff(s)
+        removed: dict[str, User] = {}
+        for label, day in (
+            ("last_month", add_months(TODAY, -1)),
+            ("on_the_cutoff", CUTOFF),
+            ("day_past", CUTOFF - timedelta(days=1)),
+        ):
+            removed[label] = await make_student(
+                s, status=P, with_id_card=False, created_at=ancient, last_sign_in_at=ancient
+            )
+            s.add(
+                AuditLog(
+                    actor_id=boss.id,
+                    action_type=AuditAction.STAFF_REMOVED,
+                    target_type=AuditTarget.USER,
+                    target_id=str(removed[label].id),
+                    details={},
+                    created_at=ist(day),
+                )
+            )
+        # Another account's removal protects nobody else.
+        bystander = await make_student(
+            s, status=P, with_id_card=False, created_at=ancient, last_sign_in_at=ancient
+        )
+        await s.commit()
+
+    assert (await run(committed_db, tmp_path))["users"] == 2
+    assert not await gone(committed_db, removed["last_month"])
+    assert not await gone(committed_db, removed["on_the_cutoff"])
+    assert await gone(committed_db, removed["day_past"])
+    assert await gone(committed_db, bystander)
