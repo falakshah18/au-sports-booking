@@ -20,7 +20,7 @@ export function useOnline(): boolean {
 }
 
 /** How much slower a query polls while its last answer was an error. */
-const FAILING_BACKOFF = 4;
+export const FAILING_BACKOFF = 4;
 
 type PollInterval = (query?: { state: { status: string } }) => number | false;
 

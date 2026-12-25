@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { onlineManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { istDateTime } from '@/lib/time';
 import { mockToday } from '@/mocks/clock';
@@ -307,6 +308,21 @@ describe('Today — offline and portrait tablets', () => {
 
     act(() => onlineManager.setOnline(true));
     await waitFor(() => expect(screen.queryByText("You're offline")).not.toBeInTheDocument());
+  });
+
+  it('while the refresh fails, the line says how often it now tries', async () => {
+    setViewport(1440);
+    const queryClient = createTestQueryClient();
+    renderToday('admin', queryClient);
+    expect(await screen.findByText(/updates every 15 seconds/)).toBeInTheDocument();
+
+    server.use(http.get('*/admin/bookings/today', () => new HttpResponse(null, { status: 500 })));
+    await act(() => queryClient.refetchQueries());
+
+    expect(await screen.findByText(/updates every 60 seconds/)).toBeInTheDocument();
+    server.resetHandlers();
+    await act(() => queryClient.refetchQueries());
+    expect(await screen.findByText(/updates every 15 seconds/)).toBeInTheDocument();
   });
 
   it('a portrait tablet (768 px) shows the date line and the player search', async () => {
