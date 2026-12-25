@@ -179,8 +179,8 @@ async def bulk_approve(
 
     ``200`` even when some are skipped: each id is in ``approved`` or in ``skipped`` with
     ``NOT_FOUND`` (staff, unknown id), ``NOT_PENDING``, ``PHOTOS_CHANGED`` or ``INCOMPLETE``.
-    ``400 VERIFICATION_EXPIRY_REQUIRED`` (a typed ``verified_until`` before today or more than 10
-    years ahead; nothing changes), ``422 VALIDATION_ERROR`` (0 or more than 100 students, an id
+    ``400 VERIFICATION_EXPIRY_REQUIRED`` (a typed ``verified_until`` before today or more than 60
+    months (5 years) ahead; nothing changes), ``422 VALIDATION_ERROR`` (0 or more than 100 students, an id
     listed twice, or an ``expected_id_card_uploaded_at`` without a UTC offset).
     """
     response.headers["Cache-Control"] = NO_STORE
