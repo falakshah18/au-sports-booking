@@ -28,6 +28,14 @@ lock (``lock_sport_for_update``), so two plans for one sport never run together,
 sport's courts are made in the transaction that creates it.
 """
 
+SPORT_GATE_LOCK_CLASS: Final = 0x53474154
+"""First key of the advisory lock taken before a sport's row lock ("SGAT"; second key: sport id).
+
+PostgreSQL lets a new ``FOR SHARE`` join the holders of a row even while a ``FOR UPDATE`` waits,
+so steady bookings kept a sport edit waiting until ``statement_timeout``. Advisory locks are
+granted in turn: a booking that arrives while an edit waits queues behind it.
+"""
+
 
 async def get_active_sport(session: AsyncSession, sport_id: int) -> Sport | None:
     """The sport with this id if it is active, else ``None`` (unknown and inactive look alike)."""
@@ -76,7 +84,11 @@ async def lock_sport_shared(session: AsyncSession, sport_id: int) -> Sport | Non
 
     The second lock of a booking: bookings on other courts of the sport still run in parallel,
     while every sport ``PATCH`` and court creation (``FOR UPDATE``) wait. Never upgrade it.
+    Passes the sport's gate first, so a waiting edit goes before later bookings.
     """
+    await session.execute(
+        select(func.pg_advisory_xact_lock_shared(SPORT_GATE_LOCK_CLASS, sport_id))
+    )
     stmt = (
         select(Sport)
         .where(Sport.id == sport_id)
@@ -128,8 +140,10 @@ async def lock_sport_names(session: AsyncSession) -> None:
 async def lock_sport_for_update(session: AsyncSession, sport_id: int) -> Sport | None:
     """Lock and re-read a sport ``FOR UPDATE`` until the transaction ends, or ``None``.
 
-    Waits for every booking in flight (they hold the sport ``FOR SHARE``).
+    Waits for every booking in flight (they hold the sport ``FOR SHARE``), and only for those:
+    closing the sport's gate first makes later bookings queue behind this transaction.
     """
+    await session.execute(select(func.pg_advisory_xact_lock(SPORT_GATE_LOCK_CLASS, sport_id)))
     stmt = (
         select(Sport)
         .where(Sport.id == sport_id)
