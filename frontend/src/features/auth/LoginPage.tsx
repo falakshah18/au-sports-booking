@@ -203,7 +203,11 @@ export default function LoginPage() {
 
         {/* Below lg: pinned to the bottom (mt-auto) with at least 24px under the logo (pt-6), over
             a dark scrim, so the white text never sits on the bright part of the photo (short
-            phones, landscape, 200% zoom: down to 1.0:1 before, raters 22 Dec 2026). */}
+            phones, landscape, 200% zoom: down to 1.0:1 before, raters 22 Dec 2026). From lg (25 Dec 2026)
+            the headline lives in a white card centred in the column (lg:my-auto) — the card is the
+            focal point, the way Google's and Notion's sign-in pages frame the one action — and
+            the help footer is page furniture pinned to the bottom of the column (lg:flex-1), so
+            the space around the card reads as margin, never as a void under the content. */}
         <div className="relative mt-auto flex flex-col pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:-top-16 before:bottom-0 before:bg-[linear-gradient(180deg,rgb(11_12_12/0),rgb(11_12_12/0.62)_5.5rem,rgb(11_12_12/0.8)_9rem)] before:content-[''] lg:mt-0 lg:min-h-0 lg:flex-1 lg:pt-0 lg:before:hidden">
           {/* From lg, while a toast shows, the footer ends above it: the room under the footer
               grows by the extra the toast needs (the last spacer below). The column was centred
@@ -219,10 +223,14 @@ export default function LoginPage() {
             aria-hidden="true"
             className="hidden lg:block lg:grow lg:basis-[max(0px,calc(var(--toast-space,0px)_-_max(2rem,env(safe-area-inset-bottom))))]"
           />
-          <div className="relative mx-5 max-w-[400px] min-[440px]:mx-auto min-[440px]:w-full lg:mx-0 lg:my-auto">
+          <div className="relative mx-5 max-w-[400px] min-[440px]:mx-auto min-[440px]:w-full lg:mx-0 lg:my-auto lg:rounded-[16px] lg:border lg:border-line lg:bg-white lg:px-[36px] lg:py-[clamp(20px,3.5dvh,32px)] lg:shadow-[0_1px_3px_rgba(0,0,0,0.06),0_16px_40px_rgba(0,0,0,0.07)]">
             {/* The short-screen size is for phones only: on a 1366x657 laptop it overrode the
-              desktop size (32px instead of at least 40px). */}
-            <h1 className="font-display text-[clamp(2.125rem,10vw,2.625rem)] leading-[1.04] font-semibold tracking-[-0.02em] max-lg:[@media(max-height:660px)]:text-[2rem] lg:font-bold lg:text-au-red lg:text-[clamp(2.5rem,6.6dvh,4rem)]">
+              desktop size. The desktop size is capped by the card's inner width (400px less
+              36px each side). The card's padding and corners are px, not rem, so 200% text
+              zooms the words inside the card instead of squeezing the card narrower than its
+              longest word; the padding also shrinks with the height, so a 1024x600 window
+              still fits the footer without scrolling. */}
+            <h1 className="font-display text-[clamp(2.125rem,10vw,2.625rem)] leading-[1.04] font-semibold tracking-[-0.02em] max-lg:[@media(max-height:660px)]:text-[2rem] lg:font-bold lg:text-au-red lg:text-[clamp(2rem,4.8dvh,3rem)]">
               Book a court <br />
               on campus.
             </h1>
@@ -357,11 +365,12 @@ export default function LoginPage() {
               </dd>
             </dl>
             <div className="mt-1.5 border-t border-white/12 pt-1.5 pointer-coarse:mt-0 pointer-coarse:pt-0 lg:border-line-strong">
-              {/* Both footer rows wrap (24 Dec 2026): on one nowrap line, "Sports at Ahmedabad
+              {/* Both footer rows wrap (24 Dec 2026; left-aligned 25 Dec 2026): on one nowrap line, "Sports at Ahmedabad
                   University" + "Install the app" + "Privacy · Terms" is wider than a phone (and
-                  than the 400px desktop column), so Privacy/Terms were squeezed or clipped off
-                  the edge. Wrapped, each line keeps the 44px touch pitch on coarse pointers:
-                  this row's py-3 + 24px gap match each link's ::after hit area. */}
+                  than the 400px desktop column). Every item hangs on the same left edge —
+                  Privacy/Terms wraps onto its own line instead of floating to the right — and
+                  each wrapped line keeps the 44px touch pitch on coarse pointers: this row's
+                  py-3 + 24px gap match each link's ::after hit area. */}
               <div className="flex flex-wrap items-baseline gap-x-[18px] gap-y-1 leading-5 pointer-coarse:gap-y-6 pointer-coarse:py-3">
                 <a
                   href={SPORTS_PAGE_URL}
@@ -396,7 +405,7 @@ export default function LoginPage() {
                     Install the app
                   </button>
                 )}
-                <div className="ml-auto flex shrink-0 items-baseline gap-2.5 whitespace-nowrap">
+                <div className="flex shrink-0 items-baseline gap-2.5 whitespace-nowrap">
                   <Link ref={privacyLink} to="/privacy" className={linkClass}>
                     Privacy
                   </Link>
@@ -408,7 +417,12 @@ export default function LoginPage() {
                   </Link>
                 </div>
               </div>
-              <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-white/12 pt-1.5 leading-5 pointer-coarse:mt-0 pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:border-t-0 pointer-coarse:pt-0 lg:border-line-strong">
+              {/* One left-aligned line: "Developed by CLeF · Centre for Learning Futures" —
+                  never one phrase at each edge of the row (25 Dec 2026). The · has no space on
+                  either side (its gap is a margin), so no line can break next to it: with the
+                  three parts as separate flex items, 130% text on a 320px phone left
+                  "Developed by CLeF ·" alone on its line. */}
+              <div className="mt-1.5 flex items-center border-t border-white/12 pt-1.5 leading-5 pointer-coarse:mt-0 pointer-coarse:min-h-11 pointer-coarse:border-t-0 pointer-coarse:pt-0 lg:border-line-strong">
                 <p>
                   <span>Developed by </span>
                   <a
@@ -419,11 +433,10 @@ export default function LoginPage() {
                   >
                     CLeF
                   </a>
-                </p>
-                {/* ml-auto: right-aligned on the same line, and still right-aligned when the
-                    row wraps on a very narrow phone. */}
-                <p className="ml-auto text-right text-white/60 lg:text-slate">
-                  Centre for Learning Futures
+                  <span aria-hidden="true" className="mx-2.5 text-white/35 lg:text-slate/60">
+                    ·
+                  </span>
+                  <span className="text-white/60 lg:text-slate">Centre for Learning Futures</span>
                 </p>
               </div>
             </div>

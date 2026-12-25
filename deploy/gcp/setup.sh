@@ -113,6 +113,20 @@ say "ID card bucket gs://$ID_CARD_BUCKET (private)"
 exists gcloud storage buckets describe "gs://$ID_CARD_BUCKET" ||
   gcloud storage buckets create "gs://$ID_CARD_BUCKET" --location "$REGION" \
     --uniform-bucket-level-access --public-access-prevention
+# A new bucket lets every project Viewer and Editor read its objects (Google's default
+# bindings). These are identity documents: only the api's account and the project Owners keep
+# access. A binding that is already gone is fine; the policy is read back to make sure.
+for binding in \
+  projectViewer:roles/storage.legacyObjectReader projectViewer:roles/storage.legacyBucketReader \
+  projectEditor:roles/storage.legacyObjectOwner projectEditor:roles/storage.legacyBucketOwner; do
+  gcloud storage buckets remove-iam-policy-binding "gs://$ID_CARD_BUCKET" \
+    --member "${binding%%:*}:$PROJECT_ID" --role "${binding#*:}" >/dev/null 2>&1 || true
+done
+BUCKET_POLICY_NOW="$(gcloud storage buckets get-iam-policy "gs://$ID_CARD_BUCKET" --format json)"
+if grep -qE '"project(Viewer|Editor):' <<<"$BUCKET_POLICY_NOW"; then
+  echo "setup.sh: project Viewers or Editors can still read gs://$ID_CARD_BUCKET." >&2
+  exit 1
+fi
 
 say "Runtime service account $RUNTIME_SA"
 exists gcloud iam service-accounts describe "$RUNTIME_SA" ||

@@ -70,6 +70,7 @@ The API (`create_app()` in `app/main.py`) and the worker (`python -m app.worker`
 | :--- | :--- |
 | `ts` | ISO 8601 time in IST, always ending in `+05:30` |
 | `level` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+| `severity` | The same value as `level`, under the name Cloud Logging reads, so `severity>=ERROR` searches and log alerts work. An `extra` of this name is ignored |
 | `logger` | Logger name, e.g. `app.access`, `app.core.errors`, `uvicorn.error`, `app.worker` |
 | `msg` | The log message (JWT-looking strings masked) |
 | `request_id` | The request's ID (see below); present for every line written while handling an HTTP request |
