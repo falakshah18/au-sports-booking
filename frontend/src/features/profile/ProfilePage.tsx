@@ -8,16 +8,18 @@ import {
   ShieldCheck,
   type LucideIcon,
 } from 'lucide-react';
-import { type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useSession } from '@/auth/useSession';
 import { Skeleton } from '@/components/ui';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import { useQuota, useSports } from '@/lib/api/queries';
 import type { Me, VerificationStatus } from '@/lib/api/types';
 import { initialsOf } from '@/lib/initials';
 import { cn } from '@/lib/cn';
 import { renewalEvery } from '@/lib/renewal';
 import { formatLongDate } from '@/lib/time';
+import { useLoadFailure } from '@/lib/useLoadFailure';
 import { bookingRules } from './bookingRules';
 
 /** Where to get help (AU Sports Handbook 2026-27): the University Centre Help Desk and the Sports Office. */
@@ -188,6 +190,10 @@ function Details({ me }: { me: Me }) {
 function RulesSection({ me }: { me: Me }) {
   const quota = useQuota();
   const sports = useSports();
+  // GET /me/quota/today failed: say so in the limit's place, with Try again, instead of leaving
+  // "Up to N bookings a day" out without a word (F-10, cross-browser QA 25 Dec 2026).
+  const quotaLoad = useLoadFailure(quota);
+  const list = useRef<HTMLUListElement>(null);
   const loading = quota.isPending || sports.isPending;
   const rules = bookingRules({ settings: me.settings, quota: quota.data, sports: sports.data });
 
@@ -196,7 +202,25 @@ function RulesSection({ me }: { me: Me }) {
       <h2 id="booking-rules-title" className="text-[0.9375rem] font-semibold text-ink">
         How booking works
       </h2>
-      <ul className={cn(CARD, 'mt-2 divide-y divide-line')} aria-busy={loading || undefined}>
+      <ul
+        ref={list}
+        className={cn(CARD, 'mt-2 divide-y divide-line')}
+        aria-busy={loading || undefined}
+      >
+        {quotaLoad.failed && (
+          <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-[0.9375rem] leading-[1.45] text-amber">
+            <span>
+              {quotaLoad.failedAgain
+                ? "Still couldn't load your daily booking limit."
+                : "Couldn't load your daily booking limit."}
+            </span>
+            {/* Once it loads, focus goes to the limit, now first in the list. */}
+            <TryAgainButton
+              retry={quotaLoad}
+              focusTarget={() => list.current?.querySelector('li')}
+            />
+          </li>
+        )}
         {rules.map((rule) => (
           <li key={rule.key} className="px-4 py-3 text-[0.9375rem] leading-[1.45] text-ink">
             {rule.text}

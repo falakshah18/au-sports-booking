@@ -626,8 +626,12 @@ export interface Booking {
   can_cancel: boolean;
 }
 
-/** The largest companion count whose party size (1 + companions) fits the API's integer column. */
-export const MAX_COMPANIONS = 2_147_483_646;
+/**
+ * The most people a booking records as coming with the booker: the server's cap too
+ * (`MAX_COMPANIONS` in backend/app/schemas/booking.py), the same for every sport. It was the
+ * integer column's bound (2,147,483,646) until the cross-browser QA of 25 Dec 2026 (F-09).
+ */
+export const MAX_COMPANIONS = 50;
 
 /** `POST /bookings` body — the client never sends `spot_no`. */
 export interface CreateBookingInput {
