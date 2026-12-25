@@ -7,15 +7,18 @@ so one anonymous burst held every signed-in request for seconds.
 
 import asyncio
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 
 import anyio.to_thread
 import httpx
 import pytest
+from PIL import Image
 
 from app.api import invite
 from app.db.session import get_session
 from app.main import create_app
+from app.services.invite_card import KeptPictures
 from tests.conftest import TEST_BASE_URL, make_test_config
 
 
@@ -28,42 +31,96 @@ async def _no_session() -> AsyncIterator[_NoDatabase]:
     yield _NoDatabase()
 
 
-async def test_pictures_waiting_to_be_drawn_hold_one_worker_thread(
+@contextmanager
+def _slow_pictures(
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
+) -> Iterator[tuple[asyncio.Event, threading.Event]]:
+    """Both kinds of picture come from one cache whose "slow" one is stuck until ``release``. The
+    link's ``venue`` names the slot; without it the link is for the generic picture."""
     release = threading.Event()
     drawing = asyncio.Event()
     loop = asyncio.get_running_loop()
 
-    def slow_picture(_host: str) -> bytes:
-        loop.call_soon_threadsafe(drawing.set)
-        release.wait(timeout=30)
-        return b"jpeg"
+    def draw(key: str) -> Image.Image:
+        if key != "kept":
+            loop.call_soon_threadsafe(drawing.set)
+            release.wait(timeout=30)
+        return Image.new("RGB", (8, 8))
 
-    async def no_slot(*_args: object) -> tuple[None, bool]:
-        return None, True
+    async def slot_from_link(*args: object) -> tuple[object, bool]:
+        return args[4], True
 
-    monkeypatch.setattr(invite, "_slot_for", no_slot)
-    monkeypatch.setattr(invite, "render_generic_jpeg", slow_picture)
+    pictures: KeptPictures[str] = KeptPictures(draw, maxsize=4)
+    monkeypatch.setattr(invite, "_slot_for", slot_from_link)
+    monkeypatch.setattr(invite, "card_for", lambda slot, _base_url: slot)
+    monkeypatch.setattr(invite, "render_invite_jpeg", pictures)
+    monkeypatch.setattr(invite, "render_generic_jpeg", pictures)
+    try:
+        yield drawing, release
+    finally:
+        release.set()
+
+
+def _client() -> httpx.AsyncClient:
     app = create_app(make_test_config())
     app.dependency_overrides[get_session] = _no_session
-    pool = anyio.to_thread.current_default_thread_limiter()
-    transport = httpx.ASGITransport(app=app)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=TEST_BASE_URL)
 
-    async with httpx.AsyncClient(transport=transport, base_url=TEST_BASE_URL) as client:
-        burst = [
-            asyncio.create_task(client.get("/invite/card.jpg"))
-            for _ in range(int(pool.total_tokens) + 10)
-        ]
-        try:
-            await asyncio.wait_for(drawing.wait(), timeout=10)
-            await asyncio.sleep(0.5)  # let the rest of the burst reach the drawing step
-            # What every signed-in request needs: a free thread for its ``def`` dependencies.
-            assert await asyncio.wait_for(anyio.to_thread.run_sync(int), timeout=2) == 0
-            assert pool.borrowed_tokens <= 1
-        finally:
-            release.set()
-            answers = await asyncio.gather(*burst)
+
+@pytest.mark.parametrize("link", ["/invite/card.jpg", "/invite/card.jpg?venue=slot"])
+async def test_pictures_waiting_to_be_drawn_hold_one_worker_thread(
+    link: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool = anyio.to_thread.current_default_thread_limiter()
+    with _slow_pictures(monkeypatch) as (drawing, release):
+        async with _client() as client:
+            burst = [
+                asyncio.create_task(client.get(link)) for _ in range(int(pool.total_tokens) + 10)
+            ]
+            try:
+                await asyncio.wait_for(drawing.wait(), timeout=10)
+                await asyncio.sleep(0.5)  # let the rest of the burst reach the drawing step
+                # What every signed-in request needs: a free thread for its ``def`` dependencies.
+                assert await asyncio.wait_for(anyio.to_thread.run_sync(int), timeout=2) == 0
+                assert pool.borrowed_tokens <= 1
+            finally:
+                release.set()
+                answers = await asyncio.gather(*burst)
 
     assert {answer.status_code for answer in answers} == {200}
-    assert {answer.content for answer in answers} == {b"jpeg"}
+    assert len({answer.content for answer in answers}) == 1
+
+
+async def test_a_kept_picture_does_not_wait_for_one_being_drawn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _slow_pictures(monkeypatch) as (drawing, release):
+        async with _client() as client:
+            first = await client.get("/invite/card.jpg?venue=kept")
+            stuck = asyncio.create_task(client.get("/invite/card.jpg?venue=slow"))
+            try:
+                await asyncio.wait_for(drawing.wait(), timeout=10)
+                again = await asyncio.wait_for(
+                    client.get("/invite/card.jpg?venue=kept"), timeout=2
+                )
+            finally:
+                release.set()
+                await stuck
+
+    assert again.status_code == 200
+    assert again.content == first.content
+
+
+def test_only_the_recently_used_pictures_are_kept() -> None:
+    drawn: list[str] = []
+
+    def draw(key: str) -> Image.Image:
+        drawn.append(key)
+        return Image.new("RGB", (8, 8))
+
+    pictures: KeptPictures[str] = KeptPictures(draw, maxsize=2)
+    for key in ("a", "b", "a", "c", "a", "b"):
+        pictures(key)
+
+    # "c" pushed out "b", the one used longest ago; "a" was drawn once.
+    assert drawn == ["a", "b", "c", "b"]

@@ -16,16 +16,17 @@ families the SPA self-hosts, ADR-010), with their licences beside them in
 ``app/assets/invite/fonts``; the photos are JPEG copies in ``app/assets/invite/photos`` (link
 previews need JPEG or PNG; the SPA serves its own as WebP).
 
-FreeType faces are not thread-safe, so one picture is drawn at a time (``_DRAW_LOCK``); a picture
-takes a few tens of milliseconds and the route keeps the bytes of recent ones
-(``render_invite_jpeg`` is cached).
+FreeType faces are not thread-safe, so one picture is drawn at a time (``_DRAW_LOCK``); the bytes
+of recent ones are kept (``KeptPictures``), and the route answers those without waiting its turn.
 """
 
 import io
 import re
 import threading
+from collections import OrderedDict
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
-from functools import cache, lru_cache
+from functools import cache
 from pathlib import Path
 from typing import Final, Literal
 
@@ -429,15 +430,46 @@ def _draw_generic(address: str) -> Image.Image:
     return card
 
 
-@lru_cache(maxsize=64)
-def render_invite_jpeg(card: InviteCard) -> bytes:
-    """The picture for one slot, as JPEG bytes (at most ``MAX_BYTES``)."""
-    with _DRAW_LOCK:
-        return _encode(_draw_invite(card))
+class KeptPictures[K: Hashable]:
+    """Draws a picture as JPEG bytes (at most ``MAX_BYTES``) and keeps the recent ones.
+
+    ``functools.lru_cache`` cannot say whether it holds an answer. ``peek`` can, so a kept picture
+    never waits behind one that is being drawn.
+    """
+
+    def __init__(self, draw: Callable[[K], Image.Image], maxsize: int) -> None:
+        self.maxsize = maxsize
+        self._draw = draw
+        self._kept: OrderedDict[K, bytes] = OrderedDict()
+        self._lock = threading.Lock()  # held only to read or change ``_kept``, never to draw
+
+    def peek(self, key: K) -> bytes | None:
+        """The kept picture, or None. Never draws and never blocks for long."""
+        with self._lock:
+            picture = self._kept.get(key)
+            if picture is not None:
+                self._kept.move_to_end(key)
+            return picture
+
+    def __call__(self, key: K) -> bytes:
+        picture = self.peek(key)
+        if picture is not None:
+            return picture
+        with _DRAW_LOCK:
+            picture = self.peek(key)  # drawn while this thread waited
+            if picture is None:
+                picture = _encode(self._draw(key))
+                with self._lock:
+                    self._kept[key] = picture
+                    if len(self._kept) > self.maxsize:
+                        self._kept.popitem(last=False)
+        return picture
+
+    def cache_clear(self) -> None:
+        with self._lock:
+            self._kept.clear()
 
 
-@lru_cache(maxsize=4)
-def render_generic_jpeg(address: str) -> bytes:
-    """The picture for a link that names no real slot (or the app itself)."""
-    with _DRAW_LOCK:
-        return _encode(_draw_generic(address))
+# The picture for one slot, and the one for a link that names no real slot (or the app itself).
+render_invite_jpeg: Final = KeptPictures(_draw_invite, maxsize=64)
+render_generic_jpeg: Final = KeptPictures(_draw_generic, maxsize=4)
