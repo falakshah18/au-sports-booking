@@ -172,43 +172,89 @@ async def test_downgrade_removes_the_indexes_and_the_ceiling(committed_db: Commi
     assert await present() == (NEW_INDEXES, 1)
 
 
-async def _wait_for_a_lock_on_bookings(engine: AsyncEngine) -> None:
-    waiting = text(
-        "SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'bookings'::regclass"
-    )
+async def _wait_for_a_blocked_migration(engine: AsyncEngine) -> None:
     async with engine.connect() as conn:
         for _ in range(400):
-            if await conn.scalar(waiting):
+            if await conn.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted")):
                 return
             await asyncio.sleep(0.05)
-    raise AssertionError("the migration never had to wait for bookings")
+    raise AssertionError("the migration never had to wait")
 
 
 @pytest.mark.slow
-async def test_a_booking_made_while_it_runs_is_not_deadlocked(committed_db: CommittedDb) -> None:
-    """The deploy migrates while students book. Indexing ``bookings`` first took a lock that lets
-    others read but not write, and adding the CHECK then had to upgrade it: a booking that had
-    already read the table deadlocked with the migration, and one of the two was killed."""
+@pytest.mark.parametrize(
+    ("first", "then"),
+    [
+        # A booking (``book_spot``): reads the court's bookings, then inserts one.
+        ("SELECT count(*) FROM bookings", "DELETE FROM bookings WHERE false"),
+        # A role change or a sport edit: writes its audit row, then reads the bookings.
+        (
+            "INSERT INTO audit_logs (action_type, target_type, target_id, details) "
+            "VALUES ('VERIFICATION_UPDATED', 'user', 'someone', CAST('{}' AS jsonb))",
+            "SELECT count(*) FROM bookings",
+        ),
+        # The nightly purge: deletes queued email, then reads the bookings.
+        ("DELETE FROM email_outbox WHERE false", "SELECT count(*) FROM bookings"),
+    ],
+    ids=["booking", "audit row first", "email row first"],
+)
+async def test_work_in_progress_is_not_deadlocked_by_the_migration(
+    committed_db: CommittedDb, first: str, then: str
+) -> None:
+    """The deploy migrates while the old revision serves. As one transaction the migration held
+    ``bookings`` while it waited for the next table, which deadlocked with anything that had
+    written there first and went on to read bookings (and with a booking itself)."""
     engine = committed_db.engine
     cfg = make_alembic_config(engine.url.render_as_string(hide_password=False))
-    async with committed_db.session() as session:
-        student = await make_student(session)
-        court = await make_venue(session)
-        await session.commit()
 
     try:
         await asyncio.to_thread(command.downgrade, cfg, BEFORE)
-        async with committed_db.session() as booking:
-            # What ``book_spot`` does in one transaction: read the bookings, then insert one.
-            await booking.execute(text("SELECT count(*) FROM bookings"))
+        async with committed_db.session() as work:
+            await work.execute(text(first))
             upgrade = asyncio.create_task(asyncio.to_thread(command.upgrade, cfg, REVISION))
             try:
-                await _wait_for_a_lock_on_bookings(engine)
-                await make_booking(booking, student, court, NOON)
-                await booking.commit()
+                await _wait_for_a_blocked_migration(engine)
+                await work.execute(text(then))
+                await work.commit()
             finally:
-                await booking.rollback()
+                await work.rollback()
                 await upgrade
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+
+
+@pytest.mark.slow
+async def test_an_interrupted_migration_can_be_run_again(committed_db: CommittedDb) -> None:
+    """Each step commits on its own, so a failed run leaves some done; an interrupted concurrent
+    build also leaves an unusable index under the name."""
+    engine = committed_db.engine
+    cfg = make_alembic_config(engine.url.render_as_string(hide_password=False))
+
+    try:
+        await asyncio.to_thread(command.downgrade, cfg, BEFORE)
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("ALTER TABLE bookings ADD CONSTRAINT ck_bookings_at_most_a_day CHECK (true)")
+            )
+            await conn.execute(text("CREATE INDEX idx_audit_logs_target ON audit_logs (id)"))
+
+        await asyncio.to_thread(command.upgrade, cfg, REVISION)
+
+        async with engine.connect() as conn:
+            index = await conn.scalar(
+                text("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_audit_logs_target'")
+            )
+            check = await conn.scalar(
+                text(
+                    "SELECT pg_get_constraintdef(oid) || ' ' || convalidated FROM pg_constraint "
+                    "WHERE conname = 'ck_bookings_at_most_a_day'"
+                )
+            )
+            unusable = await conn.scalar(text("SELECT count(*) FROM pg_index WHERE NOT indisvalid"))
+        assert "(target_type, target_id)" in str(index)
+        assert "24:00:00" in str(check)
+        assert str(check).endswith("true")
+        assert unusable == 0
     finally:
         await asyncio.to_thread(command.upgrade, cfg, "head")
 

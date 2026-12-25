@@ -33,6 +33,20 @@ SPAN_CONSTRAINT = "ck_bookings_at_most_a_day"
 SPAN_CHECK = "end_time - start_time <= interval '24 hours'"
 HAS_AT = "strpos(details::text, '@') > 0"
 
+# (name, table, columns, partial index condition)
+INDEXES: tuple[tuple[str, str, list[str | sa.TextClause], sa.TextClause | None], ...] = (
+    ("idx_audit_logs_target", "audit_logs", ["target_type", "target_id"], None),
+    ("idx_audit_logs_details_with_at", "audit_logs", ["id"], sa.text(HAS_AT)),
+    (
+        "idx_bookings_user_start",
+        "bookings",
+        ["user_id", sa.text("start_time DESC"), sa.text("id DESC")],
+        None,
+    ),
+    ("idx_bookings_date", "bookings", ["booking_date"], None),
+    ("idx_email_outbox_created", "email_outbox", [sa.text("created_at DESC"), "id"], None),
+)
+
 # ``CREATE OR REPLACE`` keeps the function's owner and grants (migration 0018).
 SCRUB_WITH_INDEXES = """
 CREATE OR REPLACE FUNCTION anonymise_student_identity(p_user_id uuid) RETURNS integer
@@ -191,25 +205,27 @@ $$
 
 
 def upgrade() -> None:
-    """Add the CHECK and the indexes, then replace the scrub function."""
-    # First: it needs the strongest lock on ``bookings``. Indexing the table first and upgrading
-    # that lock here deadlocks with a booking in progress (the deploy migrates while students book).
-    op.create_check_constraint(op.f(SPAN_CONSTRAINT), "bookings", SPAN_CHECK)
-    op.create_index("idx_audit_logs_target", "audit_logs", ["target_type", "target_id"])
-    op.create_index(
-        "idx_audit_logs_details_with_at",
-        "audit_logs",
-        ["id"],
-        postgresql_where=sa.text(HAS_AT),
-    )
-    op.create_index(
-        "idx_bookings_user_start",
-        "bookings",
-        ["user_id", sa.text("start_time DESC"), sa.text("id DESC")],
-    )
-    op.create_index("idx_bookings_date", "bookings", ["booking_date"])
-    op.create_index("idx_email_outbox_created", "email_outbox", [sa.text("created_at DESC"), "id"])
-    op.execute(SCRUB_WITH_INDEXES)
+    """Add the CHECK and the indexes, then replace the scrub function.
+
+    The deploy migrates while the old revision serves, and its transactions take these tables in
+    different orders. So every statement here commits on its own: the migration never holds one
+    table's lock while it waits for another's, which a deadlock needs. The indexes are built
+    ``CONCURRENTLY``, which stops neither reads nor writes. A failed run can be run again.
+    """
+    with op.get_context().autocommit_block():
+        op.execute(f"ALTER TABLE bookings DROP CONSTRAINT IF EXISTS {SPAN_CONSTRAINT}")
+        # NOT VALID locks the table for an instant; VALIDATE reads it while bookings carry on.
+        op.execute(
+            f"ALTER TABLE bookings ADD CONSTRAINT {SPAN_CONSTRAINT} CHECK ({SPAN_CHECK}) NOT VALID"
+        )
+        op.execute(f"ALTER TABLE bookings VALIDATE CONSTRAINT {SPAN_CONSTRAINT}")
+        for name, table, columns, where in INDEXES:
+            # An interrupted concurrent build leaves an unusable index under the name.
+            op.drop_index(name, table_name=table, if_exists=True, postgresql_concurrently=True)
+            op.create_index(
+                name, table, columns, postgresql_where=where, postgresql_concurrently=True
+            )
+        op.execute(SCRUB_WITH_INDEXES)
 
 
 def downgrade() -> None:
