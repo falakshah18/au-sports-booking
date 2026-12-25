@@ -191,7 +191,10 @@ $$
 
 
 def upgrade() -> None:
-    """Add the indexes and the CHECK, then replace the scrub function."""
+    """Add the CHECK and the indexes, then replace the scrub function."""
+    # First: it needs the strongest lock on ``bookings``. Indexing the table first and upgrading
+    # that lock here deadlocks with a booking in progress (the deploy migrates while students book).
+    op.create_check_constraint(op.f(SPAN_CONSTRAINT), "bookings", SPAN_CHECK)
     op.create_index("idx_audit_logs_target", "audit_logs", ["target_type", "target_id"])
     op.create_index(
         "idx_audit_logs_details_with_at",
@@ -206,7 +209,6 @@ def upgrade() -> None:
     )
     op.create_index("idx_bookings_date", "bookings", ["booking_date"])
     op.create_index("idx_email_outbox_created", "email_outbox", [sa.text("created_at DESC"), "id"])
-    op.create_check_constraint(op.f(SPAN_CONSTRAINT), "bookings", SPAN_CHECK)
     op.execute(SCRUB_WITH_INDEXES)
 
 

@@ -172,6 +172,47 @@ async def test_downgrade_removes_the_indexes_and_the_ceiling(committed_db: Commi
     assert await present() == (NEW_INDEXES, 1)
 
 
+async def _wait_for_a_lock_on_bookings(engine: AsyncEngine) -> None:
+    waiting = text(
+        "SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'bookings'::regclass"
+    )
+    async with engine.connect() as conn:
+        for _ in range(400):
+            if await conn.scalar(waiting):
+                return
+            await asyncio.sleep(0.05)
+    raise AssertionError("the migration never had to wait for bookings")
+
+
+@pytest.mark.slow
+async def test_a_booking_made_while_it_runs_is_not_deadlocked(committed_db: CommittedDb) -> None:
+    """The deploy migrates while students book. Indexing ``bookings`` first took a lock that lets
+    others read but not write, and adding the CHECK then had to upgrade it: a booking that had
+    already read the table deadlocked with the migration, and one of the two was killed."""
+    engine = committed_db.engine
+    cfg = make_alembic_config(engine.url.render_as_string(hide_password=False))
+    async with committed_db.session() as session:
+        student = await make_student(session)
+        court = await make_venue(session)
+        await session.commit()
+
+    try:
+        await asyncio.to_thread(command.downgrade, cfg, BEFORE)
+        async with committed_db.session() as booking:
+            # What ``book_spot`` does in one transaction: read the bookings, then insert one.
+            await booking.execute(text("SELECT count(*) FROM bookings"))
+            upgrade = asyncio.create_task(asyncio.to_thread(command.upgrade, cfg, REVISION))
+            try:
+                await _wait_for_a_lock_on_bookings(engine)
+                await make_booking(booking, student, court, NOON)
+                await booking.commit()
+            finally:
+                await booking.rollback()
+                await upgrade
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+
+
 async def test_a_booking_cannot_last_more_than_a_day(db_session: AsyncSession) -> None:
     student = await make_student(db_session)
     court = await make_venue(db_session)
