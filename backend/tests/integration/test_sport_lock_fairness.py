@@ -46,7 +46,7 @@ def _waiting_or_done(
                 text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
                 {"pid": pid},
             )
-        return event == "Lock"
+        return bool(event == "Lock")
 
     return check
 
