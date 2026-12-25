@@ -582,6 +582,10 @@ class AppConfig(BaseSettings):
             problems.append("JWT_SECRET must not use a placeholder value in production.")
         if not self.COOKIE_SECURE:
             problems.append("COOKIE_SECURE must be true in production.")
+        # The kill switch is for load tests on a test stack only (H-04, 25 Dec 2026): without the
+        # limits, sign-in, uploads and bookings could be flooded.
+        if not self.RATE_LIMIT_ENABLED:
+            problems.append("RATE_LIMIT_ENABLED must be true in production.")
         if not _is_valid_production_app_base_url(self.APP_BASE_URL):
             problems.append(
                 "APP_BASE_URL must be an absolute HTTPS URL with a non-localhost host "

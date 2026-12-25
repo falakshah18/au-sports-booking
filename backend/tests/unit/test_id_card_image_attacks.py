@@ -19,6 +19,7 @@ from app.services import id_card_images
 from app.services.id_card_images import (
     MAX_FILE_BYTES,
     MAX_IMAGE_PIXELS,
+    MAX_LOSSLESS_PIXELS,
     MAX_SIDE_PIXELS,
     MIN_SHORT_SIDE_PIXELS,
     ProcessedImage,
@@ -267,12 +268,23 @@ def test_one_pixel_past_the_longest_side_is_refused(size: tuple[int, int]) -> No
 
 
 def test_exactly_the_pixel_limit_passes_the_header_check() -> None:
-    # 10000 x 5000 = MAX_IMAGE_PIXELS exactly: not "too many pixels"; it fails later only because
-    # this PNG has no real pixel data.
+    # 10000 x 5000 = MAX_IMAGE_PIXELS exactly, for a camera format (JPEG): not "too many pixels".
+    # libjpeg fills the missing scan data, so this one is even accepted (S-01 tests).
     assert MAX_IMAGE_PIXELS == 10_000 * 5_000
-    error = refused(imaging.png_declaring(10_000, 5_000))
+    try:
+        process_id_card(imaging.jpeg_declaring(10_000, 5_000), "front")
+    except ApiError as error:
+        assert "too many pixels" not in error.message
+
+
+def test_exactly_the_lossless_pixel_limit_passes_the_header_check() -> None:
+    # 4000 x 4000 = MAX_LOSSLESS_PIXELS exactly, for a PNG: not "too many pixels"; it fails later
+    # only because this PNG has no real pixel data. One pixel more is too many (S-01).
+    assert MAX_LOSSLESS_PIXELS == 4000 * 4000
+    error = refused(imaging.png_declaring(4000, 4000))
     assert "too many pixels" not in error.message
     assert "could not be read" in error.message
+    assert "too many pixels" in refused(imaging.png_declaring(4000, 4001)).message
 
 
 def test_a_zero_width_header_is_refused() -> None:

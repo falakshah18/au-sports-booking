@@ -4,6 +4,7 @@ The server refuses a photo whose short side is under 400 px (``MIN_SHORT_SIDE_PI
 photo meant to be accepted is at least 400 px on both sides.
 """
 
+import functools
 import io
 import struct
 import zlib
@@ -60,10 +61,55 @@ def png_declaring(width: int, height: int) -> bytes:
     )
 
 
+@functools.lru_cache(maxsize=4)
+def png_rgba(
+    width: int, height: int, rgba: tuple[int, int, int, int] = (200, 30, 30, 128)
+) -> bytes:
+    """A real, fully decodable one-colour RGBA PNG, built row by row so the test never holds the
+    pixels: 7000 x 7000 is about 200 KB on disk and 196 MB once decoded (S-01's crafted file).
+    Cached: building the big ones takes a few seconds."""
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        crc = zlib.crc32(kind + body)
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+
+    row = b"\x00" + bytes(rgba) * width  # filter type 0, then the pixels
+    packer = zlib.compressobj(9)
+    idat = b"".join(packer.compress(row) for _ in range(height)) + packer.flush()
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)  # 8-bit RGBA
+    return (
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
+    )
+
+
+def jpeg_declaring(width: int, height: int) -> bytes:
+    """A complete 16 x 16 JPEG whose frame header (SOF0) claims ``width`` x ``height``."""
+    data = bytearray(encode((16, 16), "JPEG"))
+    sof = bytes(data).index(b"\xff\xc0")
+    data[sof + 5 : sof + 9] = struct.pack(">HH", height, width)
+    return bytes(data)
+
+
 def heic(size: tuple[int, int] = (640, 480)) -> bytes:
     out = io.BytesIO()
     gradient(size).save(out, format="HEIF", quality=70)
     return out.getvalue()
+
+
+def heic_declaring(width: int, height: int, mode: str = "RGB") -> bytes:
+    """A 64 x 64 HEIC whose image size box (``ispe``, which an alpha plane shares) claims
+    ``width`` x ``height``."""
+    out = io.BytesIO()
+    Image.new(mode, (64, 64), (200, 30, 30, 128)[: len(mode)]).save(out, format="HEIF", quality=50)
+    data = bytearray(out.getvalue())
+    found, start = 0, 0
+    while (index := bytes(data).find(b"ispe", start)) >= 0:
+        size_at = index + 8  # after "ispe" and its version/flags
+        assert bytes(data[size_at : size_at + 8]) == struct.pack(">II", 64, 64)
+        data[size_at : size_at + 8] = struct.pack(">II", width, height)
+        found, start = found + 1, size_at
+    assert found >= 1
+    return bytes(data)
 
 
 def jpeg_with_embedded_thumbnail(size: tuple[int, int] = (800, 600)) -> bytes:

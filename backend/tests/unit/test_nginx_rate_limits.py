@@ -6,8 +6,16 @@ trusts X-Forwarded-For only because nginx overwrites it with the socket peer and
 reach the api port.
 """
 
+import json
 import re
 from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+import uvicorn
+from uvicorn.main import main as uvicorn_cli
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 ROOT = Path(__file__).resolve().parents[3]
 NGINX_CONF = (ROOT / "deploy" / "nginx" / "nginx.conf").read_text(encoding="utf-8")
@@ -95,9 +103,94 @@ def _services_with_ports(compose: str) -> set[str]:
     return published
 
 
-def test_only_nginx_can_reach_the_api_that_trusts_forwarded_headers() -> None:
+def _image_command() -> list[str]:
+    """The backend image's default command (the Dockerfile's JSON ``CMD``)."""
     dockerfile = (ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
-    assert '"--proxy-headers", "--forwarded-allow-ips", "*"' in dockerfile
+    match = re.search(r"^CMD (\[.*\])$", dockerfile, re.M)
+    assert match, "no JSON CMD in backend/Dockerfile"
+    command: list[str] = json.loads(match.group(1))
+    return command
+
+
+def test_the_image_does_not_trust_every_proxy_by_default() -> None:
+    """H-05 (25 Dec 2026): the default command used --forwarded-allow-ips "*", so anyone running
+    the image directly got a client address any caller could write."""
+    command = _image_command()
+    assert command[:2] == ["uvicorn", "app.main:app"]
+    assert "--forwarded-allow-ips" not in command
+    assert "*" not in command
+    assert not any(arg.startswith("--forwarded-allow-ips=") for arg in command)
+
+
+async def test_the_image_default_ignores_a_forwarded_header_from_a_direct_caller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Uvicorn parses the image's own command: with no allow list it trusts loopback only, so a
+    caller on the network keeps its real address whatever X-Forwarded-For it sends."""
+    monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
+    params = uvicorn_cli.make_context("uvicorn", _image_command()[1:]).params
+    config = uvicorn.Config(
+        "app.main:app",
+        proxy_headers=params["proxy_headers"],
+        forwarded_allow_ips=params["forwarded_allow_ips"],
+    )
+    assert set(str(config.forwarded_allow_ips).split(",")) <= {"127.0.0.1", "::1"}  # loopback
+    seen: list[object] = []
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        seen.append(scope["client"])
+        await send({"type": "http.response.start", "status": 204, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    guarded: Any = ProxyHeadersMiddleware(app, trusted_hosts=config.forwarded_allow_ips)
+    for peer, expected in [("203.0.113.5", "203.0.113.5"), ("127.0.0.1", "198.51.100.9")]:
+        transport = httpx.ASGITransport(app=guarded, client=(peer, 4000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://api") as client:
+            await client.get("/", headers={"X-Forwarded-For": "198.51.100.9"})
+        assert seen[-1][0] == expected  # type: ignore[index]
+
+
+def _compose_api_command(compose: str) -> list[str] | None:
+    """The base compose file's ``api`` command (a flow sequence of JSON strings), or None."""
+    match = re.search(r"^  api:\n(?P<body>(?:    .*\n|\s*\n)*)", compose, re.M)
+    assert match, "no api service"
+    command = re.search(r"^    command:\s*\n?(?P<seq>\s*\[.*?\])", match.group("body"), re.M | re.S)
+    if command is None:
+        return None
+    parsed: list[str] = json.loads(" ".join(command.group("seq").split()).replace(", ]", "]"))
+    return parsed
+
+
+async def test_the_compose_api_behind_nginx_trusts_nginxs_forwarded_header() -> None:
+    """The image trusts loopback only (H-05), so the Compose api names its proxy itself; without
+    it every per-IP key and access-log client_ip would be nginx's address. The e2e file must not
+    replace the command (it inherits this one)."""
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    command = _compose_api_command(compose)
+    assert command is not None
+    assert command[:2] == ["uvicorn", "app.main:app"]
+    params = uvicorn_cli.make_context("uvicorn", command[1:]).params
+    assert params["proxy_headers"] is True
+    assert params["forwarded_allow_ips"] == "*"
+    assert "--no-access-log" in command
+    e2e = (ROOT / "docker-compose.e2e.yml").read_text(encoding="utf-8")
+    assert _compose_api_command(e2e) is None
+
+    seen: list[object] = []
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        seen.append(scope["client"])
+        await send({"type": "http.response.start", "status": 204, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    behind_nginx: Any = ProxyHeadersMiddleware(app, trusted_hosts=params["forwarded_allow_ips"])
+    transport = httpx.ASGITransport(app=behind_nginx, client=("172.18.0.5", 4000))
+    async with httpx.AsyncClient(transport=transport, base_url="http://api") as client:
+        await client.get("/", headers={"X-Forwarded-For": "198.51.100.9"})
+    assert seen[-1][0] == "198.51.100.9"  # type: ignore[index]
+
+
+def test_only_nginx_can_reach_the_api_that_trusts_forwarded_headers() -> None:
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     assert _services_with_ports(compose) == {"nginx"}
     # The development override publishes the api port on 127.0.0.1, but without trusting any

@@ -12,25 +12,40 @@ The checks, in order, each failing with ``400 INVALID_ID_CARD_FILE``, a message 
 2. the type is found from the **magic bytes** (JPEG, PNG, WebP, HEIC/HEIF), never from the file
    name or the client's ``Content-Type``;
 3. Pillow opens it as that same format (decoders for other formats are not even tried);
-4. the header size is within ``MAX_IMAGE_PIXELS`` and ``MAX_SIDE_PIXELS`` **before** any pixel is
+4. the header size is within the pixel cap and ``MAX_SIDE_PIXELS`` **before** any pixel is
    decoded (decompression bombs), and Pillow's ``DecompressionBombWarning`` is an error; the short
-   side is at least ``MIN_SHORT_SIDE_PIXELS`` (400 px): a smaller photo of a card can't be read;
+   side is at least ``MIN_SHORT_SIDE_PIXELS`` (400 px): a smaller photo of a card can't be read.
+   The cap is ``MAX_IMAGE_PIXELS`` (50 MP, a 48 MP phone photo) for a JPEG or HEIC without
+   transparency, and ``MAX_LOSSLESS_PIXELS`` (16 MP, a 5K screen's screenshot) for PNG, WebP and
+   any photo with transparency: those are never camera photos and must be decoded and flattened
+   at full size;
 5. the file is complete, checked from its structure rather than trusting the decoder (Pillow's
    process-wide ``LOAD_TRUNCATED_IMAGES`` would fill a cut JPEG with grey and accept a cut PNG or
    HEIC): a JPEG's segments and scans lead to its ``FF D9`` end (an EXIF thumbnail is skipped; data
    phones append after the end is allowed), every PNG chunk is whole with a correct CRC up to
    ``IEND``, and a HEIC's top-level boxes up to ``meta`` and ``mdat`` fit in the file (libwebp
    refuses a cut WebP itself); then it decodes completely;
-6. rotation from EXIF is applied, then the image is flattened to RGB, shrunk to at most
-   1600 px on the long edge (never enlarged), copied into a fresh image and saved as WebP;
+6. it is shrunk to at most 1600 px on the long edge (never enlarged), flattened to RGB, turned
+   upright from its EXIF orientation, copied into a fresh image and saved as WebP;
 7. the output decodes again and is at most 1 MB.
 
-``process_id_card`` is CPU-bound: ``process_id_card_async`` runs it in worker threads, at most two
-at a time per process, so concurrent uploads cannot exhaust memory or block the event loop.
+Memory (S-01, 25 Dec 2026: a 200 KB, 49 MP semi-transparent PNG took 750 MB, and two 48 MP phone
+photos at once over 900 MB, of the api's 1 GiB): a large JPEG is decoded by libjpeg at 1/2, 1/4
+or 1/8 size, never below twice the output; a JPEG or HEIC is shrunk in its decoded mode before
+any other copy is made, which frees the full-size pixels at once; only the lossless and
+transparent photos (16 MP at most) are flattened at full size, straight into one new RGB image.
+Decoding runs **one photo at a time per process**: the api has one vCPU, so a second decode at
+once gains no speed and only doubles the memory. Measured peaks above the idle process, in a
+1 GiB container: a 48 MP JPEG about 80 MB, a 48 MP HEIC about 340 MB (libheif's buffer plus
+Pillow's copy), a 16 MP transparent WebP about 255 MB; two uploads at once add under 30 MB.
+
+``process_id_card`` is CPU-bound: ``process_id_card_async`` runs it in a worker thread, one at a
+time per process, so concurrent uploads can neither exhaust memory nor block the event loop.
 """
 
 import io
 import logging
+import math
 import re
 import threading
 import warnings
@@ -41,7 +56,7 @@ from typing import Final, Literal
 import anyio
 import anyio.to_thread
 import pillow_heif
-from PIL import Image, ImageCms, ImageOps, features
+from PIL import ExifTags, Image, ImageCms, features
 
 from app.core.errors import ApiError, ErrorCode
 
@@ -50,7 +65,12 @@ logger = logging.getLogger(__name__)
 Side = Literal["front", "back"]
 
 MAX_FILE_BYTES: Final = 5 * 1024 * 1024
+# A JPEG or HEIC without transparency: a 48 MP phone photo (8064 x 6048) fits.
 MAX_IMAGE_PIXELS: Final = 50_000_000
+# PNG, WebP and any photo with transparency (S-01): phones never take camera photos in these, and
+# they are decoded and flattened at full size (a WebP decode alone holds three full-size copies).
+# 16 MP still takes a 5K display's screenshot (5120 x 2880).
+MAX_LOSSLESS_PIXELS: Final = 16_000_000
 MAX_SIDE_PIXELS: Final = 12_000
 # The shortest side we accept: a card photographed smaller than this can't be read by staff.
 MIN_SHORT_SIDE_PIXELS: Final = 400
@@ -58,7 +78,22 @@ MAX_LONG_EDGE: Final = 1600
 MAX_OUTPUT_BYTES: Final = 1_000_000
 WEBP_QUALITIES: Final = (80, 65, 50)
 WEBP_METHOD: Final = 4
-MAX_CONCURRENT_ENCODES: Final = 2
+# Decoding is the step that needs memory, and the api has one vCPU: one photo at a time per
+# process, so two uploads at once never hold two full-size decodes (S-01).
+MAX_CONCURRENT_DECODES: Final = 1
+# Modes a decoded JPEG or HEIC is shrunk in as it is. Anything else (transparency, a palette,
+# 16-bit grey) is flattened to RGB or L at full size first, so it gets the lower pixel cap.
+_SHRINKABLE_MODES: Final = frozenset({"L", "RGB", "CMYK"})
+# EXIF orientation -> the transpose that makes the photo upright (as ImageOps.exif_transpose).
+_UPRIGHT: Final = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
 
 ACCEPTED_TYPES: Final = "Please send a JPEG, PNG, WebP or HEIC photo."
 HEIF_BRANDS: Final = frozenset(
@@ -69,7 +104,7 @@ HEIF_BRANDS: Final = frozenset(
 _PILLOW_FORMATS: Final = {"jpeg": "JPEG", "png": "PNG", "webp": "WEBP", "heif": "HEIF"}
 
 # One limiter for the process: the bound on concurrent decodes/encodes.
-_LIMITER: Final = anyio.CapacityLimiter(MAX_CONCURRENT_ENCODES)
+_LIMITER: Final = anyio.CapacityLimiter(MAX_CONCURRENT_DECODES)
 # warnings.catch_warnings() edits process-wide state, so only one thread at a time may use it.
 _WARNINGS_LOCK: Final = threading.Lock()
 # Inside a JPEG scan, the next marker: an FF not followed by 00 (stuffing), D0-D7 (RSTn) or another
@@ -145,6 +180,22 @@ def sniff_format(data: bytes) -> Literal["jpeg", "png", "webp", "heif"] | None:
     return None
 
 
+def _shrinkable(image: Image.Image) -> bool:
+    """True when the decoded image can be shrunk as it is (no transparency, no palette)."""
+    return image.mode in _SHRINKABLE_MODES and "transparency" not in image.info
+
+
+def _pixel_cap(kind: str, image: Image.Image) -> int:
+    """The most pixels allowed, from the header alone (mode and transparency are known by then).
+
+    Only a JPEG or HEIC that can be shrunk as decoded gets the 50 MP camera cap; PNG, WebP and
+    any photo that must be flattened at full size get ``MAX_LOSSLESS_PIXELS``.
+    """
+    if kind in ("jpeg", "heif") and _shrinkable(image):
+        return MAX_IMAGE_PIXELS
+    return MAX_LOSSLESS_PIXELS
+
+
 def _open(data: bytes, expected: str, side: Side) -> Image.Image:
     """Open ``data`` as ``expected`` and enforce the pixel limits from the header alone."""
     try:
@@ -162,7 +213,7 @@ def _open(data: bytes, expected: str, side: Side) -> Image.Image:
     if (
         width < 1
         or height < 1
-        or width * height > MAX_IMAGE_PIXELS
+        or width * height > _pixel_cap(expected, image)
         or max(width, height) > MAX_SIDE_PIXELS
     ):
         image.close()
@@ -280,7 +331,11 @@ _COMPLETENESS_CHECKS: Final = {
 
 
 def _to_rgb(image: Image.Image) -> Image.Image:
-    """Flatten transparency onto white and convert any mode (CMYK, palette, 16-bit) to RGB."""
+    """Flatten transparency onto white and convert any mode (CMYK, palette, 16-bit) to RGB.
+
+    Always a new image. Transparency is pasted straight into one new RGB image (no RGBA copies),
+    because this runs at full size on the lossless and transparent photos.
+    """
     icc = image.info.get("icc_profile")
     if icc and image.mode in ("RGB", "CMYK"):
         try:
@@ -293,11 +348,51 @@ def _to_rgb(image: Image.Image) -> Image.Image:
     if image.mode in ("I;16", "I;16L", "I;16B", "I"):
         image = image.point(lambda value: value / 256).convert("L")
     if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
-        rgba = image.convert("RGBA")
-        flat = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-        flat.alpha_composite(rgba)
-        return flat.convert("RGB")
+        rgba = image if image.mode == "RGBA" else image.convert("RGBA")
+        flat = Image.new("RGB", rgba.size, (255, 255, 255))
+        flat.paste(rgba, (0, 0), rgba)  # the alpha band is the mask: onto opaque white
+        return flat
     return image.convert("RGB")
+
+
+def _draft_size(size: tuple[int, int]) -> tuple[int, int] | None:
+    """What to ask libjpeg for: the photo's own shape, its long edge twice the output's.
+
+    libjpeg then decodes at 1/2, 1/4 or 1/8 size whenever that still leaves at least twice the
+    pixels we keep (no visible loss at 1600 px). ``draft`` reduces only while *both* sides stay
+    at or above the request, so a square request would not reduce a 4:3 photo at all (a 48 MP
+    photo used to decode whole). ``None`` when the photo is too small to reduce.
+    """
+    width, height = size
+    target = 2 * MAX_LONG_EDGE
+    long_edge = max(width, height)
+    if long_edge < 2 * target:
+        return None
+    scale = target / long_edge
+    return max(1, math.ceil(width * scale)), max(1, math.ceil(height * scale))
+
+
+def _upright_method(image: Image.Image) -> Image.Transpose | None:
+    """The transpose that makes the photo upright, read before any pixel or metadata is dropped
+    (EXIF, or XMP, orientation; as ``ImageOps.exif_transpose``)."""
+    return _UPRIGHT.get(image.getexif().get(ExifTags.Base.Orientation, 1))
+
+
+def _small_rgb(image: Image.Image) -> Image.Image:
+    """A new RGB image at most ``MAX_LONG_EDGE`` on its long edge (never enlarged).
+
+    A JPEG or HEIC (L, RGB, CMYK) is shrunk in its decoded mode first, which frees its full-size
+    pixels at once, and only the small image is converted. Any other photo (16 MP at most) is
+    flattened to one full-size RGB image, its decoded pixels are freed, then it is shrunk.
+    """
+    box = (MAX_LONG_EDGE, MAX_LONG_EDGE)
+    if _shrinkable(image):
+        image.thumbnail(box, Image.Resampling.LANCZOS)  # in place: the full size is released
+        return _to_rgb(image)
+    rgb = _to_rgb(image)
+    image.close()  # the decoded pixels; ``rgb`` is a separate image
+    rgb.thumbnail(box, Image.Resampling.LANCZOS)
+    return rgb
 
 
 def _encode(image: Image.Image, side: Side) -> bytes:
@@ -346,15 +441,15 @@ def process_id_card(data: bytes, side: Side) -> ProcessedImage:
         complete = _COMPLETENESS_CHECKS.get(kind)
         if complete is not None and not complete(data):
             raise _unreadable(side)
-        if kind == "jpeg":
-            # Let libjpeg decode at 1/2, 1/4 or 1/8 size when the photo is far bigger than the
-            # output: far less memory, no visible loss at 1600 px.
-            image.draft("RGB", (MAX_LONG_EDGE * 2, MAX_LONG_EDGE * 2))
+        draft = _draft_size(image.size) if kind == "jpeg" else None
+        if draft is not None:
+            image.draft("RGB", draft)  # libjpeg decodes at 1/2, 1/4 or 1/8 size
         image.load()  # a truncated or corrupt file fails here
         image.seek(0)  # first frame only (animated WebP/PNG)
-        image = ImageOps.exif_transpose(image)  # before the metadata is dropped
-        rgb = _to_rgb(image)
-        rgb.thumbnail((MAX_LONG_EDGE, MAX_LONG_EDGE), Image.Resampling.LANCZOS)
+        upright = _upright_method(image)  # before the metadata is dropped
+        rgb = _small_rgb(image)
+        if upright is not None:
+            rgb = rgb.transpose(upright)
         # A fresh image from the raw pixels: no info dict, no EXIF/XMP/ICC can come along.
         clean = Image.frombytes("RGB", rgb.size, rgb.tobytes())
         webp = _encode(clean, side)
@@ -375,5 +470,5 @@ def process_id_card(data: bytes, side: Side) -> ProcessedImage:
 
 
 async def process_id_card_async(data: bytes, side: Side) -> ProcessedImage:
-    """``process_id_card`` in a worker thread, at most two at a time per process."""
+    """``process_id_card`` in a worker thread, one at a time per process (S-01)."""
     return await anyio.to_thread.run_sync(process_id_card, data, side, limiter=_LIMITER)

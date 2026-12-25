@@ -432,3 +432,13 @@ async def test_startup_refuses_an_admin_route_added_after_create_app(
     with pytest.raises(RuntimeError, match="GET /api/v1/admin/late"):
         async with application.router.lifespan_context(application):
             pass
+
+
+def test_the_photo_delete_route_names_the_roles_that_may_call_it(test_config: AppConfig) -> None:
+    """H-09 (25 Dec 2026): its summary said "(Super admin)", but Admins hold DELETE_ID_PHOTOS."""
+    assert Permission.DELETE_ID_PHOTOS in ROLE_PERMISSIONS[Role.ADMIN]
+    assert Permission.DELETE_ID_PHOTOS in ROLE_PERMISSIONS[Role.SUPER_ADMIN]
+    operation = create_app(test_config).openapi()["paths"]["/api/v1/admin/users/{user_id}/id-card"]
+    summary = operation["delete"]["summary"]
+    assert "(Super admin)" not in summary
+    assert summary.endswith("(Admins and Super admins)")

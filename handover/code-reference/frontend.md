@@ -465,7 +465,7 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | `ReviewPanel.tsx`           | One waiting student: name, both photos side by side (also on phones), access end date, Approve and Reject. The keys listen on the panel's own `<section>`; **A** commits after `shortcutUndo.ms` (5 s) behind an Undo toast, and flushes on unmount. Its decision bars carry `data-action-bar` (toasts rise above them). |
 | `RejectSheet.tsx`           | Reason (quick reasons fill the box with `reasonMessage(reason, allowReupload)`) and whether new photos are allowed; a 300-character counter. |
 | `BulkDecisionPanel.tsx`     | "Select several": approve many at once. There is no bulk reject.                 |
-| `ManagePanel.tsx`           | For students who are not waiting: change end date, revoke access, delete ID photos (Super admin). |
+| `ManagePanel.tsx`           | For students who are not waiting: change end date, revoke access, delete ID photos (Admins and Super admins). |
 | `ExpiryLine.tsx`            | "Access lasts until ..." with a change option.                                   |
 | `PreviousRejectionNote.tsx` | The earlier rejection reason for a student who re-applied.                       |
 | `IdPhoto.tsx`               | One photo with loading, retry and zoom (`IdZoomSheet`, `IdThumb`). Frames are portrait, the shape of the University ID card (54 x 85.6 mm), and turn landscape once a landscape photo loads. Also used by the Today booking panel. The photo's focus ring is drawn inside its frame (`outline-offset: -3px`), because the frames clip anything outside (24 Dec 2026). |
