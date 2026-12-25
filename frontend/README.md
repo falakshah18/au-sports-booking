@@ -53,13 +53,14 @@ write, so its `CORS_ORIGINS` setting must include `http://localhost:5173`.
 | `pnpm e2e:up`       | Builds and starts the Docker stack for the browser tests (own Compose project, own database).                                                                              |
 | `pnpm e2e`          | Playwright tests against that stack (`E2E_BASE_URL`, default `http://localhost:8080`).                                                                                     |
 | `pnpm e2e:down`     | Stops the stack and deletes its volumes.                                                                                                                                   |
-| `pnpm e2e:mocks`    | The `install-*` and `history-*` specs (install card, History, session ending on Book a court) on Android Chromium and iPhone WebKit against `pnpm dev:mocks` (no Docker).  |
+| `pnpm e2e:mocks`    | The `install-*`, `history-*`, `layout-*` and native date and time field specs on Android Chromium, iPhone WebKit and desktop Chromium, on `pnpm dev:mocks` (no Docker).    |
 | `pnpm brand:build`  | Regenerates the app icons in `src/assets/brand/` from the official mark in `scripts/brand/ahmedabad-university-mark.png` (ADR-020). Run it only after replacing that file. |
 
 CI (`.github/workflows/frontend.yml`) runs lint, typecheck, test, build, `check:dist` and
-`check:budget` on every change under `frontend/`. `.github/workflows/e2e.yml` runs the browser tests.
-`pnpm e2e:mocks` and the read-only live suite (`pnpm exec playwright test -c playwright.live.config.ts`,
-against `LIVE_URL`) are run by hand ([testing strategy](../docs/04-engineering/testing-strategy.md)).
+`check:budget` on every change under `frontend/`, and `pnpm e2e:mocks` (one job per project).
+`.github/workflows/e2e.yml` runs the browser tests against the Docker stack. The read-only live suite
+(`pnpm exec playwright test -c playwright.live.config.ts`, against `LIVE_URL`) is run by hand
+([testing strategy](../docs/04-engineering/testing-strategy.md)).
 
 ## Environment variables
 

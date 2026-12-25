@@ -58,7 +58,7 @@ frontend/
   e2e/                  Playwright specs, helpers, fixtures, stack.ts (start/stop the Docker stack)
   e2e-live/             read-only Playwright checks of the deployed site (playwright.live.config.ts, section 11)
   playwright.config.ts, playwright.mocks.config.ts, playwright.live.config.ts
-                        Docker stack; `pnpm e2e:mocks` (install and History specs on `pnpm dev:mocks`); the live site
+                        Docker stack; `pnpm e2e:mocks` (install, History, layout and native-field specs on `pnpm dev:mocks`); the live site
   src/
     main.tsx            entry: fonts, CSS, optional mock backend (dev), render, register service worker (prod)
     App.tsx             QueryClientProvider, ToastProvider, RouterProvider, UpdateNotifier
@@ -400,7 +400,7 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | File                                                      | What it does                                                          |
 | --------------------------------------------------------- | --------------------------------------------------------------------- |
 | `PhotosPage.tsx`                                          | Front and back ID photo tiles, consent tick, retention line, submit. No under-18 wording (every user is an adult, 21 Dec 2026). |
-| `IdPhotoTile.tsx`                                         | One photo picker with preview and error text. Shaped like the portrait University ID card (54 x 85.6 mm), so front and back sit side by side; while empty it shows a faint outline of that side. One `role="status"` stays mounted ("Front photo added."); after a pick focus goes to the tile's new button; the camera button and the 44px caption rows line up on both sides; no "Added" badge on a photo with an error (23 Dec 2026). |
+| `IdPhotoTile.tsx`                                         | One photo picker with preview and error text. Shaped like the portrait University ID card (54 x 85.6 mm), so front and back sit side by side; while empty it shows a faint outline of that side. One `role="status"` stays mounted ("Front photo added."); after a pick focus goes to the tile's new button; the camera button and the 44px caption rows line up on both sides; no "Added" badge on a photo with an error (23 Dec 2026). The caption row wraps, so at 200% text on a 320 px phone "Back" and "Barcode side" no longer make the page scroll sideways (25 Dec 2026). |
 | `PhotoTips.tsx`                                           | `PhotoTipsRow`: the "all four corners, readable, no glare" tips as a compact row above the tiles. |
 | `PendingPage.tsx`, `RejectedPage.tsx`, `ReverifyPage.tsx` | The three status pages, each set as one formal notice from the Sports Office (`Notice.tsx`). |
 | `Notice.tsx`                                              | The shared notice: `NoticeSheet` (white sheet, AU Red top rule, "Ahmedabad University · Sports Office" above a Playfair title), `NoticeRows` and `NoticeRow` (label and value rows), `NoticeQuote` (a quoted staff message). |
@@ -454,9 +454,9 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 
 | File                | What it does                                                          |
 | ------------------- | --------------------------------------------------------------------- |
-| `StaffHomePage.tsx` | Greeting, "Needs you now" cards, today's numbers, next hour's games.  |
+| `StaffHomePage.tsx` | Greeting, "Needs you now" cards, today's numbers, next hour's games. Since 25 Dec 2026 (200% text): "Right now" is a size container (`@container`), so the tiles take one column, two from 17rem and four from 37.5rem of room; the next hour's rows wrap (the court under the time, "Booked" under the court); the greeting breaks inside a word only when the word alone is wider than the screen. |
 | `TaskCard.tsx`      | One task: icon, one sentence, one button.                             |
-| `StatTile.tsx`      | One number with a label and subtitle.                                 |
+| `StatTile.tsx`      | One number with a label and subtitle. Never wider than its column (`min-w-0`, `break-words`, 25 Dec 2026). |
 | `homeCopy.ts`       | Greeting by IST hour, "waited long", "starts in", court list wording. |
 | `more/MorePage.tsx` | Mobile menu with one line under each item, plus Sign out.             |
 
@@ -562,15 +562,17 @@ clear of it (`max()` with their usual bottom spacing). Since 25 Dec 2026 (LB-1),
 the card never covers a page's primary action: the page marks it with
 `data-install-card-keep-clear` (`KEEP_CLEAR_ATTRIBUTE`; `LoginPage` marks the slot of Google's
 button), and where the card would cover it, at any scroll position, it does not show by itself or
-steps aside for the visit (`onCovers`). Asked for ("Install the app"), it always opens and stays.
+steps aside for the visit (`onCovers`). Asked for ("Install the app"), it always opens and stays;
+if its code failed to load earlier, the tap tries once more (25 Dec 2026).
 
 | File                    | What it does                                                                                |
 | ----------------------- | ------------------------------------------------------------------------------------------- |
-| `installPrompt.ts`      | Keeps the browser's `beforeinstallprompt` event (imported early by `main.tsx`, before any page loads) and `appinstalled`. `promptInstall()` opens the browser's install dialog from the tap (the event works once; a second tap gets `unavailable`; a rejected `prompt()` never throws). `useInstallPrompt`, `useInstallGuide`, `requestInstallSheet` (the sign-in footer on an iPhone). `useAppInstalled`: running installed, an install reported or remembered, or `checkInstalledRelatedApps()` (`navigator.getInstalledRelatedApps()` on Chrome and Edge; the manifest lists the app itself under `related_applications`). A new `beforeinstallprompt` forgets a remembered install. `markInstallCardUnavailable` and `isInstallCardUnavailable` (25 Dec 2026, FRONTEND-15): the card's code could not load, so the card is not tried again by itself for the rest of the page's life. |
+| `installPrompt.ts`      | Keeps the browser's `beforeinstallprompt` event (imported early by `main.tsx`, before any page loads) and `appinstalled`. `promptInstall()` opens the browser's install dialog from the tap (the event works once; a second tap gets `unavailable`; a rejected `prompt()` never throws). `useInstallPrompt`, `useInstallGuide`, `requestInstallSheet` (the sign-in footer on an iPhone). `useAppInstalled`: running installed, an install reported or remembered, or `checkInstalledRelatedApps()` (`navigator.getInstalledRelatedApps()` on Chrome and Edge; the manifest lists the app itself under `related_applications`). A new `beforeinstallprompt` forgets a remembered install. `markInstallCardUnavailable` and `isInstallCardUnavailable` (25 Dec 2026, FRONTEND-15): the card's code could not load, so the card is not tried again by itself for the rest of the page's life. Both are kept in the store's state (`cardUnavailable`), with `cardAttempt`, the number of the current try at loading the card's code. `requestInstallSheet` while `cardUnavailable` is set clears it and starts the next try (QA 25 Dec 2026: the tap did nothing). `loadInstallCardAfreshForTests` (tests only): the next card loads its code afresh, as on a new page. |
 | `keepClear.ts`          | `KEEP_CLEAR_ATTRIBUTE` (`data-install-card-keep-clear`), `boxAtTop` (an element's box with every scrolling box around it at 0), `wouldCover` (a card fixed to the bottom covers the action unless the action ends above the space the card keeps free, or the two sit side by side) and `coversKeepClear` (any marked action that is drawn). Scrolling only moves the page up, so measuring with the page at the top covers every scroll position (LB-1, 25 Dec 2026). |
 | `platform.ts`           | `detectPlatform` (iOS incl. iPadOS with a Mac user agent and touch, Android, desktop; Safari, Chrome, Edge, Firefox, Samsung Internet, Opera, in-app browsers such as Instagram, Facebook, WhatsApp and Android WebViews) from words in the user agent, never version numbers. `installGuideFor` picks the written steps; `isRunningInstalled` (display-mode standalone, fullscreen, minimal-ui or window-controls-overlay, `navigator.standalone`, an `android-app://` referrer). |
 | `installMemory.ts`      | `localStorage` `install-app-installed` ("1": the app is installed, so the browser stops asking) and `sessionStorage` `install-prompt-shown-this-session` ("1": shown once after sign-in). Memory for the visit when storage is blocked or full; only "1" counts. iOS limitation: a home-screen app's storage is separate from Safari's, so Safari cannot know. |
-| `InstallSheet.tsx`      | When to show it: on `/login` every visit (the ✕ hides it until the page is opened again) and once per browser session on `/book` or `/admin`; never on other pages, never in the installed app or once installed is known, after the 4 s delay, not while a modal sheet is open (`[aria-modal="true"]`, for example booking a court) and not while a toast is on screen (`useToastsShowing`, for example "A new version of the app is ready"). It steps aside and comes back when those close. Its state is keyed to the page, so each visit to a page starts afresh. Shown by itself, it passes the panel `onCovers`, which steps it aside for the visit (`steppedAside`; it does not come back); asked for, it passes none. After sign-in the session's one ask is used up only once the panel has really appeared (`onShown`). `PanelBoundary` catches a panel whose lazy code fails to load: the page carries on without the card, never the root error page, and `markInstallCardUnavailable` stops a new try (FRONTEND-15). |
+| `InstallSheet.tsx`      | When to show it: on `/login` every visit (the ✕ hides it until the page is opened again) and once per browser session on `/book` or `/admin`; never on other pages, never in the installed app or once installed is known, after the 4 s delay, not while a modal sheet is open (`[aria-modal="true"]`, for example booking a court) and not while a toast is on screen (`useToastsShowing`, for example "A new version of the app is ready"). It steps aside and comes back when those close. Its state is keyed to the page, so each visit to a page starts afresh. Shown by itself, it passes the panel `onCovers`, which steps it aside for the visit (`steppedAside`; it does not come back); asked for, it passes none. After sign-in the session's one ask is used up only once the panel has really appeared (`onShown`). `PanelBoundary` catches a panel whose lazy code fails to load: the page carries on without the card, never the root error page, and `markInstallCardUnavailable` stops a new try (FRONTEND-15). Since 25 Dec 2026 the code loads once per try (`cardAttempt`; one `PanelBoundary` per try, keyed to it): a failed load stays failed, so a new try loads the file afresh, and within a try a card that has loaded shows at once on the next page. A card that shows by itself never tries again. When a try that "Install the app" started fails, it shows the toast "Couldn't load the install steps. Check your connection and try again." (`INSTALL_CARD_FAILED_TEXT`; one toast however often it is tapped, kept until dismissed); the toast is dismissed when the card loads. |
+| `loadInstallSheetPanel.ts` | `loadInstallSheetPanel()`: the dynamic `import('./InstallSheetPanel')` for the card's code. A module of its own so tests can make the load fail and then work (25 Dec 2026). |
 | `InstallSheetPanel.tsx` | The card, lazy-loaded only when it shows: fixed at the bottom, 28px corners, a hairline border and a soft shadow, a pill Install button (it sets `--radius-au` for the Buttons inside), no app icon. "Install the app" and one 13px line. Browsers with the install API: "Book faster from your home screen.", **Install** and a round ✕ ("Close", 44px) on the same row, about 74px tall. Otherwise one line with inline icons and at most one short hint, and the ✕ (about 94px). The card is a CSS size container (`@container`): narrower than 18rem (320px at 130% text, 200% text) Install takes a row of its own under the text. Variants: Safari on iPhone and iPad ("Tap Share, then Add to Home Screen." and "No Share button? Tap ··· first."), Chrome and Edge on iOS (Share in the address bar), Firefox, Opera and in-app browsers on iOS (open the page in Safari), in-app browsers on Android (open it in Chrome), Firefox on Android (menu, Install, Add automatically). `useReservedSpace` writes `--install-card-space` (layout sizes, so the slide-in does not change it; `ResizeObserver` and window resizes) and removes it on close; since 25 Dec 2026 it also watches each marked primary action and every box around it, and a `MutationObserver` catches an action added or marked after the card (the sign-in page can render behind a slow `GET /me`, FRONTEND-0). Each measurement runs `coversKeepClear`; a card shown by itself that would cover the action calls `onCovers`, inside `flushSync` when the check came from the browser (an observer or `resize`), so it is gone before the next paint (FRONTEND-2). A non-modal dialog (`aria-modal="false"`): shown by itself it takes no focus; asked for with "Install the app" in the sign-in footer it takes focus (`takeFocus`, 24 Dec 2026). Escape closes it; if focus was inside, it goes back to where it came from (the footer button, which focuses itself as it is pressed, so also after a tap in Safari), else to the page heading, without scrolling (24 Dec 2026); safe-area aware, logical sides (mirrors right to left), scrolls inside itself at 200% text. |
 
 Tests: `src/features/install/*.test.ts(x)` (user-agent table, standalone, the memory with blocked
@@ -580,10 +582,13 @@ Chromium and WebKit, and `e2e/install-footer-focus.spec.ts` (WebKit: the card as
 footer takes focus and gives it back). Since 25 Dec 2026: `keepClear.test.ts`,
 `InstallSheet.keepClear.test.tsx` (sideways, 200% text, a button below the screen, turning the
 phone, larger text, a button that turns up after the card, gone before the browser paints) and
-`InstallSheet.chunkFails.test.tsx` (the card's code fails to load); `e2e/install-keep-clear.spec.ts`
+`InstallSheet.chunkFails.test.tsx` (the card's code fails to load), `InstallSheet.retry.test.tsx`
+(each tap on "Install the app" tries again; the message when it still fails, gone once the card
+loads); `e2e/install-keep-clear.spec.ts`
 (the card never covers the marked slot at any scroll position, at 734 x 343 to 1280 x 800, 130% and
-200% text, turning the phone) and `e2e/install-login-footer-room.spec.ts` (WebKit: the footer scrolls
-clear of the card). Other Playwright specs start as a visitor who already has the app
+200% text, turning the phone), `e2e/install-login-footer-room.spec.ts` (WebKit: the footer scrolls
+clear of the card) and `e2e/install-card-retry.spec.ts` (WebKit, `pnpm e2e:mocks` only: the app's
+mock worker refuses the card's file as an offline browser would, and a tap loads it afresh). Other Playwright specs start as a visitor who already has the app
 (`e2e/helpers/test.ts`), so the popup never covers what they click.
 
 ## 7. Shared code
@@ -615,7 +620,10 @@ Import from `@/components/ui`. Components: `Avatar`, `Banner`, `Button` and `But
 `SurfaceContext` / `useSurface` (`'native'` gives `Banner`, `EmptyState` and `Skeleton` the AU Native
 look; the student and staff shells both provide it).
 The kit's rules: every icon-only button has a label, tap targets are at least 44 px, colour is never
-the only cue. `Button` with `loading` stays focusable (`aria-disabled` and `aria-busy`, never the
+the only cue. Since 25 Dec 2026 (200% text on a 320 px phone): `PageHeader`'s title breaks a long
+word rather than widen the page (`wrap-anywhere`), and every `Skeleton` block is at most its
+column's width (`max-w-full`; a `w-40` placeholder had made the loading Book page 360 px wide).
+`Button` with `loading` stays focusable (`aria-disabled` and `aria-busy`, never the
 `disabled` attribute, so focus is not thrown to `<body>`) and ignores clicks and form submits; a
 button that passes `loading` at all also ignores a second tap until `loading` has come on and gone
 off, or for `LATCH_MS` (300 ms) if it never comes on, or until a field is edited, or until it
@@ -668,6 +676,12 @@ ground (`paper`, `#faf8f5`) and 6 px corners (`rounded-au`). Fonts: Playfair Dis
 and greetings, Source Sans 3 for the rest; `font-au-body` is used on the reading pages and, since
 23 Dec 2026, is the body font itself (`--font-au-body: var(--font-sans)`; it was Roboto 400, loaded
 only there, from 21 to 23 Dec 2026).
+The focus ring (3 px blue, 2 px offset) is set once in `index.css` on `:focus-visible`. Since
+25 Dec 2026 (F-10) one more rule draws the same ring on `:focus-within` for every native `date`,
+`time`, `datetime-local`, `month` and `week` input: while some of their parts have focus (Chrome's
+AM/PM, a date's calendar button) the field matches neither `:focus` nor `:focus-visible`. Pages add
+no ring of their own; the per-page `NATIVE_FIELD_FOCUS` and `DATE_FOCUS` classes were removed.
+`src/styles/nativeFieldFocus.test.ts` keeps it that way.
 `src/styles/contrast.test.ts` checks the token pairs for contrast.
 
 ## 8. Mock mode
@@ -788,7 +802,7 @@ From `frontend/package.json`. Run with `pnpm <name>`.
 | `test`         | `vitest run`                          | Unit and page tests once.                                                       |
 | `test:watch`   | `vitest`                              | The same, watching files.                                                       |
 | `e2e`          | `playwright test`                     | Browser tests against the Docker stack.                                         |
-| `e2e:mocks`    | `playwright test -c playwright.mocks.config.ts` | The `install-*` and `history-*` specs (`install-popup`, `install-footer-focus`, `install-keep-clear`, `install-login-footer-room`, `history-table-wrap`, `history-book-back`, `history-session-ends-on-book`) against `pnpm dev:mocks` (no Docker): an Android phone (Chromium) and an iPhone 16 (WebKit). Starts the dev server unless one runs on 5173. |
+| `e2e:mocks`    | `playwright test -c playwright.mocks.config.ts` | The specs written for the mock backend, against `pnpm dev:mocks` (no Docker): the `install-*`, `history-*` and `layout-*` specs (`install-popup`, `install-footer-focus`, `install-keep-clear`, `install-login-footer-room`, `install-card-retry`, `history-table-wrap`, `history-book-back`, `history-session-ends-on-book`, `layout-text-zoom`, `layout-toast-room`) on an Android phone (Chromium, Pixel 7) and an iPhone 16 (WebKit), and `super-admin-native-fields` on the iPhone and desktop Chromium (1366 x 768). Starts the dev server unless one runs at `E2E_BASE_URL` (default port 5173). CI runs it, one job per project (section 11). |
 | `e2e:up`       | `node e2e/stack.ts up`                | `docker compose up -d --build --wait` for the e2e stack, clock moved back to at most noon IST. |
 | `e2e:down`     | `node e2e/stack.ts down`              | `docker compose down -v` for the e2e stack.                                     |
 | `format`       | `prettier --write .`                  | Format all files.                                                               |
@@ -840,21 +854,31 @@ Specs in `e2e/`: `a11y` (axe on every route, role and state), `sign-in-google-sc
 `pwa-service-worker`, `university-name` (since 25 Dec 2026 also the names of downloaded files),
 `super-admin-native-fields` (25 Dec 2026: the native time and date fields at 200% text and their
 focus ring), `install-popup`, `install-footer-focus`, `install-keep-clear` and
-`install-login-footer-room` (all four also run without the stack: `pnpm e2e:mocks`), and
-`history-table-wrap`, `history-book-back` and `history-session-ends-on-book` (only with
-`pnpm e2e:mocks`: no Docker project matches them). `layout-text-zoom` and `layout-toast-room`
-(25 Dec 2026: 200% text on phones, room under toasts) need mock personas and are written for
-`pnpm e2e:mocks`. Helpers are in `e2e/helpers/` (API, auth,
+`install-login-footer-room` (all four, and `super-admin-native-fields`, also run without the
+stack: `pnpm e2e:mocks`), and `history-table-wrap`, `history-book-back`,
+`history-session-ends-on-book`, `install-card-retry`, `layout-text-zoom` and `layout-toast-room`
+(only with `pnpm e2e:mocks`: no Docker project matches the `history-*` and `layout-*` specs, and
+`install-card-retry` skips itself elsewhere, as it needs the app's mock worker; 25 Dec 2026: 200%
+text on phones, room under toasts, the card's code loaded afresh). Helpers are in `e2e/helpers/` (API, auth,
 fixtures, mail catcher, outbox, axe). `e2e/fixtures/` holds two sample ID photos.
 
-`pnpm e2e:mocks` (`playwright.mocks.config.ts`, which matches `install-*` and `history-*` specs) runs
+`pnpm e2e:mocks` (`playwright.mocks.config.ts`) runs
 `install-popup`, `install-footer-focus` (WebKit only), `install-keep-clear` (LB-1: the card never
 covers the marked sign-in slot), `install-login-footer-room` (WebKit: the footer scrolls clear of
-the card), `history-table-wrap`, `history-book-back` (Book a court and Back: the Book tab on
-"You're in!", a reload with the Invite sheet open) and `history-session-ends-on-book` (F-01 and
-F-07: the session ends with the confirm sheet open) against `pnpm dev:mocks`: `android-chromium`
-(Pixel 7) and `iphone-webkit` (iPhone 16), one worker; the popup's signed-in cases (student home,
-staff page) and the History specs run only there.
+the card), `install-card-retry` (WebKit: a tap loads the card's code afresh after a failed load),
+`history-table-wrap`, `history-book-back` (Book a court and Back: the Book tab on
+"You're in!", a reload with the Invite sheet open), `history-session-ends-on-book` (F-01 and
+F-07: the session ends with the confirm sheet open), `layout-text-zoom` (F-06: the whole page at
+200% text, once loaded, with no exceptions) and `layout-toast-room` against `pnpm dev:mocks` on
+`android-chromium` (Pixel 7) and `iphone-webkit` (iPhone 16), plus `super-admin-native-fields` on
+`iphone-webkit` (200% text) and `desktop-chromium` (1366 x 768: the focus ring on every part of
+Block courts', Booking rules' and, since 25 Dec 2026, Activity log's date and time fields). One
+worker; one retry in CI, none locally. The popup's signed-in cases (student home, staff page), the
+History specs and the layout specs run only there. Every spec written for the mock backend (it
+reads `E2E_MOCKS` or names `pnpm e2e:mocks`) must be matched by a project:
+`e2e/mocksConfig.test.ts` (Vitest) checks that, and that the CI job is in place. Since
+25 Dec 2026 CI runs it in `frontend.yml`, one job per project ("Playwright, mock backend
+(<project>)", stopped after 30 minutes); the Playwright report is uploaded when a job fails.
 
 ### Live site checks (`e2e-live/`)
 
@@ -883,7 +907,7 @@ playwright.live.config.ts`; the rules and every project are in
 | ------------------------------------------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | Lint, typecheck, Vitest, build, `check:dist`, `check:budget`, no developer sign-in in `dist/` | section 10                                 | `.github/workflows/frontend.yml` (changes under `frontend/`, on pull requests and pushes to `main`) |
 | Playwright                                                                     | `pnpm e2e:up`, `pnpm e2e`, `pnpm e2e:down` | `.github/workflows/e2e.yml` (every pull request and push to `main`)                            |
-| The `install-*` and `history-*` specs without Docker                           | `pnpm e2e:mocks`                           | none (run by hand)                                                                             |
+| The mock-backend specs without Docker                                          | `pnpm e2e:mocks`                           | `.github/workflows/frontend.yml`, `Playwright, mock backend (<project>)` (same triggers)        |
 | Live site, read-only, cross-browser                                            | `pnpm exec playwright test -c playwright.live.config.ts` | none (run by hand)                                                               |
 
 `format:check` is not run by `frontend.yml` or `e2e.yml`.
