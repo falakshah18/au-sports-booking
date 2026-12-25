@@ -4,11 +4,13 @@ name: deploy
 # What it does, the one-time setup and how to roll back: docs/07-operations/ci-cd.md.
 #
 # Trigger: the E2E workflow finished on a push to main. E2E and security have no `paths` filter,
-# so they run for every push; backend, Frontend and backend-soak do (a docs-only push skips them).
-# The `gate` job therefore does not trust the trigger alone: it waits until every workflow that
-# exists for the commit has finished and requires each one to have passed. One failed test, scan
-# or build means no deploy. Only the head of main is ever deployed. The logic is in
-# .github/scripts/deploy-gate.sh (tests: test-deploy-gate.sh).
+# so they run for every push; backend, Frontend, backend-soak and deploy-tools do (a docs-only
+# push skips them, and its code is what they last tested on an earlier commit). The `gate` job
+# therefore does not trust the trigger alone: for every workflow that runs on pushes to main, it
+# waits for the newest run on the commit, or on the nearest earlier commit for a workflow that
+# skipped it, and requires it to have passed. One failed test, scan or build means no deploy. Only
+# the head of main is ever deployed. The logic is in .github/scripts/deploy-gate.sh (tests:
+# test-deploy-gate.sh).
 #
 # The deploy runs deploy/gcp/deploy.sh, the same script a person runs by hand. It signs in to
 # Google Cloud with Workload Identity Federation (no stored key) and takes its non-secret settings
@@ -65,8 +67,8 @@ jobs:
       group: deploy-gate-${{ github.run_id }}
       cancel-in-progress: false
     permissions:
-      contents: read # the head of main, and the gate scripts
-      actions: read # the workflow runs of the commit
+      contents: read # the head of main and the commits before it, and the gate scripts
+      actions: read # the push runs on main, and the list of workflows
       checks: read # the check runs of the commit
       statuses: read # the combined commit status
     outputs:
@@ -117,8 +119,9 @@ jobs:
     # (image built, migrations run, api not yet updated) is worse than a late one. GitHub keeps
     # one waiting job per group, so a newer waiting deploy replaces an older one. Only a gate that
     # found its commit at the head of main gets here, so the newer one is for the same or a newer
-    # commit. The exception is re-running only this job of an old run: it deploys nothing and
-    # can replace the newest commit's waiting deploy (ci-cd.md, Limits: start a manual run).
+    # commit. The exception is re-running only this job of an old run: it deploys nothing (and
+    # fails) and can replace the newest commit's waiting deploy (ci-cd.md, Limits: start a
+    # manual run).
     # The second branch of the group is only a guard: a deploy job that is skipped (gate refused
     # or stood down) gets a group of its own, so it can never touch deploy-production.
     concurrency:
@@ -152,11 +155,12 @@ jobs:
           ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
 
-      # This job may have waited in deploy-production behind another deploy, or be a late
-      # "Re-run failed jobs" with the gate's old answer. If main has moved on, it deploys nothing
-      # (and is not red): the newer commit's own run deploys that one. It never deploys a commit
-      # other than the one its gate checked, so an approval always covers the commit it shows.
-      # Every later step runs only when this says current=true.
+      # This job may have waited in deploy-production behind another deploy or for approval, or be
+      # a late "Re-run failed jobs" with the gate's old answer. If main has moved on, it deploys
+      # nothing and fails: a green job here would make GitHub record a successful production
+      # deployment of a commit that was never deployed. The newer commit's own run deploys that
+      # one. It never deploys a commit other than the one its gate checked, so an approval always
+      # covers the commit it shows. Every later step runs only when this says current=true.
       - name: Check the commit is still the head of main
         id: head
         env:

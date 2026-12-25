@@ -22,7 +22,9 @@ Merging to `main` deploys by itself once every check for that commit has passed.
 
 An emergency deploy that does not wait for the tests (Run workflow with "Skip the wait for tests") works only for the repository owner and the logins in `.github/scripts/skip-gate-users.txt`, needs a typed reason, and is recorded on the run ([ci-cd.md → Run a deploy by hand](../docs/07-operations/ci-cd.md#run-a-deploy-by-hand)). Add required reviewers to the `production` environment and tick "Prevent self-review", so no deploy goes out on one person's say (without that box, whoever started a run can approve it).
 
-If a `deploy` run shows cancelled and the newest commit on `main` is not live, start a manual run: Actions > deploy > Run workflow, branch `main` ([ci-cd.md → Limits](../docs/07-operations/ci-cd.md#how-the-deploy-gate-works)).
+If a `deploy` run shows cancelled, or failed with "Nothing deployed: … is no longer the head of main" (a newer commit landed; that run deployed nothing, by design), and the newest commit on `main` is not live, start a manual run: Actions > deploy > Run workflow, branch `main` ([ci-cd.md → Limits](../docs/07-operations/ci-cd.md#how-the-deploy-gate-works)).
+
+If the gate fails on an earlier commit's run ("… on the earlier commit …": `backend`, `Frontend`, `backend-soak` or `deploy-tools` failed there, and later commits that did not touch their paths ship that code), fix it with a push that touches those paths, or re-run that failed run if it was a flake and then start a manual run.
 
 After a release: sign-in page loads, `/api/v1/health` answers 200, and the health response sends `Cache-Control: no-store`. For a wider check, run the read-only live suite from `frontend/`: `pnpm exec playwright test -c playwright.live.config.ts` (add `--workers=1` on a slow machine; [testing-strategy.md](../docs/04-engineering/testing-strategy.md#live-cross-browser-suite-frontende2e-live-22-dec-2026)).
 
