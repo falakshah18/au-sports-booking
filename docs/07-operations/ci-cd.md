@@ -2,7 +2,7 @@
 
 How code is checked on GitHub and how it reaches production. The deploy itself is `deploy/gcp/deploy.sh`; the Google Cloud side is described in [deploy/gcp/README.md](../../deploy/gcp/README.md). Repository: `falakshah18/au-sports-booking`. Written 20 Dec 2026.
 
-Not verified: the deploy workflow and `deploy/gcp/setup-github-deploy.sh` were checked with `actionlint` and `shellcheck` and against the GitHub API, but have not run against the live Google Cloud project (needs gcloud access and the one-time setup below). Expect to fix a missing permission on the first run; the error message names it. The supply-chain hardening of 25 Dec 2026 (Firebase CLI from a lockfile before sign-in, the stricter `skip_gate`, digest-pinned CI images, no persisted checkout token, Dependabot cooldown) was checked with actionlint 1.7.12, zizmor 1.33.1 and the regression scripts in `.github/scripts/`; its first real run is the next push to `main` and the next deploy.
+Not verified: the deploy workflow and `deploy/gcp/setup-github-deploy.sh` were checked with `actionlint` and `shellcheck` and against the GitHub API, but have not run against the live Google Cloud project (needs gcloud access and the one-time setup below). Expect to fix a missing permission on the first run; the error message names it. The supply-chain hardening of 25 Dec 2026 (Firebase CLI from a lockfile before sign-in, the stricter `skip_gate`, digest-pinned CI images, no persisted checkout token, Dependabot cooldown) was checked with actionlint 1.7.12, zizmor 1.33.1 and the regression scripts in `.github/scripts/`. The follow-up the same day (the gate moved into `deploy-gate.sh` with tests, concurrency on the deploy job only, the skip list in a file, the Firebase CLI no longer run during its install) was checked with actionlint 1.7.12, shellcheck and the regression scripts, but not with zizmor (the `security` job runs it on the pull request). The first real run of both is the next push to `main` and the next deploy.
 
 ## Workflows
 
@@ -30,16 +30,17 @@ Because `backend.yml`, `frontend.yml` and `backend-soak.yml` have `paths` filter
    - Any run or check that finished with a result other than `success`, `skipped` or `neutral` fails the gate: nothing is deployed.
    - Anything still queued or running makes it wait.
    - `E2E` and `security` must exist for the commit. A commit they have not run on is treated as untested, not as passed.
-   - Before all of that, and again once everything has passed, it compares the commit with the current head of `main`. If `main` has moved on, this run exits without deploying: the newer commit has its own run, and deploying the older one would put old code live.
-2. **`deploy`** runs only if the gate passed. It checks out that exact commit and checks again that it is still the head of `main` (so "Re-run failed jobs" on an old run never puts older code live). It writes `deploy/gcp/production.env` from repository variables and installs the Firebase CLI from `.github/deploy-tools/package-lock.json` with install scripts off. Only then does it sign in to Google Cloud and run `./deploy/gcp/deploy.sh`: build the image with Cloud Build, run the `migrate` job, deploy the `api` service, update and run the `worker-tick` scheduler job, build the SPA and deploy Firebase Hosting, then the smoke test (`GET /api/v1/health` must answer 200).
+   - Before all of that, and after every poll, it compares the commit with the current head of `main`. As soon as `main` has moved on, this run stops without deploying and without failing, even if a newer push has cancelled one of this commit's checks (backend, Frontend, security and deploy-tools cancel the older commit's runs on `main`): the newer commit has its own run, and deploying the older one would put old code live.
+   - The logic is in `.github/scripts/deploy-gate.sh`, with regression tests in `test-deploy-gate.sh` (a fake GitHub API).
+2. **`deploy`** runs only if the gate passed. It joins the concurrency group `deploy-production` and waits there while another run's deploy is running. Once it holds the group it checks out that exact commit and checks again that it is still the head of `main`. If not (main moved on while it waited, or it is a late "Re-run failed jobs"), it deploys nothing and says so in its summary; the run is not red. It never deploys a commit other than the one its gate checked, so an approval on the `production` environment always covers the commit the run shows. Then it writes `deploy/gcp/production.env` from repository variables and installs the Firebase CLI from `.github/deploy-tools/package-lock.json` with install scripts off. Only then does it sign in to Google Cloud and run `./deploy/gcp/deploy.sh`: build the image with Cloud Build, run the `migrate` job, deploy the `api` service, update and run the `worker-tick` scheduler job, build the SPA and deploy Firebase Hosting, then the smoke test (`GET /api/v1/health` must answer 200).
 
 Safeguards:
 
-- **Environment `production`.** The deploy job runs in a GitHub environment of that name, so reviewers and a branch restriction can be added in the repository settings.
+- **Environment `production`.** The deploy job runs in a GitHub environment of that name, so reviewers and a branch restriction can be added in the repository settings. Google Cloud accepts only tokens from jobs in that environment (next point), so no workflow change can deploy without passing its reviewers.
 - **No stored key.** Google Cloud sign-in uses Workload Identity Federation. The pool accepts a token only from this repository, the `main` branch and the `production` environment (`deploy/gcp/setup-github-deploy.sh`).
-- **Never two at once, never cancelled.** All runs share the concurrency group `deploy-production` with `cancel-in-progress: false`. A run that is waiting is replaced by a newer waiting run; a running deploy is always allowed to finish.
+- **Never two at once, never cancelled.** Only the deploy job is in the concurrency group `deploy-production`, with `cancel-in-progress: false`: a running deploy is always allowed to finish. Gates of different runs wait side by side (each has a group of its own), so a gate that waits up to 40 minutes holds nothing up. GitHub keeps one waiting job per group, so a waiting deploy job is replaced by a newer one; only a gate that found its commit at the head of `main` gets that far, so the newer one is for the same or a newer commit (one exception under Limits). A gate that refuses a skip, fails or stands down never reaches the group, so it cannot cancel another run's waiting deploy.
 - **Least privilege.** The workflow has `contents: read`; only the deploy job also has `id-token: write`. Third-party actions are pinned to commit SHAs.
-- **Nothing installed while signed in.** The Firebase CLI and its ~580 dependencies come from a committed lockfile (each tarball checked against its sha512) with every install script off, and are installed before the Google Cloud sign-in step. Before 25 Dec 2026 the job ran `npm install --global firebase-tools@16.0.1` after signing in, resolving the dependencies fresh with install scripts on.
+- **Firebase CLI pinned, verified and installed without scripts.** The CLI and its ~580 dependencies come from a committed lockfile (each tarball checked against its sha512), are installed with every install script off before the Google Cloud sign-in step, so no install script runs and the credential file does not exist yet, and are not run during the install (the version is read from package metadata). Before 25 Dec 2026 the job ran `npm install --global firebase-tools@16.0.1` after signing in, resolving the dependencies fresh with install scripts on. This is not isolation from the deploy credential: the deploy job has `id-token: write`, so code in any of its steps could ask GitHub for a token that the Workload Identity provider accepts, and `deploy.sh` runs this same CLI (`firebase deploy`), the frontend's `pnpm install` and the Vite build after the sign-in (Limits). The protection is that the code is pinned, lockfile-verified and owned in CODEOWNERS (`.github/deploy-tools/`).
 - **No token left in the checkout.** Every `actions/checkout` sets `persist-credentials: false`: no job pushes, so none needs the token in `.git/config`.
 - **Secrets are not in GitHub.** The database URLs, `JWT_SECRET` and the SMTP password stay in Google Secret Manager; `deploy.sh` passes Cloud Run only their names. GitHub holds only non-secret repository variables.
 - **Every push to `main` redeploys,** including a docs-only one: the image is rebuilt, the (idempotent) migrations run again and the site is republished.
@@ -47,9 +48,11 @@ Safeguards:
 Limits to know about:
 
 - A migration runs before the new api starts, and a deploy does not undo it. A failed deploy after the migration step leaves the database one step ahead of the old api.
-- If E2E passes but another check fails or is cancelled (a security job, or the backend `test` job stopped by its time limit) and is later re-run green, nothing redeploys by itself (the trigger was E2E). Re-run that commit's `deploy` run, or start a manual run. This happened on 22 Dec 2026: the backend `test` job on the push for #335 ran past its old 15-minute limit; the re-run passed in 12 minutes and the deploy was re-run by hand. The limit is now 25 minutes.
+- If E2E passes but another check fails or is cancelled while its commit is still the head of `main` (a security job, or the backend `test` job stopped by its time limit) and is later re-run green, nothing redeploys by itself (the trigger was E2E). Start a manual run (Actions > deploy > Run workflow, branch `main`), or "Re-run all jobs" on that commit's `deploy` run while it is still the head. This happened on 22 Dec 2026: the backend `test` job on the push for #335 ran past its old 15-minute limit; the re-run passed in 12 minutes and the deploy was re-run by hand. The limit is now 25 minutes.
+- Re-running only the `deploy` job of an older run ("Re-run failed jobs" after a failed deploy, or "Re-run job") deploys nothing once its commit is no longer the head of `main`. If, at that moment, the newest commit's deploy job was waiting behind a running deploy, GitHub cancels that waiting job, because a group keeps only one. The newest commit then shows a cancelled `deploy` run and is not deployed until the next push. Recovery: start a manual run from `main`. To redeploy, prefer a manual run to re-running an old run's deploy job; re-running a failed deploy is fine while its commit is still the head.
+- A deploy job that is waiting behind a running deploy can be replaced by one queued later, again because a group keeps only one waiting job. For a normal run this is harmless: the later one is for the same or a newer commit. A `skip_gate` run caught this way shows as cancelled; start it again.
 - The SPA is still built inside `deploy.sh`, after the sign-in: `pnpm install --frozen-lockfile` (lockfile and integrity checked; only `msw` may run a build script) and the Vite build run frontend packages while the Google credential exists. Moving the build before the sign-in needs a change to `deploy.sh`.
-- Code in this repository can only make skipping the gate harder; a person with write access can still change `deploy.yml` on `main`. Required reviewers on the `production` environment (one-time setup, step 2) are what make every deploy, skipped gate or not, wait for a second person.
+- Code in this repository can only make skipping the gate harder. While `main` has no branch protection, anyone who can push to `main` can change `deploy.yml`, the gate scripts or `.github/scripts/skip-gate-users.txt` themselves. The real protection is required reviewers with "Prevent self-review" on the `production` environment (one-time setup, step 2): only the repository owner can change environment settings (an admin under an organisation), Google Cloud accepts only tokens from jobs in that environment, and with self-review prevented the person who started or re-ran a run cannot approve it. Add branch protection with code-owner review on `main` (step 4) so that what a reviewer approves has itself been reviewed.
 
 ## One-time setup
 
@@ -65,13 +68,22 @@ gcloud auth login
 
 It creates the Workload Identity pool `github`, the provider `github-actions` (restricted to the repository, `main` and the `production` environment) and the service account `github-deploy`, grants the roles listed at the top of the script, and prints the two variable values for step 3. It can be run again safely. If a Cloud Build source bucket does not exist yet, it says so: run `./deploy/gcp/deploy.sh --only backend` once by hand, then run the script again.
 
-**2. GitHub environment.** Settings > Environments > New environment, name `production`. Under Deployment branches choose Selected branches and add `main`. To have a person approve every deploy, tick Required reviewers and add them (recommended: it is the only setting that also stops a deploy with the gate skipped, or a re-run, from going out on one person's say). The same from the command line (replace the reviewer id; `gh api users/<login> --jq .id` gives it):
+**2. GitHub environment.** Settings > Environments > New environment, name `production` (only the repository owner can do this on a personal repository; an admin under an organisation). Under Deployment branches choose Selected branches and add `main`. To have a second person approve every deploy, tick Required reviewers, add at least two people, and tick **Prevent self-review**. Without that box, GitHub lets whoever started a run approve it themselves, so the owner could skip the gate and approve their own deploy. With it, someone other than the person who started or re-ran the run must approve, which is why two reviewers are needed. Recommended: it is the only setting that also stops a deploy with the gate skipped, or a re-run, from going out on one person's say. Required reviewers are free on a public repository. The same from the command line (put each reviewer's numeric id in `reviewers`; `gh api users/<login> --jq .id` gives it):
 
 ```bash
 gh api --method PUT repos/<owner>/<repo>/environments/production --input - <<'JSON'
-{ "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }
+{
+  "prevent_self_review": true,
+  "reviewers": [
+    { "type": "User", "id": 1111111 },
+    { "type": "User", "id": 2222222 }
+  ],
+  "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true }
+}
 JSON
 gh api --method POST repos/<owner>/<repo>/environments/production/deployment-branch-policies -f name=main
+# Check: prints the reviewers and "prevent_self_review": true
+gh api repos/<owner>/<repo>/environments/production --jq '.protection_rules'
 ```
 
 **3. Repository variables.** Settings > Secrets and variables > Actions > Variables (not Secrets: none of these is secret). Use the same values as `deploy/gcp/production.env`:
@@ -90,9 +102,9 @@ gh variable set SUPER_ADMIN_PERSONAL_DOMAINS   --repo <owner>/<repo> --body 'gma
 gh variable set EMAIL_DAILY_LIMIT              --repo <owner>/<repo> --body '1500'
 # Optional. 'true' switches on the campus check for student bookings (ADR-021); unset means off.
 gh variable set GEOFENCE_ENABLED             --repo <owner>/<repo> --body 'true'
-# Optional. Logins besides the repository owner who may skip the test gate (comma separated).
-gh variable set DEPLOY_SKIP_GATE_USERS       --repo <owner>/<repo> --body '<login>,<login>'
 ```
+
+Who besides the repository owner may skip the test gate is not a variable: it is the file `.github/scripts/skip-gate-users.txt` (see Run a deploy by hand). The repository variable `DEPLOY_SKIP_GATE_USERS` was used until 25 Dec 2026 and is no longer read; if it is set, delete it: `gh variable delete DEPLOY_SKIP_GATE_USERS --repo <owner>/<repo>`.
 
 The deploy stops with a message naming any required variable that is empty. The meaning of each one is in [deploy/gcp/README.md](../../deploy/gcp/README.md) and `deploy/gcp/production.env.example`.
 
@@ -105,17 +117,17 @@ The deploy stops with a message naming any required variable that is empty. The 
 - **From GitHub:** Actions > deploy > Run workflow, branch `main`. It runs the gate and the same deploy job. It still deploys only the head of `main`.
 - **Skip the wait for tests (`skip_gate`)** is for an emergency redeploy of a commit whose checks are not finished, because it ships code that may not have been tested. Since 25 Dec 2026 (`.github/scripts/check-skip-gate.sh`, tests in `test-skip-gate.sh`) the gate job refuses it, and nothing is deployed, unless all of these hold:
   - it is a manual run from `main`;
-  - the person who started or re-ran the run is the repository owner or a login in the repository variable `DEPLOY_SKIP_GATE_USERS` (comma separated; only an admin can change variables). Apps and bots are always refused;
+  - the person who started or re-ran the run is the repository owner or a login in `.github/scripts/skip-gate-users.txt` (one per line; `#` starts a comment; empty by default). Apps and bots are always refused. The list is a committed file rather than a repository variable because GitHub lets any collaborator with write access create and change variables through its REST API. A change to the file is a commit to `main`, which CODEOWNERS sends to the owner for review once the branch ruleset is on; until then anyone who can push to `main` can change it, as they can change the workflow (Limits);
   - "Why the tests cannot wait" (`skip_gate_reason`) holds 15 to 200 characters of plain ASCII on one line, without `` ` ``, `<` or `>`.
 
-  An accepted request is recorded on the run as a warning annotation ("Deploy gate skipped") and in the gate job's summary, with who and why; the deploy job's summary says the gate was skipped. A re-run of the deploy job checks the person again. Annotations and summaries are kept for the repository's log retention (90 days by default). If the owner is not available in an emergency, deploy by hand from a laptop (below).
+  A refused request fails the gate, so the run's deploy job is skipped and never joins `deploy-production`: it cannot cancel another run's waiting deploy. An accepted request does not wait behind another run's gate, only behind a deploy that is already running. It is recorded on the run as a warning annotation ("Deploy gate skipped") and in the gate job's summary, with who and why; the deploy job's summary says the gate was skipped. A re-run of the deploy job checks the person again. Annotations and summaries are kept for the repository's log retention (90 days by default). With "Prevent self-review" on (setup step 2), someone else must approve the deploy. If neither the owner nor a listed person is available in an emergency, deploy by hand from a laptop (below).
 - **From a laptop:** `./deploy/gcp/deploy.sh` (or `--only backend` / `--only hosting`) with `gcloud` and `firebase` signed in, and `deploy/gcp/production.env` filled in. Steps and prerequisites: [deploy/gcp/README.md](../../deploy/gcp/README.md).
 
 ## Pinned tools and images
 
 | What | Where | Kept current by |
 |---|---|---|
-| Firebase CLI used by the deploy job | `.github/deploy-tools/package.json` (exact version) and `package-lock.json` (every dependency, with its sha512); installed by `.github/scripts/install-deploy-tools.sh` | Dependabot (`npm`, `/.github/deploy-tools`), after a 7-day cooldown. The `deploy-tools` workflow installs and starts the new version on the pull request |
+| Firebase CLI used by the deploy job | `.github/deploy-tools/package.json` (exact version) and `package-lock.json` (every dependency, with its sha512); installed by `.github/scripts/install-deploy-tools.sh`, which checks the version from package metadata without running the CLI (tests: `test-install-deploy-tools.sh`) | Dependabot (`npm`, `/.github/deploy-tools`), after a 7-day cooldown. The `deploy-tools` workflow installs and starts the new version on the pull request |
 | Actions | `uses: owner/action@<sha> # vX.Y.Z` in every workflow | Dependabot (`github-actions`) |
 | PostgreSQL service of `backend`, `backend-soak`, `backend-nightly` | `image: postgres:16-alpine@sha256:<digest> # 16-alpine on <date>` | By hand (below) |
 | nginx used to check the config in `backend`'s `docker-build` job | `NGINX_IMAGE` in `backend.yml` | By hand, together with the `FROM` line of `deploy/nginx/Dockerfile` when it moves to a new nginx line |
@@ -151,7 +163,7 @@ Roll the api and the site back together when a change touched both, or the page 
 Pick one; the first is the least drastic.
 
 - **Pause:** Actions > deploy > the `...` menu > Disable workflow. Enable it again the same way.
-- **Approval before every deploy:** add Required reviewers to the `production` environment. Runs then wait for a person.
+- **Approval before every deploy:** add Required reviewers to the `production` environment, with "Prevent self-review" ticked (setup step 2). Runs then wait for a person other than the one who started them.
 - **Cut access:** delete the repository variable `GCP_WORKLOAD_IDENTITY_PROVIDER` (the deploy then fails at its variable check, before it signs in to Google Cloud), or disable the provider: `gcloud iam workload-identity-pools providers update-oidc github-actions --location global --workload-identity-pool github --disabled`.
 
 ## What AU must change when it takes over
@@ -159,7 +171,7 @@ Pick one; the first is the least drastic.
 1. **Repository.** Transfer it to an AU account or organisation (Settings > General > Transfer), or fork it. Then replace `falakshah18` with AU's owner in `.github/CODEOWNERS` and fill the commented `<...>` lines there, in `SECURITY.md` and in the links in the docs that name the repository.
 2. **Workload Identity binding.** The binding trusts one repository name. After a transfer run `GITHUB_REPO=<new-owner>/<repo> ./deploy/gcp/setup-github-deploy.sh`, update the two `GCP_*` variables, and remove the old repository's binding:
    `gcloud iam service-accounts remove-iam-policy-binding github-deploy@<project>.iam.gserviceaccount.com --role roles/iam.workloadIdentityUser --member "principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/github/attribute.repository/falakshah18/au-sports-booking"`
-3. **Environment and variables.** Recreate the `production` environment and the repository variables in the new repository (they do not move with a fork), and add AU's reviewers to the environment. Under an organisation the "repository owner" is the organisation, not a person, so nobody may skip the test gate until `DEPLOY_SKIP_GATE_USERS` lists the people who may.
+3. **Environment and variables.** Recreate the `production` environment and the repository variables in the new repository (they do not move with a fork), and add AU's reviewers to the environment with "Prevent self-review" ticked (step 2). Under an organisation the "repository owner" is the organisation, not a person, so nobody may skip the test gate until `.github/scripts/skip-gate-users.txt` lists the people who may (and replace `@falakshah18` in `.github/CODEOWNERS`, which owns that file).
 4. **Billing and project.** Move the Google Cloud project's billing to an AU billing account and add AU's owners in IAM and Firebase before removing developer access. A new project needs new names in `deploy/gcp/config.env` (`PROJECT_ID`), `.firebaserc`, `firebase.json` (the Cloud Run `serviceId` and region) and the site URL used in `deploy.yml`, and a repeat of `setup.sh`.
 5. **GitHub features.** Dependabot, secret scanning and private vulnerability reporting ([security-scanning.md](security-scanning.md#repository-settings-repo-owner)). Under an organisation the `secrets` job needs a gitleaks licence key or a different step (also in security-scanning.md).
 6. **Interim settings.** The Super admin, the sending mailbox and the privacy contact are interim: [LAUNCH_CHECKLIST.md](../LAUNCH_CHECKLIST.md). Update the matching repository variables when they change; the next deploy applies them.

@@ -220,3 +220,13 @@ jobs:
         run: bash .github/scripts/test-exception-validators.sh
       - name: Deploy gate skip check regression tests
         run: bash .github/scripts/test-skip-gate.sh
+      # A fake gh and sleep; jq is on the runner.
+      - name: Deploy gate regression tests
+        run: bash .github/scripts/test-deploy-gate.sh
+      - name: Deploy workflow structure (concurrency groups, guarded deploy steps)
+        run: bash .github/scripts/test-deploy-workflow.sh
+      # A fake npm; node is on the runner.
+      - name: Deploy tools install regression tests
+        run: bash .github/scripts/test-install-deploy-tools.sh
+      - name: Deploy files have an owner in CODEOWNERS
+        run: bash .github/scripts/test-codeowners.sh

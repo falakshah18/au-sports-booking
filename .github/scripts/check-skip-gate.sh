@@ -2,15 +2,22 @@
 # Decides whether a manual deploy may skip the wait for tests (deploy.yml, input skip_gate).
 # Skipping ships code that may not have been tested, so it is allowed only:
 #   - on a manual run (workflow_dispatch) from main,
-#   - for the repository owner, or a login listed in the repository variable
-#     DEPLOY_SKIP_GATE_USERS (only an admin can change it), checked against the person who
-#     started or re-ran the run (github.triggering_actor),
+#   - for the repository owner, or a login listed in skip-gate-users.txt next to this script,
+#     checked against the person who started or re-ran the run (github.triggering_actor),
 #   - with a typed reason: 15 to 200 characters of plain ASCII on one line, no ` < or >.
 # An allowed request is logged as a warning on the run and in the job summary, with who and why.
+#
+# The list is a committed file, not a repository variable: GitHub lets any collaborator with
+# write access create and change variables through the REST API, with no review. A change to the
+# file is a commit to main, which CODEOWNERS sends to the owner for review once the branch
+# ruleset is on. Until then anyone who can push to main can change this file, or the workflow
+# itself; required reviewers with "Prevent self-review" on the production environment are what
+# stop a deploy on one person's say (docs/07-operations/ci-cd.md).
 # Tests: test-skip-gate.sh. Docs: docs/07-operations/ci-cd.md#run-a-deploy-by-hand.
 #
-# Environment: EVENT, REF, TRIGGERING_ACTOR, REPO_OWNER, SKIP_GATE_USERS (comma or space
-# separated), SKIP_GATE_REASON, GITHUB_STEP_SUMMARY (optional). Exit 0 = allowed, 1 = refused.
+# Environment: EVENT, REF, TRIGGERING_ACTOR, REPO_OWNER, SKIP_GATE_REASON, GITHUB_STEP_SUMMARY
+# (optional), SKIP_GATE_USERS_FILE (optional, for the tests; default skip-gate-users.txt here).
+# Exit 0 = allowed, 1 = refused.
 set -euo pipefail
 # Byte-wise character classes, so the reason check means the same on every machine.
 export LC_ALL=C
@@ -41,18 +48,25 @@ login='^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$'
 if ! [[ "$actor" =~ $login ]] || [ "${#actor}" -gt 39 ]; then
   refuse "Only a person can skip the gate, not ${actor:-an unknown user}."
 fi
+# The owner, then the file: logins separated by spaces, commas or new lines; # starts a comment
+# that runs to the end of the line. A missing file means only the owner may skip.
+users_file="${SKIP_GATE_USERS_FILE:-$(dirname "${BASH_SOURCE[0]}")/skip-gate-users.txt}"
+users=("${REPO_OWNER-}")
+if [ -f "$users_file" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%%#*}"
+    IFS=$', \t\r' read -r -a words <<< "$line"
+    users+=("${words[@]}")
+  done < "$users_file"
+fi
 allowed=false
-users=()
-list="${REPO_OWNER-} ${SKIP_GATE_USERS-}"
-# One per line in the variable works too: read stops at the first newline.
-IFS=', ' read -r -a users <<< "${list//[$'\r\n\t']/ }"
 for user in "${users[@]}"; do
   if [ -n "$user" ] && [ -n "$actor" ] && [ "${user,,}" = "${actor,,}" ]; then
     allowed=true
   fi
 done
 if [ "$allowed" != true ]; then
-  refuse "${actor:-This user} may not skip the gate. Only the repository owner and the logins in the repository variable DEPLOY_SKIP_GATE_USERS may. Run the deploy without skip_gate."
+  refuse "${actor:-This user} may not skip the gate. Only the repository owner and the logins in .github/scripts/skip-gate-users.txt may. Run the deploy without skip_gate."
 fi
 
 reason="${SKIP_GATE_REASON-}"
