@@ -153,6 +153,15 @@ export const SOMEONE_ELSE_MESSAGE = 'Someone else already checked this student.'
  * `409 ID_PHOTOS_CHANGED` because a staff member deleted the photos (not because the student sent
  * new ones): there is nothing left to approve (raters, 22 Dec 2026).
  */
+/** Why Approve and Reject wait, or why only Reject works (see ReviewPanel). */
+export const PHOTOS_LOADING_TEXT = 'Wait for both photos to load.';
+export const PHOTOS_FAILED_TEXT =
+  "A photo couldn't load. Try again before approving. You can still reject.";
+
+/** The open student is not on ID checks any more, and why is not known. */
+export const NOT_LISTED_MESSAGE =
+  "This student is no longer on ID checks, so there's nothing to decide.";
+
 export const PHOTOS_DELETED_MESSAGE =
   "This student's photos were deleted, so there's nothing to approve. They'll need to send new ones.";
 

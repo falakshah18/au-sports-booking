@@ -5,6 +5,9 @@ import { server } from '@/mocks/node';
 import { findUser } from '@/mocks/rules';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
+
+autoLoadIdPhotos();
 
 /*
  * ID checks, review of #354 round 3: controls that go away when used ("Select several", "Stop

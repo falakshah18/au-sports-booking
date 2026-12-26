@@ -40,16 +40,15 @@ type PhotoTimes = Pick<AdminStudent, 'id' | 'id_card_uploaded_at'>;
 
 interface Seen {
   at: string | null;
-  /** The server refused `at` as out of date: the next time the student is listed with counts. */
+  /** The server said these are not the latest photos. */
   refused: boolean;
 }
 
 /**
- * The `id_card_uploaded_at` a decision is about: the photos each student was first shown with,
- * not whatever the list holds at the click. A refetch can put new photos on screen between
- * looking and clicking; sending their time would approve or reject photos nobody checked, while
- * the older time gets `409 ID_PHOTOS_CHANGED` (bulk: `PHOTOS_CHANGED`). Once the reviewer has
- * been told that (`refuse`), or opens the photos again (`look`), the new ones count.
+ * The upload time of each student's photos as first put on screen, which is what a decision sends:
+ * if the student has sent new ones since, the server refuses (`409 ID_PHOTOS_CHANGED`). A refetch
+ * never moves it. Only after a refusal (`refuse`) does it move on, once the list shows the newer
+ * photos, so the next press is about those.
  */
 export function useSeenPhotos(students: readonly PhotoTimes[]) {
   const [seen, setSeen] = useState<ReadonlyMap<string, Seen>>(() => new Map());
@@ -57,7 +56,6 @@ export function useSeenPhotos(students: readonly PhotoTimes[]) {
     const was = seen.get(s.id);
     return !was || (was.refused && was.at !== s.id_card_uploaded_at);
   });
-  // During render, so no click can ever come between a photo showing and its time being kept.
   if (unrecorded.length > 0) {
     setSeen(
       new Map([
@@ -67,20 +65,33 @@ export function useSeenPhotos(students: readonly PhotoTimes[]) {
     );
   }
   return {
-    at: (id: string) => seen.get(id)?.at ?? null,
-    refuse: (ids: string[]) =>
-      setSeen(
-        (current) =>
-          new Map(
-            [...current].map(([id, was]) => [
-              id,
-              ids.includes(id) ? { ...was, refused: true } : was,
-            ]),
-          ),
-      ),
-    look: (student: PhotoTimes) =>
-      setSeen((current) =>
-        new Map(current).set(student.id, { at: student.id_card_uploaded_at, refused: false }),
-      ),
+    at: (id: string): string | null => seen.get(id)?.at ?? null,
+    refuse: (id: string) =>
+      setSeen((current) => {
+        const was = current.get(id);
+        return was ? new Map(current).set(id, { ...was, refused: true }) : current;
+      }),
+  };
+}
+
+export type PhotoStatus = 'loading' | 'loaded' | 'failed';
+
+/**
+ * Which ID photos have been drawn: by student, side and upload, so new photos start again as
+ * `loading`. Nothing is decided about photos that are still loading.
+ */
+export function usePhotoStatuses() {
+  const [statuses, setStatuses] = useState<ReadonlyMap<string, PhotoStatus>>(() => new Map());
+  const key = (userId: string, side: IdCardSide, version: string | null | undefined) =>
+    `${userId}:${side}:${version ?? ''}`;
+  return {
+    of: (userId: string, side: IdCardSide, version: string | null | undefined): PhotoStatus =>
+      statuses.get(key(userId, side, version)) ?? 'loading',
+    report: (
+      userId: string,
+      side: IdCardSide,
+      version: string | null | undefined,
+      status: PhotoStatus,
+    ) => setStatuses((current) => new Map(current).set(key(userId, side, version), status)),
   };
 }

@@ -7,6 +7,9 @@ import { findUser, toMe } from '@/mocks/rules';
 import { api } from '@/mocks/utils';
 import { clearCsrfCookie, renderApp } from '@/test/app';
 import { shortcutUndo } from './verificationModel';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
+
+autoLoadIdPhotos();
 
 /* ID checks (AD03) attacks through the whole app: races with other staff and repeated shortcuts. */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));

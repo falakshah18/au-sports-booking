@@ -1,9 +1,15 @@
+import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, CircleCheck, ListChecks, SearchX } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Banner, Button, EmptyState, PageHeader, Skeleton, useToast } from '@/components/ui';
+import { Banner, Button, EmptyState, PageHeader, Skeleton } from '@/components/ui';
+import { isApiError } from '@/lib/api/client';
 import { getAdminStudent } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useStaffHomeSummary } from '@/lib/api/queries';
+import { queryKeys } from '@/lib/api/queryKeys';
+import type { AdminStudent } from '@/lib/api/types';
+import { POLL_STAFF_QUEUE_MS } from '@/lib/constants';
+import { pollWhileOnline } from '@/lib/polling';
 import { toIstDateString } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useLoadFailure } from '@/lib/useLoadFailure';
@@ -17,8 +23,10 @@ import { QueueList } from './QueueList';
 import { ReviewPanel } from './ReviewPanel';
 import { useDebouncedValue } from './useDebouncedValue';
 import {
+  NOT_LISTED_MESSAGE,
   PAGE_SIZE,
   paramsFor,
+  PHOTOS_DELETED_MESSAGE,
   searchTerm,
   SOMEONE_ELSE_MESSAGE,
   waitedLong,
@@ -110,23 +118,70 @@ export default function VerificationsPage() {
   const [listSeen, setListSeen] = useState(false);
   if (!listSeen && listQuery.data) setListSeen(true);
 
+  const isWaitingView = filter === 'waiting';
+  const search = searchTerm(deferredQuery);
+  const view = `${filter}:${page}`;
+  // The student on screen, picked or not. In the waiting view they stay open until the approver
+  // moves away or decides: a refetch never swaps another student under their pointer, also when
+  // new photos move them to another page, or someone else decides about them.
+  const [shown, setShown] = useState<{
+    view: string;
+    search: string;
+    student: AdminStudent;
+    /** Their photos' upload time as the list last had it. */
+    listedAt: string | null;
+  } | null>(null);
   // The last students on a later page were approved or rejected: show the new last page.
   if (page > 1 && listQuery.data && listQuery.data.items.length === 0) {
-    setPage(Math.max(1, Math.ceil(listQuery.data.total / PAGE_SIZE)));
+    const last = Math.max(1, Math.ceil(listQuery.data.total / PAGE_SIZE));
+    setPage(last);
+    // Nobody moved: the open student stays open on the new page.
+    if (shown) setShown({ ...shown, view: `${filter}:${last}` });
   }
 
-  // A student shown without being picked (the first one) also stays on screen: new photos move
-  // them back in the queue, and the next student slid under the reviewer's pointer.
-  const view = `${filter}:${page}`;
-  const [shown, setShown] = useState<{ id: string; view: string } | null>(null);
-  const stillShown = shown?.view === view ? students?.find((s) => s.id === shown.id) : undefined;
-  const selected =
-    students?.find((s) => s.id === selectedId) ?? stillShown ?? students?.[0] ?? null;
-  if (selected && (shown?.id !== selected.id || shown.view !== view)) {
-    setShown({ id: selected.id, view });
+  const held = !selecting && shown?.view === view && shown.search === search ? shown : null;
+  const picked = students?.find((s) => s.id === selectedId);
+  const stillListed = held && students?.find((s) => s.id === held.student.id);
+  // Open, but no longer in the list: asked about on their own, as often as the queue is.
+  const offList = isWaitingView && held && !picked && !stillListed ? held : null;
+  const open = useQuery({
+    queryKey: [...queryKeys.admin.usersAll, 'open', offList?.student.id, offList?.listedAt],
+    queryFn: () => getAdminStudent(offList!.student.id),
+    enabled: offList !== null,
+    staleTime: 0,
+    refetchInterval: pollWhileOnline(POLL_STAFF_QUEUE_MS),
+  });
+  const fetched = offList ? open.data : undefined;
+  const gone = !offList
+    ? null
+    : isApiError(open.error, 'NOT_FOUND')
+      ? NOT_LISTED_MESSAGE
+      : !fetched
+        ? null
+        : !fetched.id_card_uploaded_at
+          ? PHOTOS_DELETED_MESSAGE
+          : fetched.verification_status !== 'PENDING'
+            ? SOMEONE_ELSE_MESSAGE
+            : null;
+  // Still waiting with new photos, say: those are shown. Gone: what was on screen stays.
+  const offStudent = offList ? (gone ? offList.student : (fetched ?? offList.student)) : null;
+  const selected = picked ?? offStudent ?? stillListed ?? students?.[0] ?? null;
+  const listed = Boolean(selected && students?.includes(selected));
+  if (selecting) {
+    // Bulk decisions are their own: afterwards the list's first student opens, as before.
+    if (shown) setShown(null);
+  } else if (
+    selected &&
+    (shown?.student !== selected || shown.view !== view || shown.search !== search)
+  ) {
+    setShown({
+      view,
+      search,
+      student: selected,
+      listedAt: listed ? selected.id_card_uploaded_at : (shown?.listedAt ?? null),
+    });
   }
-  const selectedIndex = selected && students ? students.indexOf(selected) : -1;
-  const isWaitingView = filter === 'waiting';
+  const selectedIndex = listed && selected && students ? students.indexOf(selected) : -1;
 
   // The focus request is used up once the panel has taken focus (onFocused), and dropped if that
   // student is not the one on screen: it never carries over to a later panel.
@@ -145,38 +200,6 @@ export default function VerificationsPage() {
     if (document.activeElement !== document.body) return;
     (document.getElementById('manage-student-name') ?? titleRef.current)?.focus();
   }, [dateSaved]);
-
-  // The student on screen left this page of the queue without us deciding: if someone else
-  // approved or rejected them (seen on a refetch), say so once; the panel already shows the next
-  // student. The one on screen may be the default first student, not only a clicked one. Leaving
-  // the page does not prove a decision (they may just have moved to the previous page, or sent
-  // new photos), so their status is checked first.
-  const toast = useToast();
-  const ownDecisions = useRef(new Set<string>());
-  const notified = useRef<string | null>(null);
-  const onScreen = useRef<{ id: string; view: string } | null>(null);
-  const selectedStudentId = selected?.id ?? null;
-  useEffect(() => {
-    const previous = onScreen.current;
-    if (students) {
-      onScreen.current = selectedStudentId ? { id: selectedStudentId, view } : null;
-    }
-    if (!isWaitingView || !students || !previous || previous.view !== view) return;
-    const { id } = previous;
-    if (students.some((s) => s.id === id)) return;
-    if (ownDecisions.current.has(id) || notified.current === id) return;
-    notified.current = id;
-    getAdminStudent(id).then(
-      (student) => {
-        if (student.verification_status !== 'PENDING') {
-          toast.show({ message: SOMEONE_ELSE_MESSAGE, tone: 'danger' });
-        }
-      },
-      () => {
-        // Gone altogether (404) or unreachable: nothing to tell.
-      },
-    );
-  }, [isWaitingView, students, selectedStudentId, view, toast]);
 
   // Phones: the list and a student are two views of one page. A student opens at the top (not at
   // the list's scroll position), and going back puts the list where it was (raters, 22 Dec 2026).
@@ -208,8 +231,9 @@ export default function VerificationsPage() {
   }
 
   function step(delta: number, wrap = false) {
-    if (!students || students.length === 0 || selectedIndex < 0) return;
-    let next = selectedIndex + delta;
+    if (!students || students.length === 0 || !selected) return;
+    // From a student who is off the page: to its first (or, going back, its last) student.
+    let next = selectedIndex < 0 ? (delta > 0 ? 0 : students.length - 1) : selectedIndex + delta;
     if (wrap) next = (next + students.length) % students.length;
     if (next < 0 || next >= students.length) return;
     moved();
@@ -224,8 +248,12 @@ export default function VerificationsPage() {
    */
   function openNextAfterDecision(decidedId: string) {
     if (!stillOpen(decidedId)) return;
-    if (!students || selectedIndex < 0) return;
-    const next = students[selectedIndex + 1] ?? students[selectedIndex - 1] ?? null;
+    if (!students) return;
+    const next =
+      selectedIndex < 0
+        ? (students.find((s) => s.id !== decidedId) ?? null)
+        : (students[selectedIndex + 1] ?? students[selectedIndex - 1] ?? null);
+    setShown(null);
     setSelectedId(next?.id ?? null);
     if (next) setFocusReviewId(next.id);
     else setFocusTitle((n) => n + 1);
@@ -342,21 +370,27 @@ export default function VerificationsPage() {
 
   const layout = isDesktop ? 'desktop' : 'mobile';
   const detail = selected ? (
-    isWaitingView && selected.verification_status === 'PENDING' ? (
+    isWaitingView && (offList !== null || selected.verification_status === 'PENDING') ? (
       <ReviewPanel
         key={selected.id}
         student={selected}
-        index={(page - 1) * PAGE_SIZE + selectedIndex}
+        index={selectedIndex < 0 ? null : (page - 1) * PAGE_SIZE + selectedIndex}
+        gone={gone}
+        onMoveOn={
+          students?.some((s) => s.id !== selected.id)
+            ? () => {
+                movesAtDecision.current.delete(selected.id);
+                openNextAfterDecision(selected.id);
+              }
+            : undefined
+        }
         total={total}
         layout={layout}
         nowMs={nowMs}
         today={today}
         onPrevious={() => step(-1)}
         onNext={() => step(1, !isDesktop)}
-        onDeciding={(id) => {
-          ownDecisions.current.add(id);
-          movesAtDecision.current.set(id, moves.current);
-        }}
+        onDeciding={(id) => movesAtDecision.current.set(id, moves.current)}
         onDecided={() => openNextAfterDecision(selected.id)}
         onKeep={() => {
           if (stillOpen(selected.id)) setSelectedId(selected.id);
@@ -384,7 +418,6 @@ export default function VerificationsPage() {
         setSelecting(false);
         focusNext('select-several');
       }}
-      onDeciding={(ids) => ids.forEach((id) => ownDecisions.current.add(id))}
     />
   );
 

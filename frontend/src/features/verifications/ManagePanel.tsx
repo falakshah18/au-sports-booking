@@ -31,10 +31,12 @@ import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent, IdCardSide, VerificationStatus } from '@/lib/api/types';
 import { formatShortDate, minutesBetween } from '@/lib/time';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
+import { usePhotoStatuses } from './photos';
 import { PreviousRejectionNote } from './PreviousRejectionNote';
 import { useDeleteIdPhotos, useUpdateUserStatus, useUpdateVerification } from './queries';
 import {
   cleanReason,
+  PHOTOS_LOADING_TEXT,
   studentName,
   firstName,
   REASON_MAX_LENGTH,
@@ -92,6 +94,14 @@ export function ManagePanel({ student, today, layout, onDateSaved }: ManagePanel
   const status = student.verification_status;
   const hasPhotos = student.has_front_photo || student.has_back_photo;
   const name = studentName(student);
+  // Stopping access is decided with the card in view: it waits until both photos have loaded, or
+  // failed (a student whose photo cannot load can still be stopped).
+  const photos = usePhotoStatuses();
+  const photosLoading =
+    hasPhotos &&
+    (['front', 'back'] as const).some(
+      (side) => photos.of(student.id, side, student.id_card_uploaded_at) === 'loading',
+    );
   const daysLeft =
     status === 'APPROVED' && student.verified_until && today
       ? Math.round(
@@ -245,6 +255,9 @@ export function ManagePanel({ student, today, layout, onDateSaved }: ManagePanel
               side={side}
               zoomHint="Zoom"
               onZoom={() => setZoomSide(side)}
+              onStatus={(status) =>
+                photos.report(student.id, side, student.id_card_uploaded_at, status)
+              }
             />
           ))}
         </div>
@@ -305,7 +318,11 @@ export function ManagePanel({ student, today, layout, onDateSaved }: ManagePanel
             variant="dangerOutline"
             size="sm"
             leadingIcon={ShieldOff}
-            onClick={() => setOpenPanel('revoke')}
+            aria-disabled={photosLoading || undefined}
+            aria-describedby={photosLoading ? 'manage-photo-block' : undefined}
+            onClick={() => {
+              if (!photosLoading) setOpenPanel('revoke');
+            }}
           >
             Revoke access…
           </Button>
@@ -319,6 +336,11 @@ export function ManagePanel({ student, today, layout, onDateSaved }: ManagePanel
           >
             Delete ID photos…
           </Button>
+        )}
+        {photosLoading && (status === 'APPROVED' || status === 'EXPIRED') && (
+          <p id="manage-photo-block" role="status" className="basis-full text-sm text-charcoal">
+            {PHOTOS_LOADING_TEXT}
+          </p>
         )}
       </div>
 

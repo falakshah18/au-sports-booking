@@ -1,6 +1,6 @@
 import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Avatar, Button, IconButton, useToast } from '@/components/ui';
+import { Avatar, Banner, Button, IconButton, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { getAdminStudent, updateUserStatus } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -8,7 +8,7 @@ import type { AdminStudent, IdCardSide, RejectionCode } from '@/lib/api/types';
 import { ExpiryLine } from './ExpiryLine';
 import { focusWasLost } from './focus';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
-import { useSeenPhotos } from './photos';
+import { usePhotoStatuses, useSeenPhotos } from './photos';
 import { PreviousRejectionNote } from './PreviousRejectionNote';
 import { useUpdateUserStatus } from './queries';
 import { RejectSheet } from './RejectSheet';
@@ -20,14 +20,19 @@ import {
   PHOTOS_DELETED_MESSAGE,
   SOMEONE_ELSE_MESSAGE,
   EXPIRY_OUT_OF_RANGE_MESSAGE,
+  PHOTOS_FAILED_TEXT,
+  PHOTOS_LOADING_TEXT,
   verifiedUntilOutOfRange,
   waitedShort,
 } from './verificationModel';
 
 export interface ReviewPanelProps {
   student: AdminStudent;
-  /** 0-based position in the waiting queue and the queue length ("1 of 7"). */
-  index: number;
+  /**
+   * 0-based position in the waiting queue and the queue length ("1 of 7"); `null` once the open
+   * student is no longer in the page of the list on screen.
+   */
+  index: number | null;
   total: number;
   layout: 'desktop' | 'mobile';
   nowMs: number | null;
@@ -40,6 +45,10 @@ export interface ReviewPanelProps {
   onDecided: () => void;
   /** The student sent new photos meanwhile: keep this student open (they move in the queue). */
   onKeep: () => void;
+  /** Why there is nothing to decide any more (someone else did, or the photos or account are gone). */
+  gone?: string | null;
+  /** "Next student waiting", under that notice. */
+  onMoveOn?: () => void;
   /**
    * Move focus to the student's name when the panel opens: after a decision the old panel (and the
    * focused button) is gone, and focus would fall to the page (WCAG 2.4.3; raters, 22 Dec 2026).
@@ -81,6 +90,8 @@ export function ReviewPanel({
   onDeciding,
   onDecided,
   onKeep,
+  gone = null,
+  onMoveOn,
   focusOnMount = false,
   onFocused,
 }: ReviewPanelProps) {
@@ -113,6 +124,16 @@ export function ReviewPanel({
   // The images show the photos on file now; Approve and Reject are about the ones first shown.
   const photosSeen = useSeenPhotos([student]);
   const seenAt = photosSeen.at(student.id);
+  // No decision is accepted until the photos on screen now are drawn: a press while new ones were
+  // still loading decided on something nobody had seen. Rejecting a photo that cannot load stays
+  // possible, once the load has ended. The server still checks `seenAt`.
+  const photos = usePhotoStatuses();
+  const [front, back] = (['front', 'back'] as const).map((side) =>
+    photos.of(student.id, side, student.id_card_uploaded_at),
+  );
+  const canApprove = front === 'loaded' && back === 'loaded';
+  const canReject = front !== 'loading' && back !== 'loading';
+  const photoBlock = !canReject ? PHOTOS_LOADING_TEXT : canApprove ? null : PHOTOS_FAILED_TEXT;
 
   /** 409: another approver got there first. Tell the user and open the next student. */
   function handleStale() {
@@ -142,7 +163,7 @@ export function ReviewPanel({
     } else {
       // Stay on this student: the list refetches, so the new photos show here.
       toast.show({ message: getErrorMessage(error), tone: 'danger' });
-      photosSeen.refuse([student.id]);
+      photosSeen.refuse(student.id);
       if (moveOn) onKeep();
     }
   }
@@ -237,7 +258,7 @@ export function ReviewPanel({
   });
 
   function approveFromShortcut() {
-    if (deciding.current || pendingShortcut.current) return;
+    if (deciding.current || pendingShortcut.current || !canApprove) return;
     if (shortcutUndo.ms <= 0 || (expiry && verifiedUntilOutOfRange(expiry, today))) {
       void approve();
       return;
@@ -302,6 +323,7 @@ export function ReviewPanel({
    * cancelled before the sheet opens (it used to go through while they picked a reason).
    */
   function openReject() {
+    if (!canReject) return;
     cancelShortcut({ dismiss: true });
     setRejectOpen(true);
   }
@@ -341,7 +363,20 @@ export function ReviewPanel({
     }
   }
 
+  // Why there is nothing left to decide. Not while this panel's own decision is settling: the list
+  // and the student refetch before the reply is in, and they are then decided, by us.
+  const over = status.isPending ? null : gone;
+  // An A still waiting is dropped; the buttons go, so focus that was on one moves to the name.
+  const closeDecision = useEffectEvent(() => {
+    cancelShortcut({ dismiss: true });
+    if (focusWasLost()) headingRef.current?.focus();
+  });
+  useEffect(() => {
+    if (over) closeDecision();
+  }, [over]);
+
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (over && (event.key.toLowerCase() === 'a' || event.key.toLowerCase() === 'r')) return;
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (isTypingTarget(event.target) || document.querySelector('[aria-modal="true"]')) return;
     const key = event.key.toLowerCase();
@@ -350,7 +385,7 @@ export function ReviewPanel({
       approveFromShortcut();
     } else if (key === 'r') {
       event.preventDefault();
-      if (!pendingShortcut.current) setRejectOpen(true);
+      if (!pendingShortcut.current && canReject) setRejectOpen(true);
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
       onNext();
@@ -389,7 +424,7 @@ export function ReviewPanel({
 
   const sheets = (
     <>
-      {rejectOpen && (
+      {rejectOpen && !over && (
         <RejectSheet
           studentName={name}
           submitting={status.isPending}
@@ -415,15 +450,47 @@ export function ReviewPanel({
       ? waitedShort(student.id_card_uploaded_at, nowMs)
       : null;
   const approving = (status.isPending && !rejectOpen) || shortcutWaiting;
+  const position = index === null ? 'Now on another page' : `Student ${index + 1} of ${total}`;
+  const approveClick = () => {
+    if (canApprove) void approve();
+  };
+  const goneNotice = over && (
+    <div className="flex flex-col items-start gap-3">
+      <div role="alert">
+        <Banner tone="warn" text={over} />
+      </div>
+      {onMoveOn && (
+        <Button variant="secondary" trailingIcon={ChevronRight} onClick={onMoveOn}>
+          Next student waiting
+        </Button>
+      )}
+    </div>
+  );
+  const blockedLine = photoBlock && (
+    <p id="review-photo-block" role="status" className="text-sm font-semibold text-charcoal">
+      {photoBlock}
+    </p>
+  );
+  const describedBy = photoBlock ? 'review-photo-block' : undefined;
+  const photo = (side: IdCardSide) => (
+    <IdPhoto
+      key={side}
+      userId={student.id}
+      version={student.id_card_uploaded_at}
+      name={name}
+      side={side}
+      zoomHint="Zoom"
+      onZoom={() => setZoomSide(side)}
+      onStatus={(loaded) => photos.report(student.id, side, student.id_card_uploaded_at, loaded)}
+    />
+  );
 
   if (!desktop) {
     return (
       <div className="flex flex-col gap-4 pb-28 [@media(max-height:500px)]:pb-0">
         <div className="flex items-center justify-between">
-          <p className="font-semibold text-slate">
-            Student {index + 1} of {total}
-          </p>
-          {total > 1 && (
+          <p className="font-semibold text-slate">{position}</p>
+          {(total > 1 || index === null) && (
             <Button
               variant="ghost"
               size="sm"
@@ -455,52 +522,53 @@ export function ReviewPanel({
         </div>
         <PreviousRejectionNote student={student} />
         {/* Both sides side by side, in the shape of each photo (portrait card or landscape shot). */}
-        <div className="grid grid-cols-2 gap-3">
-          {(['front', 'back'] as const).map((side) => (
-            <IdPhoto
-              key={side}
-              userId={student.id}
-              version={student.id_card_uploaded_at}
-              name={name}
-              side={side}
-              zoomHint="Zoom"
-              onZoom={() => setZoomSide(side)}
-            />
-          ))}
-        </div>
-        {expiryLine}
+        {goneNotice}
+        {!over && (
+          <>
+            <div className="grid grid-cols-2 gap-3">{(['front', 'back'] as const).map(photo)}</div>
+            {expiryLine}
+          </>
+        )}
         {/* Fixed above the bottom tabs, with the page's 20 px gutter. On a short screen (a phone on
             its side, 400% zoom) it joins the page instead, so it never hides the photos; toasts
             rise above it while it is fixed (index.css, [data-action-bar]). Joined, it pulls out by
             the page's own gutter (StaffLayout's main: 20 px, or the notch side's safe area), so its
             rules reach the screen edges and the buttons line up with the photos. */}
-        <div
-          data-action-bar=""
-          className={
-            'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20 flex gap-3 border-t border-line bg-white py-3 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:hidden ' +
-            '[@media(max-height:500px)]:static [@media(max-height:500px)]:-mr-[max(1.25rem,env(safe-area-inset-right))] [@media(max-height:500px)]:-ml-[max(1.25rem,env(safe-area-inset-left))] [@media(max-height:500px)]:border-b'
-          }
-        >
-          {/* min-w-0 and no icons below 360 px: with 130% text "Approve" ran past a 320 px
+        {!over && (
+          <div
+            data-action-bar=""
+            className={
+              'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20 flex flex-wrap gap-3 border-t border-line bg-white py-3 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:hidden ' +
+              '[@media(max-height:500px)]:static [@media(max-height:500px)]:-mr-[max(1.25rem,env(safe-area-inset-right))] [@media(max-height:500px)]:-ml-[max(1.25rem,env(safe-area-inset-left))] [@media(max-height:500px)]:border-b'
+            }
+          >
+            {/* Above the buttons: the bar is fixed at the bottom, so they never move. */}
+            {blockedLine && <div className="basis-full">{blockedLine}</div>}
+            {/* min-w-0 and no icons below 360 px: with 130% text "Approve" ran past a 320 px
               screen (super admin raters, 22 Dec 2026). */}
-          <Button
-            variant="dangerOutline"
-            leadingIcon={X}
-            className="min-w-0 flex-1 px-3 max-[359px]:[&>svg]:hidden"
-            onClick={openReject}
-          >
-            Reject…
-          </Button>
-          <Button
-            variant="success"
-            leadingIcon={Check}
-            className="min-w-0 flex-[1.4] px-3 max-[359px]:[&>svg]:hidden"
-            loading={status.isPending && !rejectOpen}
-            onClick={() => void approve()}
-          >
-            Approve
-          </Button>
-        </div>
+            <Button
+              variant="dangerOutline"
+              leadingIcon={X}
+              className="min-w-0 flex-1 px-3 max-[359px]:[&>svg]:hidden"
+              aria-disabled={!canReject || undefined}
+              aria-describedby={describedBy}
+              onClick={openReject}
+            >
+              Reject…
+            </Button>
+            <Button
+              variant="success"
+              leadingIcon={Check}
+              className="min-w-0 flex-[1.4] px-3 max-[359px]:[&>svg]:hidden"
+              loading={status.isPending && !rejectOpen}
+              aria-disabled={!canApprove || undefined}
+              aria-describedby={describedBy}
+              onClick={approveClick}
+            >
+              Approve
+            </Button>
+          </div>
+        )}
         {sheets}
       </div>
     );
@@ -530,9 +598,7 @@ export function ReviewPanel({
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-sm text-slate tabular-nums">
-            Student {index + 1} of {total}
-          </span>
+          <span className="text-sm text-slate tabular-nums">{position}</span>
           <IconButton
             icon={ChevronLeft}
             label="Previous student"
@@ -544,7 +610,7 @@ export function ReviewPanel({
             icon={ChevronRight}
             label="Next student"
             variant="secondary"
-            disabled={index >= total - 1}
+            disabled={index !== null && index >= total - 1}
             onClick={onNext}
           />
         </div>
@@ -552,47 +618,54 @@ export function ReviewPanel({
 
       <PreviousRejectionNote student={student} />
 
-      <div className="grid max-w-md grid-cols-2 gap-4">
-        {(['front', 'back'] as const).map((side) => (
-          <IdPhoto
-            key={side}
-            userId={student.id}
-            version={student.id_card_uploaded_at}
-            name={name}
-            side={side}
-            zoomHint="Zoom"
-            onZoom={() => setZoomSide(side)}
-          />
-        ))}
-      </div>
-
-      {expiryLine}
+      {goneNotice}
+      {!over && (
+        <>
+          <div className="grid max-w-md grid-cols-2 gap-4">
+            {(['front', 'back'] as const).map(photo)}
+          </div>
+          {expiryLine}
+        </>
+      )}
 
       {/* Sticky at the bottom of the window while the panel is taller than it (a 1366 x 768 laptop,
           a tablet on its side), so Approve is always in view without a scroll. Two equal buttons
           on one row; the keys hint has its own line and is hidden on touch screens. */}
-      <div
-        data-action-bar=""
-        className="sticky bottom-0 z-10 -mx-5 -mb-5 flex flex-col gap-2 rounded-b-au border-t border-line bg-white px-5 pt-4 pb-5 md:-mx-6 md:-mb-6 md:px-6 md:pb-6"
-      >
-        <div className="grid grid-cols-2 gap-3">
-          <Button variant="dangerOutline" leadingIcon={X} onClick={openReject}>
-            Reject…
-          </Button>
-          <Button
-            variant="success"
-            leadingIcon={Check}
-            loading={approving}
-            aria-keyshortcuts="A"
-            onClick={() => void approve()}
-          >
-            Approve ID
-          </Button>
+      {!over && (
+        <div
+          data-action-bar=""
+          className="sticky bottom-0 z-10 -mx-5 -mb-5 flex flex-col gap-2 rounded-b-au border-t border-line bg-white px-5 pt-4 pb-5 md:-mx-6 md:-mb-6 md:px-6 md:pb-6"
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <Button
+              variant="dangerOutline"
+              leadingIcon={X}
+              aria-disabled={!canReject || undefined}
+              aria-describedby={describedBy}
+              onClick={openReject}
+            >
+              Reject…
+            </Button>
+            <Button
+              variant="success"
+              leadingIcon={Check}
+              loading={approving}
+              aria-keyshortcuts="A"
+              aria-disabled={!canApprove || undefined}
+              aria-describedby={describedBy}
+              onClick={approveClick}
+            >
+              Approve ID
+            </Button>
+          </div>
+          {/* In the keys hint's place, under the buttons, so they stay where they are. */}
+          {blockedLine ?? (
+            <p className="text-sm text-slate [@media(pointer:coarse)]:hidden" aria-hidden="true">
+              Keys while you're in this panel: A approve (5 seconds to undo) · R reject · → next
+            </p>
+          )}
         </div>
-        <p className="text-sm text-slate [@media(pointer:coarse)]:hidden" aria-hidden="true">
-          Keys while you're in this panel: A approve (5 seconds to undo) · R reject · → next
-        </p>
-      </div>
+      )}
       {sheets}
     </section>
   );

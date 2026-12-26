@@ -4,7 +4,7 @@ import { Button, Segmented, Sheet } from '@/components/ui';
 import type { IdCardSide } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { focusWasLost } from './focus';
-import { PHOTO_ERROR_TEXT, photoSrc } from './photos';
+import { PHOTO_ERROR_TEXT, photoSrc, type PhotoStatus } from './photos';
 
 const SIDE_LABEL: Record<IdCardSide, string> = { front: 'Front', back: 'Back' };
 
@@ -23,6 +23,8 @@ interface IdImageProps {
   boxClassName?: string;
   /** Once loaded: is the photo wider than tall? */
   onShape?: (landscape: boolean) => void;
+  /** The photo was drawn, failed, or is being tried again. */
+  onStatus?: (status: PhotoStatus) => void;
 }
 
 /** One ID photo: skeleton while loading, "Photo couldn't load. Try again." with a retry button. */
@@ -34,8 +36,9 @@ function IdImage({
   imgClassName,
   boxClassName,
   onShape,
+  onStatus,
 }: IdImageProps) {
-  const [state, setState] = useState<{ attempt: number; status: 'loading' | 'loaded' | 'failed' }>({
+  const [state, setState] = useState<{ attempt: number; status: PhotoStatus }>({
     attempt: 0,
     status: 'loading',
   });
@@ -67,6 +70,7 @@ function IdImage({
               event.stopPropagation();
               focusPhoto.current = true;
               setState((s) => ({ attempt: s.attempt + 1, status: 'loading' }));
+              onStatus?.('loading');
             }}
           >
             Try again
@@ -96,10 +100,12 @@ function IdImage({
               const { naturalWidth, naturalHeight } = event.currentTarget;
               if (naturalWidth > 0 && naturalHeight > 0) onShape?.(naturalWidth > naturalHeight);
               setState((s) => ({ ...s, status: 'loaded' }));
+              onStatus?.('loaded');
             }}
             onError={(event) => {
               focusRetry.current = event.currentTarget === document.activeElement;
               setState((s) => ({ ...s, status: 'failed' }));
+              onStatus?.('failed');
             }}
             // Inset ring: the frames clip anything outside the photo (overflow hidden or auto), so
             // the global 2 px-outside ring was invisible after a retry focused it (round 4).
@@ -120,6 +126,7 @@ export interface IdPhotoProps {
   /** The small button's word ("Zoom"); the side and the name follow it for screen readers. */
   zoomHint: string;
   onZoom: () => void;
+  onStatus?: (status: PhotoStatus) => void;
   caption?: boolean;
   className?: string;
 }
@@ -136,6 +143,7 @@ export function IdPhoto({
   version,
   zoomHint,
   onZoom,
+  onStatus,
   caption = true,
   className,
 }: IdPhotoProps) {
@@ -164,6 +172,7 @@ export function IdPhoto({
           version={version}
           imgClassName="h-full w-full object-contain"
           onShape={(isLandscape) => setShape({ key: photoKey, landscape: isLandscape })}
+          onStatus={onStatus}
         />
         <button
           type="button"
@@ -193,6 +202,7 @@ export interface IdZoomSheetProps {
   detail?: string;
   initialSide: IdCardSide;
   onClose: () => void;
+  onStatus?: (side: IdCardSide, status: PhotoStatus) => void;
 }
 
 /** Big view of both sides with a 2× zoom (pinch-zoom also works on phones). */
@@ -203,6 +213,7 @@ export function IdZoomSheet({
   detail,
   initialSide,
   onClose,
+  onStatus,
 }: IdZoomSheetProps) {
   const [side, setSide] = useState<IdCardSide>(initialSide);
   const [zoomed, setZoomed] = useState(false);
@@ -245,6 +256,7 @@ export function IdZoomSheet({
             version={version}
             boxClassName={cn('py-16', !zoomed && 'm-auto')}
             imgClassName={cn('block h-auto max-w-none', zoomed ? 'w-[200%]' : 'm-auto w-full')}
+            onStatus={(status) => onStatus?.(side, status)}
           />
         </div>
       </div>
@@ -253,7 +265,15 @@ export function IdZoomSheet({
 }
 
 /** Small decorative thumbnail of the card front (bulk approve rows); an icon if it can't load. */
-export function IdThumb({ userId, version }: { userId: string; version?: string | null }) {
+export function IdThumb({
+  userId,
+  version,
+  onStatus,
+}: {
+  userId: string;
+  version?: string | null;
+  onStatus?: (status: PhotoStatus) => void;
+}) {
   const src = photoSrc(userId, 'front', 0, version);
   // Which URL failed: new photos are tried afresh.
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -267,7 +287,11 @@ export function IdThumb({ userId, version }: { userId: string; version?: string 
           key={src}
           src={src}
           alt=""
-          onError={() => setFailedSrc(src)}
+          onLoad={() => onStatus?.('loaded')}
+          onError={() => {
+            setFailedSrc(src);
+            onStatus?.('failed');
+          }}
           // contain: a landscape photo shows whole, not as an unreadable cropped strip.
           className="h-full w-full object-contain"
         />

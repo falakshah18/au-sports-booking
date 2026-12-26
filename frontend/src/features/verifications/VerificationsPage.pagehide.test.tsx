@@ -7,6 +7,9 @@ import { findUser } from '@/mocks/rules';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
 import { shortcutUndo } from './verificationModel';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
+
+autoLoadIdPhotos();
 
 /*
  * F-03 (cross-browser QA, 25 Dec 2026): A says "Approving … (5 seconds to undo)". Reloading or

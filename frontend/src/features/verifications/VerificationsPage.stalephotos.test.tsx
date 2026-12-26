@@ -1,3 +1,4 @@
+import { delay, http } from 'msw';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +7,7 @@ import { server } from '@/mocks/node';
 import { setPersonaId, PERSONAS } from '@/mocks/personas';
 import { findUser, toAdminStudent, toMe } from '@/mocks/rules';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
 import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
 import { IdPhoto } from './IdPhoto';
 import VerificationsPage from './VerificationsPage';
@@ -16,7 +18,10 @@ import { shortcutUndo } from './verificationModel';
  * change, so the screen kept the old image: staff could approve or reject photos never shown.
  * Every photo carries `id_card_uploaded_at` in its URL and key, and a decision carries the time
  * of the photos first shown, so new ones are refused once before they can be decided on.
+ * Nothing is decided before the photos have loaded, a refusal never counts as having looked, and
+ * the open student stays open until staff move on (independent review of #378, 26 Dec 2026).
  */
+const photos = autoLoadIdPhotos();
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
@@ -470,8 +475,21 @@ describe('a decision is about the photos that were on screen', () => {
     }
   }
 
+  const approveTicked = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: /^Approve \d+ students?$/ }));
+
+  const box = (name = 'Riya Shah') => screen.getByRole('checkbox', { name: `Select ${name}` });
+
+  async function preview(user: ReturnType<typeof userEvent.setup>, ...sides: 'Back'[]) {
+    await user.click(screen.getByRole('button', { name: /Riya Shah.*see photos/ }));
+    const sheet = screen.getByRole('dialog', { name: "Riya Shah's ID card" });
+    for (const side of sides) await user.click(within(sheet).getByRole('radio', { name: side }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  }
+
   it.each([['ticked one by one'], ['ticked with Select all']])(
-    '"Select several", %s: photos that changed after the tick are skipped, even once listed',
+    '"Select several", %s: a student who sent new photos is unticked, and a second press leaves them',
     async (how) => {
       const { user, poll } = await openRiya();
       const seen = versionOf('u-riya');
@@ -483,88 +501,383 @@ describe('a decision is about the photos that were on screen', () => {
       }
       const sent = track();
       resend('u-riya');
-      await poll();
 
-      const approve = () =>
-        user.click(screen.getByRole('button', { name: /^Approve \d+ students?$/ }));
-      await approve();
+      // The page has not heard of them: the server leaves Riya out.
+      await approveTicked(user);
 
       expect(
         await screen.findByText(/^Riya Shah sent new photos after you looked/),
       ).toBeInTheDocument();
-      expect(findUser('u-riya')!.verification_status).toBe('PENDING');
-      expect(findUser('u-meera')!.verification_status).toBe('APPROVED');
       const times = sent[0].students as Array<Record<string, string>>;
       expect(times.find((s) => s.user_id === 'u-riya')!.expected_id_card_uploaded_at).toBe(seen);
+      expect(findUser('u-meera')!.verification_status).toBe('APPROVED');
 
-      // Still ticked, with the new photo beside the name: a second press is about that one.
-      expect(screen.getByRole('checkbox', { name: 'Select Riya Shah' })).toBeChecked();
-      await approve();
-      await waitFor(() => expect(findUser('u-riya')!.verification_status).toBe('APPROVED'));
+      await poll();
+      await waitFor(() => expect(box()).toBeDisabled());
+      expect(box()).not.toBeChecked();
+      await user.click(screen.getByRole('button', { name: /^Approve \d+ students?$/ }));
+      expect(sent).toHaveLength(1);
+      expect(findUser('u-riya')!.verification_status).toBe('PENDING');
     },
   );
 
-  const approveTicked = (user: ReturnType<typeof userEvent.setup>) =>
-    user.click(screen.getByRole('button', { name: /^Approve \d+ students?$/ }));
-
-  async function preview(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole('button', { name: /Riya Shah.*see photos/ }));
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  }
-
-  it('"Select several": photos that changed between the preview and the tick are skipped', async () => {
+  it('"Select several": new photos seen on a refetch untick at once, with the reason', async () => {
     const { user, poll } = await openRiya();
-    await user.click(screen.getByRole('button', { name: 'Select several' }));
-    await preview(user);
+    await tick(user, 'Riya Shah', 'Meera Vora');
+    const sent = track();
     resend('u-riya');
     await poll();
-    await user.click(screen.getByRole('checkbox', { name: 'Select Riya Shah' }));
-
-    await approveTicked(user);
 
     expect(
-      await screen.findByText(/^Riya Shah sent new photos after you looked/),
+      await screen.findByText(/^Riya Shah sent new photos, so they are no longer ticked/),
     ).toBeInTheDocument();
+    expect(box()).not.toBeChecked();
+    expect(box()).toBeDisabled();
+    expect(
+      screen.getByText(/New photos: tap the name and look at the front and back/),
+    ).toBeVisible();
+
+    await approveTicked(user);
+    await waitFor(() => expect(findUser('u-meera')!.verification_status).toBe('APPROVED'));
+    expect(sent[0].students).toHaveLength(1);
     expect(findUser('u-riya')!.verification_status).toBe('PENDING');
   });
 
-  it('"Select several": opening the preview after the change is a new look', async () => {
+  it('"Select several": only the new front AND back on screen allow the tick again', async () => {
     const { user, poll } = await openRiya();
     await tick(user, 'Riya Shah');
     resend('u-riya');
     await poll();
-    await preview(user);
 
+    await preview(user);
+    expect(box()).toBeDisabled();
+    await preview(user, 'Back');
+    expect(box()).toBeEnabled();
+    await user.click(box());
     await approveTicked(user);
 
     await waitFor(() => expect(findUser('u-riya')!.verification_status).toBe('APPROVED'));
   });
 
-  it('"Select several": a third set of photos after being told is skipped again', async () => {
+  it('"Select several": photos that changed between the preview and the tick need a new look', async () => {
     const { user, poll } = await openRiya();
-    await tick(user, 'Riya Shah');
-    const sent = track();
-    resend('u-riya');
-    await approveTicked(user);
-    await screen.findByText(/^Riya Shah sent new photos after you looked/);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Approve 1 student' })).not.toHaveAttribute(
-        'aria-disabled',
-      ),
-    );
-    const second = versionOf('u-riya');
+    await user.click(screen.getByRole('button', { name: 'Select several' }));
+    await preview(user, 'Back');
     resend('u-riya');
     await poll();
 
-    await approveTicked(user);
+    await waitFor(() => expect(box()).toBeDisabled());
+  });
 
-    await waitFor(() => expect(sent).toHaveLength(2));
-    await waitFor(() =>
-      expect(sent[1].students).toEqual([
-        { user_id: 'u-riya', expected_id_card_uploaded_at: second },
-      ]),
-    );
+  it('"Select several": a third set of photos needs a third look', async () => {
+    const { user, poll } = await openRiya();
+    await tick(user, 'Riya Shah');
+    resend('u-riya');
+    await poll();
+    await preview(user, 'Back');
+    await user.click(box());
+    resend('u-riya');
+    await poll();
+
+    await waitFor(() => expect(box()).toBeDisabled());
+    expect(box()).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Approve 0 students' })).toBeDisabled();
+  });
+
+  it('"Select several": no tick before the thumbnail has loaded', async () => {
+    photos.hold();
+    const { user, container } = renderIdChecks();
+    await user.click(await screen.findByRole('button', { name: 'Select several' }));
+
+    expect(box()).toBeDisabled();
+    expect(screen.getAllByText('Loading photo…').length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(screen.getByRole('button', { name: 'Approve 0 students' })).toBeDisabled();
+
+    fireEvent.load(container.querySelector('img[src*="/u-riya/id-card/front"]')!);
+    expect(box()).toBeEnabled();
+    expect(box('Meera Vora')).toBeDisabled();
+  });
+});
+
+describe('nothing is decided before the photos have loaded', () => {
+  const approve = () => screen.getByRole('button', { name: /^Approve( ID)?$/ });
+  const reject = () => screen.getByRole('button', { name: 'Reject…' });
+  const off = (button: HTMLElement) => expect(button).toHaveAttribute('aria-disabled', 'true');
+  const on = (button: HTMLElement) => expect(button).not.toHaveAttribute('aria-disabled');
+  const WAIT = 'Wait for both photos to load.';
+  const FAILED = "A photo couldn't load. Try again before approving. You can still reject.";
+
+  async function openHeld(width?: number) {
+    photos.hold();
+    const app = await openRiya(width);
+    return { ...app, sent: track() };
+  }
+
+  it.each([
+    ['desktop', 1440],
+    ['phone', 390],
+  ])('loading (%s): Approve and Reject wait, and say why', async (_, width) => {
+    const { user, sent } = await openHeld(width);
+    off(approve());
+    off(reject());
+    expect(screen.getByText(WAIT)).toBeVisible();
+    await user.click(approve());
+    await user.click(reject());
+    fireEvent.load(photo('Front'));
+    off(approve());
+    off(reject());
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+
+    fireEvent.load(photo('Back'));
+
+    on(approve());
+    on(reject());
+    expect(screen.queryByText(WAIT)).not.toBeInTheDocument();
+    await user.click(approve());
+    await waitFor(() => expect(findUser('u-riya')!.verification_status).toBe('APPROVED'));
+  });
+
+  it('the A and R keys wait too', async () => {
+    shortcutUndo.ms = 0;
+    const { sent } = await openHeld();
+    panelKey('a');
+    panelKey('r');
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toHaveLength(0);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(findUser('u-riya')!.verification_status).toBe('PENDING');
+  });
+
+  it('a photo that failed: no approval, but rejecting stays possible; a retry waits again', async () => {
+    const { user } = await openHeld();
+    fireEvent.load(photo('Front'));
+    fireEvent.error(photo('Back'));
+
+    off(approve());
+    on(reject());
+    expect(screen.getByText(FAILED)).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    off(reject());
+    fireEvent.error(photo('Back'));
+    await user.click(reject());
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  });
+
+  it('new photos swapped in: blocked again until those have loaded', async () => {
+    const { poll } = await openHeld();
+    fireEvent.load(photo('Front'));
+    fireEvent.load(photo('Back'));
+    on(approve());
+
+    resend('u-riya');
+    await poll();
+    await waitFor(() => expect(versionIn(photo('Front'))).toBe(versionOf('u-riya')));
+
+    off(approve());
+    off(reject());
+  });
+
+  it('stopping access waits for the photos on file as well', async () => {
+    photos.hold();
+    const { user } = renderIdChecks();
+    await user.click(await screen.findByRole('button', { name: /^Approved/ }));
+    const revoke = () => screen.getByRole('button', { name: 'Revoke access…' });
+    await screen.findByRole('button', { name: 'Revoke access…' });
+    const images = screen.queryAllByRole('img', { name: /'s ID card$/ });
+    expect(images).toHaveLength(2);
+
+    off(revoke());
+    await user.click(revoke());
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    fireEvent.load(images[0]);
+    fireEvent.error(images[1]);
+    on(revoke());
+  });
+});
+
+describe('the open student stays open', () => {
+  /** 20 more waiting students, all sent after the seeded 7: 27 in all, so Riya can leave page 1. */
+  function seedLongQueue() {
+    const aarav = findUser('u-aarav')!;
+    const first = Date.parse(aarav.id_card_uploaded_at!);
+    for (let i = 1; i <= 20; i += 1) {
+      db.users.push({
+        ...aarav,
+        id: `u-extra-${i}`,
+        full_name: `Extra Student ${String(i).padStart(2, '0')}`,
+        email: `extra.${i}@ahduni.edu.in`,
+        id_card_uploaded_at: new Date(first + i * 60_000).toISOString(),
+      });
+    }
+  }
+
+  /** Sends new photos now: the youngest in a queue that is oldest first, so onto page 2. */
+  function resendToTheEnd(id: string) {
+    // A whole minute: the mock's API form of the time drops the seconds.
+    const later = Math.ceil(Date.now() / 60_000) * 60_000 + 86_400_000;
+    findUser(id)!.id_card_uploaded_at = new Date(later).toISOString();
+  }
+
+  const heading = () => screen.getByRole('heading', { level: 2 });
+  const approve = () => screen.getByRole('button', { name: 'Approve ID' });
+  const ready = () => waitFor(() => expect(approve()).not.toHaveAttribute('aria-disabled'));
+  const statuses = () =>
+    db.users.filter((u) => u.verification_status === 'PENDING').map((u) => u.id);
+
+  async function openLong() {
+    seedLongQueue();
+    const app = await openRiya();
+    await ready();
+    return app;
+  }
+
+  async function expectRiyaStillOpen() {
+    await waitFor(() => expect(versionIn(photo('Front'))).toBe(versionOf('u-riya')));
+    expect(heading()).toHaveTextContent('Riya Shah');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(heading()).toHaveTextContent('Riya Shah');
+  }
+
+  it('a poll moves them off page 1: same student, new photos; a second press approves them', async () => {
+    const { user, poll } = await openLong();
+    const before = statuses();
+    resendToTheEnd('u-riya');
+    await poll();
+    await expectRiyaStillOpen();
+    expect(screen.getByText('Now on another page')).toBeInTheDocument();
+
+    await ready();
+    await user.click(approve());
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument();
+    await expectRiyaStillOpen();
+    expect(statuses()).toEqual(before);
+
+    await ready();
+    await user.click(approve());
+    await waitFor(() => expect(findUser('u-riya')!.verification_status).toBe('APPROVED'));
+    expect(statuses()).toEqual(before.filter((id) => id !== 'u-riya'));
+    await waitFor(() => expect(heading()).toHaveTextContent('Meera Vora'));
+  });
+
+  it.each([['Approve ID'], ['the A key']])(
+    '%s on photos the page has not heard of: refused above the same student',
+    async (how) => {
+      shortcutUndo.ms = 0;
+      const { user } = await openLong();
+      const before = statuses();
+      resendToTheEnd('u-riya');
+
+      if (how === 'the A key') panelKey('a');
+      else await user.click(approve());
+
+      expect(await screen.findByText(CHANGED)).toBeInTheDocument();
+      await expectRiyaStillOpen();
+      expect(statuses()).toEqual(before);
+    },
+  );
+
+  it('the approver’s own decision is never called someone else’s while it settles', async () => {
+    const { user } = await openRiya();
+    await ready();
+    // The refetch after the decision is slow, so the waiting list drops Riya well before the
+    // approval is reported back.
+    server.use(
+      http.get('*/admin/users', async ({ request }) => {
+        if (request.url.includes('status=APPROVED')) await delay(400);
+        return undefined;
+      }),
+    );
+    const said: string[] = [];
+    const watch = new MutationObserver(() => {
+      if (document.body.textContent.includes('Someone else already checked this student.')) {
+        said.push('said');
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+    await user.click(approve());
+    expect(await screen.findByText('Approved. Riya will get an email.')).toBeInTheDocument();
+    await waitFor(() => expect(heading()).toHaveTextContent('Meera Vora'));
+    watch.disconnect();
+    expect(said).toHaveLength(0);
+  });
+
+  it('decided by another staff member while off the page: said, no buttons, no swap', async () => {
+    const { user, poll } = await openLong();
+    resendToTheEnd('u-riya');
+    await poll();
+    await expectRiyaStillOpen();
+    Object.assign(findUser('u-riya')!, { verification_status: 'APPROVED' });
+    await poll();
+
+    expect(
+      await screen.findByText('Someone else already checked this student.'),
+    ).toBeInTheDocument();
+    expect(heading()).toHaveTextContent('Riya Shah');
+    expect(screen.getByRole('alert')).toHaveTextContent('Someone else already checked');
+    // Focus was on the panel: it stays there, not on <body> once the buttons go.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.queryByRole('button', { name: 'Approve ID' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reject…' })).not.toBeInTheDocument();
+    panelKey('a');
+    panelKey('r');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Next student waiting' }));
+    await waitFor(() => expect(heading()).toHaveTextContent('Meera Vora'));
+  });
+
+  it.each([
+    [
+      'their photos were deleted',
+      /^This student's photos were deleted/,
+      () => {
+        // As "Delete ID photos" leaves them: still PENDING, but off the waiting queue.
+        Object.assign(findUser('u-riya')!, {
+          id_card_uploaded_at: null,
+          onboarding_complete: false,
+        });
+      },
+    ],
+    [
+      'their account is gone',
+      /^This student is no longer on ID checks/,
+      () => {
+        db.users.splice(
+          db.users.findIndex((u) => u.id === 'u-riya'),
+          1,
+        );
+      },
+    ],
+  ])('%s while open: said, and nothing to press', async (_, message, change) => {
+    const { poll } = await openRiya();
+    change();
+    await poll();
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(heading()).toHaveTextContent('Riya Shah');
+    expect(screen.queryByRole('button', { name: 'Approve ID' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reject…' })).not.toBeInTheDocument();
+  });
+
+  it('an A still waiting for a student someone else decided is dropped', async () => {
+    shortcutUndo.ms = 60_000;
+    const sent = track();
+    const { poll, unmount } = await openRiya();
+    await ready();
+    panelKey('a');
+    Object.assign(findUser('u-riya')!, { verification_status: 'REVOKED' });
+    await poll();
+
+    await screen.findByText('Someone else already checked this student.');
+    expect(screen.queryByText('Approving Riya…')).not.toBeInTheDocument();
+    unmount();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toHaveLength(0);
   });
 });

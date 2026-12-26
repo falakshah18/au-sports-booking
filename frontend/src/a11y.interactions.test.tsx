@@ -4,7 +4,10 @@ import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { findUser } from '@/mocks/rules';
 import { axeViolations, clearViewport, DESKTOP, PHONE, setViewport } from '@/test/a11y';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
 import { renderApp } from '@/test/app';
+
+autoLoadIdPhotos();
 
 /*
  * #92 attacks, kept as regression tests: axe with sheets, menus, errors and toasts open, and the

@@ -10,11 +10,14 @@ import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
 import { addMonths, findUser, toAdminStudent, toMe } from '@/mocks/rules';
 import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
 import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
 import { LATCH_MS } from '@/components/ui/Button';
 import { renderApp } from '@/test/app';
 import VerificationsPage from './VerificationsPage';
 import { shortcutUndo } from './verificationModel';
+
+autoLoadIdPhotos();
 
 /*
  * Mock backend: 7 students waiting, oldest first (Riya Shah 49 h, Meera Vora 30 h, Diya Joshi …).
@@ -375,7 +378,7 @@ describe('ID checks — a long waiting queue (more than one page)', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('does not say "someone else" when the student only moved to the previous page', async () => {
+  it('keeps the student open, without "someone else", when they only moved to the previous page', async () => {
     setViewport(1440);
     seedLongQueue();
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -398,8 +401,9 @@ describe('ID checks — a long waiting queue (more than one page)', () => {
       });
       await vi.advanceTimersByTimeAsync(31_000); // the waiting queue refetches every 30 s
 
-      expect(await reviewHeading('Extra Student 20')).toBeInTheDocument();
+      expect(await screen.findByText('Now on another page')).toBeInTheDocument();
       await vi.advanceTimersByTimeAsync(500);
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Extra Student 19');
       expect(
         screen.queryByText('Someone else already checked this student.'),
       ).not.toBeInTheDocument();
@@ -424,6 +428,10 @@ describe('ID checks — a long waiting queue (more than one page)', () => {
       expect(
         await screen.findByText('Someone else already checked this student.'),
       ).toBeInTheDocument();
+      // They stay open, with nothing to decide, until the approver moves on.
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Riya Shah');
+      expect(screen.queryByRole('button', { name: 'Approve ID' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Next student waiting' }));
       expect(await reviewHeading('Meera Vora')).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -581,12 +589,13 @@ describe('ID checks — approve several at once (AM06)', () => {
     expect(await screen.findByText(`Approved ${total - 1} students`)).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Meera Vora sent new photos after you looked, so they were not approved. Tap the name to check the new photos.',
+        'Meera Vora sent new photos after you looked, so they were not approved. Tap the name and look at the front and back before ticking again.',
       ),
     ).toBeInTheDocument();
     expect(findUser('u-meera')!.verification_status).toBe('PENDING');
     expect(findUser('u-riya')!.verification_status).toBe('APPROVED');
-    expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).toBeChecked();
+    // Unticked: a second press must not approve photos that were never on screen.
+    expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).not.toBeChecked();
   });
 });
 
