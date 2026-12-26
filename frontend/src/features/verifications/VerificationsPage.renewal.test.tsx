@@ -9,6 +9,9 @@ import { findUser, toAdminStudent } from '@/mocks/rules';
 import { api } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
 import { shortcutUndo } from './verificationModel';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
+
+autoLoadIdPhotos();
 
 /*
  * ADR-012 on ID checks (AD03 / AM06) through the whole app and the mock backend: the date approval
@@ -221,24 +224,24 @@ describe('ID checks — approve several at once when the server skips students',
     expect(screen.queryByLabelText(/Access lasts until/)).not.toBeInTheDocument();
   });
 
-  it('all skipped (new photos from both): no "Approved" toast, both named and still ticked', async () => {
+  it('all skipped (new photos from both): no "Approved" toast, both named and unticked', async () => {
     const { user } = await openBulk(['Riya Shah', 'Meera Vora']);
     findUser('u-riya')!.id_card_uploaded_at = new Date().toISOString();
     findUser('u-meera')!.id_card_uploaded_at = new Date().toISOString();
     await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
     expect(
       await screen.findByText(
-        'Riya Shah, Meera Vora sent new photos after you looked, so they were not approved. Tap the name to check the new photos.',
+        'Riya Shah, Meera Vora sent new photos after you looked, so they were not approved. Tap the name and look at the front and back before ticking again.',
       ),
     ).toBeVisible();
     expect(screen.queryByText(/^Approved \d/)).not.toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Select Riya Shah' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Approve 2 students' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Select Riya Shah' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Approve 0 students' })).toBeDisabled();
     expect(findUser('u-riya')!.verification_status).toBe('PENDING');
   });
 
-  it('some skipped: new photos are named and stay ticked, other reasons are silent, the rest approved', async () => {
+  it('some skipped: new photos are named and unticked, other reasons are silent, the rest approved', async () => {
     const { user } = await openBulk(['Riya Shah', 'Meera Vora', 'Diya Joshi']);
     // Someone else approved Riya meanwhile; Meera sent new photos.
     Object.assign(findUser('u-riya')!, {
@@ -252,13 +255,13 @@ describe('ID checks — approve several at once when the server skips students',
     // PR decision 3 (#179's rule): only PHOTOS_CHANGED is named; NOT_PENDING is silent.
     expect(
       screen.getByText(
-        'Meera Vora sent new photos after you looked, so they were not approved. Tap the name to check the new photos.',
+        'Meera Vora sent new photos after you looked, so they were not approved. Tap the name and look at the front and back before ticking again.',
       ),
     ).toBeVisible();
     expect(screen.queryByText(/Riya Shah (was|sent)/)).not.toBeInTheDocument();
     expect(findUser('u-diya')!.verification_status).toBe('APPROVED');
     expect(findUser('u-meera')!.verification_status).toBe('PENDING');
-    expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).not.toBeChecked();
     await waitFor(() =>
       expect(screen.queryByRole('checkbox', { name: 'Select Riya Shah' })).not.toBeInTheDocument(),
     );
@@ -406,7 +409,7 @@ describe('ID checks — bulk approve against the #41 response shape', () => {
     expect(screen.queryByText(/^Approved \d/)).not.toBeInTheDocument();
   });
 
-  it('new photos and owed rules in one batch: both are said, and both students stay ticked', async () => {
+  it('new photos and owed rules in one batch: both are said; only the owed rules stay ticked', async () => {
     respond({
       approved: [],
       skipped: [
@@ -421,7 +424,7 @@ describe('ID checks — bulk approve against the #41 response shape', () => {
     expect(
       screen.getByText(/1 student hasn't agreed to the rules yet and was left out\./),
     ).toBeVisible();
-    expect(screen.getByRole('checkbox', { name: 'Select Riya Shah' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select Riya Shah' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).toBeChecked();
   });
 
@@ -470,7 +473,7 @@ describe('ID checks — bulk approve against the #41 response shape', () => {
     expect(screen.queryByText(/Nobody was approved/)).not.toBeInTheDocument();
   });
 
-  it('a ticked student without a photo time is not sent; the others are approved', async () => {
+  it('a student without a photo time cannot be ticked; the others are approved', async () => {
     const { bulk } = track();
     // A waiting list item that (against the contract) has no photo time.
     server.use(
@@ -488,7 +491,8 @@ describe('ID checks — bulk approve against the #41 response shape', () => {
       }),
     );
     const { user } = await openBulk(['Riya Shah', 'Meera Vora']);
-    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
+    expect(screen.getByRole('checkbox', { name: 'Select Riya Shah' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Approve 1 student' }));
     expect(await screen.findByText('Approved 1 student')).toBeVisible();
     await waitFor(() => expect(bulk[0]).toHaveProperty('students'));
     expect(bulk).toHaveLength(1);

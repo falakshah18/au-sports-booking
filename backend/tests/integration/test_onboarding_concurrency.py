@@ -115,6 +115,10 @@ async def _wait_for_a_lock_wait(engine: AsyncEngine) -> None:
     )
     async with engine.connect() as conn:
         for _ in range(int(LOCK_WAIT_TIMEOUT_SECONDS / POLL_SECONDS)):
+            # pg_stat_activity is read once per transaction and kept: refresh it each time, or a
+            # wait that starts after the first poll is never seen (an upload now reaches the lock
+            # on a new connection, after its read transaction ended, 25 Dec 2026).
+            await conn.execute(text("SELECT pg_stat_clear_snapshot()"))
             if (await conn.execute(query)).scalar_one():
                 return
             await asyncio.sleep(POLL_SECONDS)

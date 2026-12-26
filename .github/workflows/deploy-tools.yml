@@ -1,0 +1,59 @@
+name: deploy-tools
+
+# The deploy job installs the Firebase CLI from .github/deploy-tools/package-lock.json with npm ci
+# --ignore-scripts, before it signs in to Google Cloud (docs/07-operations/ci-cd.md). This runs the
+# same install on pull requests that change the lockfile or the deploy workflow (Dependabot's
+# included), so a lockfile npm ci refuses, or a CLI that does not start without its install
+# scripts, fails here instead of on the next deploy. No secrets, no Google Cloud.
+on:
+  pull_request:
+    paths:
+      - ".github/deploy-tools/**"
+      - ".github/scripts/install-deploy-tools.sh"
+      - ".github/workflows/deploy.yml"
+      - ".github/workflows/deploy-tools.yml"
+  push:
+    branches: [main]
+    paths:
+      - ".github/deploy-tools/**"
+      - ".github/scripts/install-deploy-tools.sh"
+      - ".github/workflows/deploy.yml"
+      - ".github/workflows/deploy-tools.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  firebase-cli:
+    name: firebase-cli
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Same Node.js as the deploy job.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install the Firebase CLI as the deploy job does
+        run: bash .github/scripts/install-deploy-tools.sh
+
+      # `deploy --help` loads the whole deploy command, Hosting included, and with it superstatic,
+      # which asks for the optional re2 module that --ignore-scripts leaves unbuilt.
+      - name: The CLI starts and loads its deploy code without install scripts
+        run: |
+          firebase --version
+          firebase deploy --help > /dev/null
+          test ! -e "$RUNNER_TEMP/deploy-tools/node_modules/re2/build/Release/re2.node"
+          echo "firebase deploy loads without the re2 native module (install scripts were skipped)."

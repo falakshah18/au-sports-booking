@@ -469,5 +469,6 @@ async def test_processing_is_bounded_and_off_the_event_loop(
     async with anyio.create_task_group() as group:
         for _ in range(8):
             group.start_soon(process_id_card_async, b"x", "front")
-    assert peak <= 2
+    # One decode at a time per process (S-01): two at once ran a 1 GiB api out of memory.
+    assert peak == 1
     assert threading.get_ident() not in threads

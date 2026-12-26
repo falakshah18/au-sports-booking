@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 GENERIC_SERVER_ERROR_MESSAGE: Final = "Something went wrong. Please try again."
 VALIDATION_ERROR_MESSAGE: Final = "Some details are not valid."
+SERVICE_UNAVAILABLE_MESSAGE: Final = "The service is temporarily unavailable. Please try again."
 _UNHANDLED_LOGGED_SCOPE_KEY = "_unhandled_exception_logged"
 
 
@@ -138,7 +139,7 @@ _DEFAULT_MESSAGES: Final[Mapping[ErrorCode, str]] = MappingProxyType(
         ErrorCode.METHOD_NOT_ALLOWED: "This action isn't allowed here.",
         ErrorCode.RATE_LIMITED: "Too many requests. Please slow down.",
         ErrorCode.VALIDATION_ERROR: "This request could not be processed.",
-        ErrorCode.SERVICE_UNAVAILABLE: "The service is temporarily unavailable. Please try again.",
+        ErrorCode.SERVICE_UNAVAILABLE: SERVICE_UNAVAILABLE_MESSAGE,
         ErrorCode.SERVER_ERROR: GENERIC_SERVER_ERROR_MESSAGE,
     }
 )

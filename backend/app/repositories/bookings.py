@@ -8,7 +8,7 @@ slot length (ADR-008). Callers hold the venue row lock while they count and pick
 
 import uuid
 from collections.abc import Collection
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
 from sqlalchemy import ColumnElement, and_, distinct, func, not_, select
@@ -18,6 +18,11 @@ from sqlalchemy.orm import aliased, selectinload
 from app.models.booking import Booking
 from app.models.enums import BookingStatus
 from app.models.sport import Sport, Venue
+
+# No booking is longer than this (ck_bookings_at_most_a_day), so one that overlaps a moment
+# started less than this long before it. Without the bound an overlap check reads the court's
+# whole history.
+MAX_BOOKING_SPAN = timedelta(hours=24)
 
 
 def _confirmed_overlapping(venue_id: int, start: datetime, end: datetime) -> ColumnElement[bool]:
@@ -35,6 +40,7 @@ def _confirmed_overlapping(venue_id: int, start: datetime, end: datetime) -> Col
         Booking.venue_id == venue_id,
         Booking.status == BookingStatus.CONFIRMED,
         Booking.start_time < end,
+        Booking.start_time > start - MAX_BOOKING_SPAN,
         Booking.end_time > start,
     )
 
@@ -253,7 +259,7 @@ async def count_confirmed_ending_after_by_user(
         )
         .group_by(Booking.user_id)
     )
-    return {user_id: count for user_id, count in (await session.execute(stmt)).tuples()}
+    return {user_id: count for user_id, count in (await session.execute(stmt)).all()}
 
 
 async def count_expiry_cancellations_after(
@@ -419,6 +425,7 @@ async def list_my_bookings(
             other.venue_id == Booking.venue_id,
             other.status == BookingStatus.CONFIRMED,
             other.start_time < Booking.end_time,
+            other.start_time > Booking.start_time - MAX_BOOKING_SPAN,
             other.end_time > Booking.start_time,
         )
         .correlate(Booking)

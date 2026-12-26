@@ -92,6 +92,10 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
     );
   }
 
+  function close() {
+    if (!sending.current && !update.isPending) onClose();
+  }
+
   const title = closing
     ? `Close ${sport.name}?`
     : `Retire ${courtsWord(retiring)} of ${sport.name}?`;
@@ -109,7 +113,7 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
   return (
     <Sheet
       open
-      onClose={onClose}
+      onClose={close}
       role="alertdialog"
       title={title}
       footer={
@@ -125,7 +129,7 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
           >
             {confirmLabel}
           </Button>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={close}>
             {closing ? 'Keep it open' : 'Keep the courts'}
           </Button>
         </>

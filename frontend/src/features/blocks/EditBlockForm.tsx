@@ -1,5 +1,5 @@
 import { CalendarDays, Check, MapPin } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type MutableRefObject } from 'react';
 import { Banner, Button, Input, Radio, RadioGroup, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { formatDate, hhmmToMinutes } from '@/lib/time';
@@ -8,6 +8,7 @@ import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   blockErrorText,
   blockReasonError,
+  checkCanRetry,
   conflictButtonLabel,
   courtsLabel,
   defaultEditChoice,
@@ -24,7 +25,7 @@ import {
 } from './blockModel';
 import { PANEL_ACTIONS } from './BlockPanel';
 import { ClashSummary } from './ClashSummary';
-import { useDebouncedValue } from './hooks';
+import { useCheckAgainOnEdit, useDebouncedValue } from './hooks';
 import { PartialUpdateError, useBlockUpdatePreview, useUpdateBlocks } from './queries';
 
 export interface EditBlockFormProps {
@@ -32,6 +33,8 @@ export interface EditBlockFormProps {
   rules: BlockRules;
   venueName: (venueId: number) => string;
   onClose: () => void;
+  /** True while the save is in flight so the parent panel won't close mid-request. */
+  savingRef?: MutableRefObject<boolean>;
 }
 
 /**
@@ -81,7 +84,7 @@ function partialEditText(error: PartialUpdateError, group: BlockGroup): string {
   return parts.join(' ');
 }
 
-export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFormProps) {
+export function EditBlockForm({ group, rules, venueName, onClose, savingRef }: EditBlockFormProps) {
   const toast = useToast();
   const [start, setStart] = useState(group.start);
   const [end, setEnd] = useState(group.end);
@@ -105,8 +108,8 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   const target = useDebouncedValue(liveTarget);
   const preview = useBlockUpdatePreview(target);
   // A failed check stays failed while it is checked again on its own (see useNewBlock, round 4).
-  const checkFailure = useLoadFailure(preview, JSON.stringify(target)).error;
-  const previewError = preview.error ?? checkFailure;
+  const checkLoad = useLoadFailure(preview, JSON.stringify(target));
+  const previewError = preview.error ?? checkLoad.error;
   const previewData = previewError ? undefined : preview.data;
   const count = previewData?.affected_bookings_count ?? 0;
   const refused = previewRefuses(previewData);
@@ -121,13 +124,20 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   // Raters, 22 Dec 2026: while the new times overlapped another block the button read
   // "Overlaps …" and still sent the save (409). A refusal, or a check that has not answered for
   // these exact times yet, keeps it off too.
-  const checking =
-    liveTarget !== null &&
-    (JSON.stringify(liveTarget) !== JSON.stringify(target) || preview.isFetching);
+  const stale = JSON.stringify(liveTarget) !== JSON.stringify(target);
+  const checking = liveTarget !== null && (stale || preview.isFetching);
   const blocked = unchanged || checking || refused;
+  // A failed check: its Try again, and the next edit asks again, as for a new block (F-02).
+  const checkRetry = liveTarget !== null && checkCanRetry(previewError) ? checkLoad : undefined;
+  const checkAgainAfterEdit = useCheckAgainOnEdit(
+    checkRetry ? previewError : null,
+    stale,
+    checkLoad.tryAgain,
+  );
 
   // From the tap until the save settles (`update.isPending` only arrives with a later render).
-  const saving = useRef(false);
+  const localSaving = useRef(false);
+  const saving = savingRef ?? localSaving;
 
   /**
    * A refused save's message is about the values it sent: any change clears it (raters). Never
@@ -136,6 +146,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
    */
   function changed<T>(set: (value: T) => void, value: T) {
     if (!saving.current) update.reset();
+    checkAgainAfterEdit();
     set(value);
   }
 
@@ -166,6 +177,10 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         },
       );
     });
+  }
+
+  function close() {
+    if (!saving.current) onClose();
   }
 
   return (
@@ -246,6 +261,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         preview={previewData}
         loading={preview.isPending && liveTarget !== null}
         error={previewError}
+        retry={checkRetry}
         variant="panel"
         venueName={venueName}
       />
@@ -265,7 +281,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
       ) : null}
 
       <div className={PANEL_ACTIONS}>
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="secondary" onClick={close}>
           Cancel
         </Button>
         <Button

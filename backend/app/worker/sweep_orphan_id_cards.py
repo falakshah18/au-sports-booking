@@ -5,7 +5,9 @@ or ``DELETE /admin/users/{id}/id-card``). Conservative by design: only regular f
 matches the random-path rule, older than ``MIN_AGE`` (so an upload between "file written" and "DB
 commit" is never touched), and not referenced by any row. Candidates are listed first, then the
 referenced set is read, so a file written meanwhile can only be missed, never wrongly deleted.
-Everything else found in the storage root is counted as ``unexpected_files`` and left alone.
+Everything else found in the storage root is counted as ``unexpected_files`` and left alone, except
+the temporary file of a photo write that a crash left behind (``<shard>/.<32 hex>.tmp``): after
+``MIN_AGE`` it is deleted too, because it holds an ID photo that nothing else can remove.
 Empty two-character folders are removed.
 
 Stats: ``{scanned, referenced, deleted, unexpected_files, delete_errors}``. The job raises (run
@@ -17,7 +19,7 @@ from datetime import date, timedelta
 from typing import Any
 
 import anyio.to_thread
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_config
@@ -40,13 +42,14 @@ async def sweep_orphan_id_cards(session: AsyncSession, today_ist: date) -> dict[
 
     rows = await session.execute(
         select(User.id_card_front_path, User.id_card_back_path).where(
-            User.id_card_front_path.is_not(None)
+            or_(User.id_card_front_path.is_not(None), User.id_card_back_path.is_not(None))
         )
     )
     referenced = {path for row in rows.all() for path in row if path is not None}
     doomed = [
         rel for rel, mtime in listing.candidates.items() if mtime < cutoff and rel not in referenced
     ]
+    doomed += [rel for rel, mtime in listing.leftovers.items() if mtime < cutoff]
 
     def sweep() -> tuple[int, int]:
         deleted = errors = 0

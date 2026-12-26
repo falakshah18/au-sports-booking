@@ -11,7 +11,8 @@
 - writes the plain-English ``summary`` (``app/services/audit_summaries.py``);
 - masks secrets and ID photo paths in ``details`` should an old row hold any.
 
-``build_filters()`` and ``build_items()`` are shared with the download
+``build_filters()`` and ``build_items()`` (``resolve_rows`` then ``items_from``) are shared with
+the download
 (``app/services/activity_export.py``), so a spreadsheet row says exactly what the page says.
 
 Nothing here logs ``details``, names or the search text.
@@ -22,13 +23,13 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import date, datetime, time, timedelta
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import IST, to_ist
-from app.models.enums import AuditAction, AuditTarget
+from app.models.enums import AuditAction, AuditTarget, Role
 from app.models.user import is_tombstone_email
 from app.repositories import audit_logs as audit_repo
 from app.repositories import audit_targets
@@ -59,11 +60,14 @@ __all__ = [
     "REDACTED",
     "SEARCH_TOO_SHORT",
     "TRUNCATED",
+    "ResolvedRows",
     "build_filters",
     "build_items",
     "court_label",
+    "items_from",
     "list_activity",
     "redact_details",
+    "resolve_rows",
 ]
 
 SEARCH_MIN_LENGTH: Final = 2
@@ -307,7 +311,33 @@ async def _labels_of_deleted_targets(
         resolved[key] = TargetInfo(label=_mask_text(label))
 
 
-def _actor_words(row: AuditLogRow) -> str:
+class _LogValues(NamedTuple):
+    """The columns of an ``AuditLog`` that an item is made of."""
+
+    id: uuid.UUID
+    actor_id: uuid.UUID | None
+    action_type: str
+    target_type: str
+    target_id: str
+    details: dict[str, Any]
+    created_at: datetime
+
+
+class _PlainRow(NamedTuple):
+    log: _LogValues
+    actor_name: str | None
+    actor_email: str | None
+    actor_role: Role | None
+
+
+class ResolvedRows(NamedTuple):
+    """One batch of rows with its target labels: plain data, safe to hand to another thread."""
+
+    rows: list[_PlainRow]
+    targets: dict[TargetKey, TargetInfo]
+
+
+def _actor_words(row: AuditLogRow | _PlainRow) -> str:
     if row.log.actor_id is None:
         return SYSTEM_ACTOR
     if is_tombstone_email(row.actor_email):
@@ -409,7 +439,12 @@ async def list_activity(
 
 
 async def build_items(session: AsyncSession, rows: list[AuditLogRow]) -> list[AuditLogItem]:
-    """The API items for ``rows``: labels looked up once for all of them, then each summary.
+    """The API items for ``rows``: labels looked up once for all of them, then each summary."""
+    return items_from(await resolve_rows(session, rows))
+
+
+async def resolve_rows(session: AsyncSession, rows: list[AuditLogRow]) -> ResolvedRows:
+    """The queries that items need, and ``rows`` copied out of the ORM.
 
     A fixed number of queries whatever the number of rows (one per target type present).
     """
@@ -417,11 +452,33 @@ async def build_items(session: AsyncSession, rows: list[AuditLogRow]) -> list[Au
         session, ((row.log.target_type, row.log.target_id) for row in rows)
     )
     await _labels_of_deleted_targets(session, rows, resolved)
+    plain = [
+        _PlainRow(
+            _LogValues(
+                id=row.log.id,
+                actor_id=row.log.actor_id,
+                action_type=row.log.action_type,
+                target_type=row.log.target_type,
+                target_id=row.log.target_id,
+                details=row.log.details,
+                created_at=row.log.created_at,
+            ),
+            row.actor_name,
+            row.actor_email,
+            row.actor_role,
+        )
+        for row in rows
+    ]
+    return ResolvedRows(plain, resolved)
+
+
+def items_from(batch: ResolvedRows) -> list[AuditLogItem]:
+    """The API items for one resolved batch: each summary. CPU work only, no database."""
     items: list[AuditLogItem] = []
-    for row in rows:
+    for row in batch.rows:
         log = row.log
         details = redact_details(log.details)
-        target = _target_info((log.target_type, log.target_id), details, resolved)
+        target = _target_info((log.target_type, log.target_id), details, batch.targets)
         context = SummaryContext(
             actor=_actor_words(row),
             target=target,

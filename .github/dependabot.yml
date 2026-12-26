@@ -2,6 +2,10 @@
 # one PR per ecosystem, at most 5 open PRs per ecosystem (major updates come one PR each).
 # Security updates are switched on in the repository settings and are not limited by this file
 # (docs/07-operations/security-scanning.md).
+#
+# Cooldown (25 Dec 2026): a release must be at least 7 days old (14 for a major) before a version
+# update proposes it, so a hijacked release that is pulled within days never reaches a PR.
+# Security updates ignore the cooldown and still arrive at once.
 version: 2
 
 updates:
@@ -12,6 +16,9 @@ updates:
       day: monday
       time: "09:00"
       timezone: Asia/Kolkata
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     open-pull-requests-limit: 5
     groups:
       backend-minor-and-patch:
@@ -28,6 +35,9 @@ updates:
       day: monday
       time: "09:00"
       timezone: Asia/Kolkata
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     open-pull-requests-limit: 5
     groups:
       frontend-minor-and-patch:
@@ -36,7 +46,26 @@ updates:
       prefix: chore(frontend)
     labels: [frontend]
 
+  # The Firebase CLI the deploy job installs (.github/deploy-tools/package-lock.json, npm ci
+  # --ignore-scripts). The deploy-tools workflow installs and starts it on the update PR.
+  - package-ecosystem: npm
+    directory: /.github/deploy-tools
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Kolkata
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: chore(platform)
+    labels: [devops]
+
   # Base images of the api (backend/Dockerfile) and nginx (deploy/nginx/Dockerfile) images.
+  # Images in workflow files (CI service containers) are not covered by any ecosystem: they are
+  # pinned by digest and refreshed by hand (docs/07-operations/ci-cd.md#pinned-tools-and-images).
   - package-ecosystem: docker
     directories:
       - /backend
@@ -46,6 +75,9 @@ updates:
       day: monday
       time: "09:00"
       timezone: Asia/Kolkata
+    # Docker tags are not SemVer to Dependabot, so only default-days applies.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       docker-minor-and-patch:
@@ -69,6 +101,9 @@ updates:
       day: monday
       time: "09:00"
       timezone: Asia/Kolkata
+    # Actions have no SemVer cooldown keys; default-days covers every update.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       actions-minor-and-patch:

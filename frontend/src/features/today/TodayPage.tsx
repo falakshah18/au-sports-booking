@@ -17,6 +17,7 @@ import { POLL_STAFF_LIVE_MS } from '@/lib/constants';
 import { formatDayHeading, formatTime, formatTimeShort } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery, WIDE_QUERY } from '@/lib/useMediaQuery';
 import { useLoadFailure } from '@/lib/useLoadFailure';
+import { FAILING_BACKOFF } from '@/lib/polling';
 import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import {
   boardColumns,
@@ -70,6 +71,8 @@ export default function TodayPage() {
   // Offline, polling pauses silently: say so, instead of "updates every 15 seconds" over old data
   // (raters, 22 Dec 2026).
   const offline = !online || fetchStatus === 'paused';
+  // A failing poll is tried less often (lib/polling.ts), and the line under the title says so.
+  const pollSeconds = (POLL_STAFF_LIVE_MS * (isError ? FAILING_BACKOFF : 1)) / 1000;
   const nowMs = useServerNow(board?.server_time, dataUpdatedAt);
   const actions = useRosterActions();
   const [sport, setSport] = useState<SportFilter>('all');
@@ -121,7 +124,8 @@ export default function TodayPage() {
     );
   }
 
-  if (!board) return <TodaySkeleton />;
+  // `nowMs` takes `undefined` until the board arrives, so the loading screen can wait for it.
+  if (!board?.server_time) return <TodaySkeleton />;
 
   const sports = [...new Map(board.venues.map((v) => [v.sport_id, v.sport_name])).entries()];
   const courts = sport === 'all' ? board.venues : board.venues.filter((v) => v.sport_id === sport);
@@ -199,9 +203,7 @@ export default function TodayPage() {
     <PageHeader
       title="Today"
       subtitle={`${formatDayHeading(board.date)} · ${
-        offline
-          ? 'not updating while offline'
-          : `updates every ${POLL_STAFF_LIVE_MS / 1000} seconds`
+        offline ? 'not updating while offline' : `updates every ${pollSeconds} seconds`
       }`}
       actions={
         isDesktop || isTablet ? (

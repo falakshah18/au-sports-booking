@@ -12,7 +12,11 @@ export interface SkeletonProps {
 /** Loading placeholder. Hidden from screen readers — pair with a Spinner/label for announcements. */
 export function Skeleton({ className, lines, variant }: SkeletonProps) {
   const native = useSurface(variant) === 'native';
-  const block = cn('h-4 animate-pulse', native ? 'rounded-au bg-offwhite' : 'rounded bg-line');
+  // max-w-full: a fixed width (w-40) grows with 200% text and must not widen the page.
+  const block = cn(
+    'h-4 max-w-full animate-pulse',
+    native ? 'rounded-au bg-offwhite' : 'rounded bg-line',
+  );
   if (lines && lines > 1) {
     return (
       <div aria-hidden="true" className={cn('flex flex-col gap-2', className)}>

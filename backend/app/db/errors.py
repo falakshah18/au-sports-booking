@@ -1,5 +1,8 @@
 """Helpers for reading database errors raised through SQLAlchemy and asyncpg.
 
+A request that waited its whole ``pool_timeout`` (30 s) for a pooled connection is answered
+``503 SERVICE_UNAVAILABLE`` with ``Retry-After`` by ``handle_pool_timeout``.
+
 ``map_integrity_error`` turns the unique and exclusion violations the API documents into the
 409s of error-handling.md ("Database errors are mapped, never returned raw"). Services call it
 around the ``flush()`` / ``commit()`` that can hit a constraint::
@@ -19,10 +22,12 @@ from types import MappingProxyType
 from typing import Final
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app.core.errors import (
+    SERVICE_UNAVAILABLE_MESSAGE,
     ApiError,
     ErrorCode,
     handle_api_error,
@@ -143,17 +148,42 @@ async def handle_integrity_error(request: Request, exc: Exception) -> JSONRespon
     return await handle_api_error(request, mapped)
 
 
+POOL_BUSY_RETRY_AFTER_SECONDS: Final = 5
+
+
+class _PoolBusyError(ApiError):
+    def __init__(self) -> None:
+        super().__init__(503, ErrorCode.SERVICE_UNAVAILABLE, SERVICE_UNAVAILABLE_MESSAGE)
+
+    def apply_to_response(self, response: Response) -> None:
+        response.headers["Retry-After"] = str(POOL_BUSY_RETRY_AFTER_SECONDS)
+
+
+async def handle_pool_timeout(request: Request, exc: Exception) -> JSONResponse:
+    """Every pooled connection stayed busy: the server is overloaded, not broken.
+
+    Logged at WARNING with no traceback, so no SQL or bound values.
+    """
+    if not isinstance(exc, PoolTimeoutError):
+        return await unexpected_error_response(request, exc)
+    logger.warning("No database connection came free in time: answered 503")
+    return await handle_api_error(request, _PoolBusyError())
+
+
 def register_database_error_handlers(app: FastAPI) -> None:
-    """Attach ``handle_integrity_error`` to the application (called from ``create_app()``)."""
+    """Attach the database error handlers to the application (called from ``create_app()``)."""
     app.add_exception_handler(IntegrityError, handle_integrity_error)
+    app.add_exception_handler(PoolTimeoutError, handle_pool_timeout)
 
 
 __all__ = [
     "CALLER_HANDLED_CONSTRAINTS",
     "CONSTRAINT_ERRORS",
     "DUPLICATE_RESOURCE_CONSTRAINTS",
+    "POOL_BUSY_RETRY_AFTER_SECONDS",
     "constraint_name",
     "handle_integrity_error",
+    "handle_pool_timeout",
     "map_integrity_error",
     "register_database_error_handlers",
     "sqlstate",

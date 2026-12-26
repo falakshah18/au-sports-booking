@@ -361,13 +361,56 @@ async def test_a_file_referenced_after_the_listing_is_kept(
     assert exists(storage, front) and exists(storage, back)
 
 
+async def test_a_photo_left_half_written_by_a_crash_is_deleted_after_an_hour(
+    db_session: AsyncSession, storage: Path
+) -> None:
+    """``write_id_card`` writes ``<shard>/.<32 hex>.tmp`` and renames it. An instance killed in
+    between leaves a student's ID photo that no row points to, so no purge or delete reaches it."""
+    hex32 = "e" * 32
+    crashed = put(storage, timedelta(days=400), rel=f"ab/.{hex32}.tmp")
+    in_flight = put(storage, timedelta(minutes=10), rel=f"cd/.{hex32}.tmp")
+    lookalikes = [
+        put(storage, timedelta(days=2), rel=f"ab/{hex32}.tmp"),  # no leading dot
+        put(storage, timedelta(days=2), rel=f"ab/.{'e' * 31}.tmp"),
+        put(storage, timedelta(days=2), rel=f"ab/.{hex32}.tmp.bak"),
+        put(storage, timedelta(days=2), rel=f"ab/.{hex32.upper()}.tmp"),
+    ]
+    (storage / "ab" / f".{'d' * 32}.tmp").mkdir()  # a folder with a temporary file's name
+
+    stats = await sweep_orphan_id_cards(db_session, TODAY)
+
+    assert stats["deleted"] == 1
+    assert stats["delete_errors"] == 0
+    assert not exists(storage, crashed)
+    assert exists(storage, in_flight)
+    assert all(exists(storage, rel) for rel in lookalikes)
+    assert (storage / "ab" / f".{'d' * 32}.tmp").is_dir()
+
+
+@POSIX_ONLY
+async def test_a_symlink_named_like_a_temporary_file_is_never_followed(
+    db_session: AsyncSession, storage: Path, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"keep")
+    old = (now_utc() - timedelta(days=2)).timestamp()
+    os.utime(outside, (old, old))
+    (storage / "ab").mkdir()
+    link = storage / "ab" / f".{'c' * 32}.tmp"
+    link.symlink_to(outside)
+
+    stats = await sweep_orphan_id_cards(db_session, TODAY)
+
+    assert stats["deleted"] == stats["delete_errors"] == 0
+    assert link.is_symlink() and outside.read_bytes() == b"keep"
+
+
 @POSIX_ONLY
 async def test_odd_entries_are_counted_and_never_touched(
     db_session: AsyncSession, storage: Path
 ) -> None:
     hex32 = "f" * 32
     odd = [
-        put(storage, timedelta(days=2), rel=f"ab/.{hex32}.tmp"),  # a crashed atomic write
         put(storage, timedelta(days=2), rel=f"ab/{hex32.upper()}.webp"),
         put(storage, timedelta(days=2), rel=f"ab/{hex32}.WEBP"),
         put(storage, timedelta(days=2), rel=f"ab/{hex32}.webp.bak"),

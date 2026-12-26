@@ -11,6 +11,7 @@ return gets a leading ``'`` (OWASP "CSV injection"; ``app/services/spreadsheets.
 the Activity log download).
 """
 
+import contextlib
 import csv
 import io
 import logging
@@ -40,11 +41,15 @@ from app.services import spreadsheets
 from app.services.spreadsheets import (
     BATCH_ROWS,
     UTF8_BOM,
+    ClientGone,
+    discarded_on_error,
     escape_cell,
     naive_ist,
+    off_the_loop,
     read_chunks,
     saved_workbook,
     set_column_widths,
+    stop_if_gone,
     text_cell,
 )
 
@@ -282,22 +287,30 @@ async def csv_chunks(session: AsyncSession, filters: HistoryFilters) -> AsyncIte
     writer = csv.writer(buffer)
     buffer.write(UTF8_BOM)
     writer.writerow(COLUMNS)
+
+    def write(records: list[HistoryRecord]) -> None:
+        writer.writerows(_csv_row(record, filters.now) for record in records)
+
     pending = 0
-    async for record in repo.stream_rows(session, filters):
-        writer.writerow(_csv_row(record, filters.now))
-        pending += 1
-        if pending >= BATCH_ROWS:
-            yield buffer.getvalue().encode("utf-8")
-            buffer.seek(0)
-            buffer.truncate()
-            pending = 0
+    async with contextlib.aclosing(repo.stream_rows(session, filters)) as batches:
+        async for records in batches:
+            await off_the_loop(write, records)
+            pending += len(records)
+            if pending >= BATCH_ROWS:
+                yield buffer.getvalue().encode("utf-8")
+                buffer.seek(0)
+                buffer.truncate()
+                pending = 0
     yield buffer.getvalue().encode("utf-8")
 
 
 async def xlsx_file(
-    session: AsyncSession, filters: HistoryFilters
+    session: AsyncSession, filters: HistoryFilters, *, client_gone: ClientGone | None = None
 ) -> tempfile.SpooledTemporaryFile[bytes]:
-    """The workbook (frozen header, auto-filter, IST date and time cells), rewound for reading."""
+    """The workbook (frozen header, auto-filter, IST date and time cells), rewound for reading.
+
+    Raises ``ClientGoneError`` when ``client_gone`` says the download is no longer wanted.
+    """
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet("History")
     sheet.freeze_panes = "A2"
@@ -316,27 +329,35 @@ async def xlsx_file(
         cell.number_format = "yyyy-mm-dd"
         return cell
 
+    def append(records: list[HistoryRecord]) -> None:
+        for r in records:
+            cells: list[Any] = [
+                str(r.booking_id),
+                day(r.booking_date),
+                when(r.start_time),
+                when(r.end_time),
+                text_cell(sheet, r.sport_name),
+                text_cell(sheet, r.venue_name),
+                text_cell(sheet, r.full_name),
+                text_cell(sheet, r.email),
+                booked_by(r),
+                status_words(r),
+                _what_happened(r, filters.now),
+                r.spot_no,
+                r.player_count,
+                text_cell(sheet, r.cancellation_reason),
+                when(r.created_at),
+            ]
+            sheet.append(cells)
+
     rows = 1
-    async for r in repo.stream_rows(session, filters):
-        cells: list[Any] = [
-            str(r.booking_id),
-            day(r.booking_date),
-            when(r.start_time),
-            when(r.end_time),
-            text_cell(sheet, r.sport_name),
-            text_cell(sheet, r.venue_name),
-            text_cell(sheet, r.full_name),
-            text_cell(sheet, r.email),
-            booked_by(r),
-            status_words(r),
-            _what_happened(r, filters.now),
-            r.spot_no,
-            r.player_count,
-            text_cell(sheet, r.cancellation_reason),
-            when(r.created_at),
-        ]
-        sheet.append(cells)
-        rows += 1
+    with discarded_on_error(workbook):
+        async with contextlib.aclosing(repo.stream_rows(session, filters)) as batches:
+            async for records in batches:
+                await stop_if_gone(client_gone)
+                await off_the_loop(append, records)
+                rows += len(records)
+        await stop_if_gone(client_gone)  # before the zip
     sheet.auto_filter.ref = f"A1:{chr(ord('A') + len(COLUMNS) - 1)}{rows}"
     return await saved_workbook(workbook)
 

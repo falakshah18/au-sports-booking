@@ -1,9 +1,10 @@
 import { Minus, Plus, MapPin } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { SportPhoto } from '@/components/brand/SportPhoto';
 import { sportMeta } from '@/components/brand/sportMeta';
 import { Banner, Button, Sheet } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api';
+import { isCheckingLocation, subscribeLocationCheck } from '@/lib/location';
 import {
   MAX_COMPANIONS,
   type CourtSlots,
@@ -64,9 +65,10 @@ function buttonRange(start: string, end: string): string {
  * when the office has switched self-cancel off.
  */
 /**
- * Keeps the box a whole number from 0 to MAX_COMPANIONS: digits only, no leading zeros, and
- * capped at the storage bound. The box always shows a number (0 = just you), so there is no
- * empty/invalid state and no range sentence under it (24 Dec 2026, Naman).
+ * Keeps the box a whole number from 0 to MAX_COMPANIONS (50, the server's cap): digits only, no
+ * leading zeros, and a larger count becomes the cap. The box always shows a number (0 = just you),
+ * so there is no empty/invalid state and no range sentence under it (24 Dec 2026, Naman); the
+ * helper line says the cap in plain words (F-09, 25 Dec 2026).
  */
 function wholeNumberText(raw: string): string {
   const digits = raw.replace(/^0+(?=\d)/, '');
@@ -94,6 +96,11 @@ export function ConfirmBookingSheet({
   const [companionsText, setCompanionsText] = useState('0');
   const companionsInputId = useId();
   const companions = Number(companionsText);
+  const checkingLocation = useSyncExternalStore(
+    subscribeLocationCheck,
+    isCheckingLocation,
+    () => false,
+  );
   const lines = confirmLines({ slot, settings, serverNow, quota, when });
   // A new error appears under the details: bring it into view in the scroll area (raters, 22 Dec
   // 2026: it rendered below the visible part of the sheet).
@@ -162,14 +169,14 @@ export function ConfirmBookingSheet({
           How many people are coming with you?
         </label>
         <p className="mt-0.5 text-[0.8125rem] text-slate">
-          Enter 0 if playing alone, or any tentative number for any sport.
+          Enter 0 if playing alone, or a tentative number up to {MAX_COMPANIONS}.
         </p>
         <div className="mt-2.5 flex items-center gap-2">
           <button
             type="button"
             aria-label="Fewer people"
             disabled={companions <= 0}
-            onClick={() => setCompanionsText(String(Math.max(0, companions - 1)))}
+            onClick={() => setCompanionsText((text) => String(Math.max(0, Number(text) - 1)))}
             className="inline-flex size-11 shrink-0 items-center justify-center rounded-au border border-line-strong bg-white text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Minus aria-hidden="true" size={18} strokeWidth={2} />
@@ -187,13 +194,17 @@ export function ConfirmBookingSheet({
                 setCompanionsText(wholeNumberText(e.target.value));
               }
             }}
-            className="h-11 min-w-0 flex-1 rounded-au border border-line-strong bg-white px-3 text-center text-[1rem] font-semibold text-ink tabular-nums focus:border-ink focus:outline-none"
+            // The app's focus ring (`:focus-visible`, styles/index.css), as on every control, and a
+            // darker border with it (F-10, 25 Dec 2026: the border alone was the only sign).
+            className="h-11 min-w-0 flex-1 rounded-au border border-line-strong bg-white px-3 text-center text-[1rem] font-semibold text-ink tabular-nums focus:border-ink"
           />
           <button
             type="button"
             aria-label="More people"
             disabled={companions >= MAX_COMPANIONS}
-            onClick={() => setCompanionsText(String(Math.min(MAX_COMPANIONS, companions + 1)))}
+            onClick={() =>
+              setCompanionsText((text) => String(Math.min(MAX_COMPANIONS, Number(text) + 1)))
+            }
             className="inline-flex size-11 shrink-0 items-center justify-center rounded-au border border-line-strong bg-white text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus aria-hidden="true" size={18} strokeWidth={2} />
@@ -224,10 +235,13 @@ export function ConfirmBookingSheet({
           {unavailableText}
         </p>
       ) : null}
-      {/* Always in the page, so "Booking…" is announced when the button starts to spin (the
-          button keeps focus while busy: aria-disabled, not disabled). */}
-      <p role="status" className="sr-only">
-        {submitting ? 'Booking…' : ''}
+      {/* One persistent live region so screen readers reliably announce "Booking…" and the GPS
+          wait hint (the button keeps focus while busy: aria-disabled, not disabled). */}
+      <p
+        role="status"
+        className={submitting && checkingLocation ? 'mt-3 text-sm text-slate' : 'sr-only'}
+      >
+        {submitting ? (checkingLocation ? 'Checking your location…' : 'Booking…') : ''}
       </p>
       {errorText ? (
         <div ref={errorRef} className="scroll-mb-4">

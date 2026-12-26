@@ -67,10 +67,27 @@ def format_slot(start: datetime, end: datetime) -> str:
     return f"{format_day(start)}, {begin}\N{EN DASH}{format_time(end)}"
 
 
+# Embeddings, overrides and isolates: one left open shows the rest of the line backwards (a subject
+# on a lock screen, "Reason: …" in the text part). Never needed in a name or a reason.
+_DIRECTION_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
 def one_line(text: str) -> str:
-    """Drop control characters (NUL, escape ...), collapse every run of whitespace (line breaks
-    included) to one space and trim, so a value is one line of printable text."""
-    printable = "".join(ch for ch in text if ch.isspace() or unicodedata.category(ch) != "Cc")
+    """Drop control characters (NUL, escape ...) and direction controls (U+202A-U+202E,
+    U+2066-U+2069), collapse every run of whitespace (line breaks included) to one space and trim,
+    so a value is one line of printable text. Joiners (Gujarati, Hindi, emoji) are kept.
+
+    Where text is typed, only sport and court names and the rules and privacy notice text are
+    refused with direction controls (``schemas/text.py`` ``clean_text_line``); staff reasons
+    (``schemas/admin_users.clean_reason``) and Google names (``services/auth.clean_full_name``)
+    are stored with them removed. This is the last line for anything older or written another way
+    (F-10, 25 Dec 2026).
+    """
+    printable = "".join(
+        ch
+        for ch in text
+        if ch.isspace() or (unicodedata.category(ch) != "Cc" and ch not in _DIRECTION_CONTROLS)
+    )
     return re.sub(r"\s+", " ", printable).strip()
 
 

@@ -90,8 +90,9 @@ class BulkApproveRequest(_ResponseModel):
     """Body of ``POST /admin/users/bulk-approve`` (api-design.md "ID Checks"; #41).
 
     1-100 students, each listed once (``422 VALIDATION_ERROR`` otherwise). ``verified_until``, if
-    given, is used for everyone approved and follows the single-approval range (today to 10
-    years ahead); ``null`` gives each of them approval date + 6 months (ADR-012).
+    given, is used for everyone approved and follows the single-approval range (today to 5 years
+    ahead, ``MAX_VERIFIED_UNTIL_MONTHS``); ``null`` gives each of them the approval date plus the
+    Booking rules' ``verification_validity_months`` (6 by default; ADR-012).
     """
 
     students: list[BulkApproveStudent] = Field(min_length=1, max_length=BULK_APPROVE_MAX_STUDENTS)
@@ -227,6 +228,9 @@ class RejectStudentRequest(_ResponseModel):
     suggested sentence or the staff member's own words). ``allow_reupload`` (a JSON boolean,
     decision H16): whether the student may send new photos themselves; ``null`` or left out means
     ``true`` for a rejection and ``false`` for stopping access.
+    ``expected_id_card_uploaded_at`` is the ``id_card_uploaded_at`` of the photos the reviewer
+    looked at, as on approve: new photos since are ``409 ID_PHOTOS_CHANGED`` (the ID checks review
+    panel sends it; optional, so a page opened before it existed, and revoking, still work).
     """
 
     status: Literal[VerificationStatus.REVOKED]
@@ -234,6 +238,7 @@ class RejectStudentRequest(_ResponseModel):
     reason: str | None = None
     expected_status: VerificationStatus | None = None
     allow_reupload: Annotated[bool, Field(strict=True)] | None = None
+    expected_id_card_uploaded_at: AwareDatetime | None = None
 
     @field_validator("reason")
     @classmethod

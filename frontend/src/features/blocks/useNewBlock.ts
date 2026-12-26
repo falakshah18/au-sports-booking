@@ -6,6 +6,7 @@ import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   blockButtonLabel,
   canPreview,
+  checkCanRetry,
   initialDraft,
   previewRefuses,
   toBlockInput,
@@ -14,7 +15,7 @@ import {
   type BlockDraft,
   type BlockRules,
 } from './blockModel';
-import { serverNowIso, useDebouncedValue, type ServerClock } from './hooks';
+import { serverNowIso, useCheckAgainOnEdit, useDebouncedValue, type ServerClock } from './hooks';
 import { useBlockPreview, useCreateBlock } from './queries';
 
 /**
@@ -58,9 +59,17 @@ export function useNewBlock(
   // A failed check stays failed while TanStack checks the same times again on its own (back
   // online, back to the tab): the previous times' check (keepPreviousData) showed instead, then the
   // failure again (round 4). A failed refresh of a check that worked still shows its error.
-  const checkFailure = useLoadFailure(preview, JSON.stringify(debouncedInput)).error;
-  const previewError = previewable ? (preview.error ?? checkFailure) : null;
+  const checkLoad = useLoadFailure(preview, JSON.stringify(debouncedInput));
+  const previewError = previewable ? (preview.error ?? checkLoad.error) : null;
   const previewData = previewable && !previewError ? preview.data : undefined;
+  // A check that failed on the server's side or with no answer can be asked again: its Try again,
+  // and the next edit (the reason is not part of the check, so typing it asked nothing; F-02).
+  const checkRetry = checkCanRetry(previewError) ? checkLoad : undefined;
+  const checkAgainAfterEdit = useCheckAgainOnEdit(
+    checkRetry ? previewError : null,
+    stale,
+    checkLoad.tryAgain,
+  );
 
   // The clash check says another block is there: saving is off until the time is changed, as
   // for Edit block (pages.md; it was sent and refused with 409, round 3b).
@@ -72,6 +81,7 @@ export function useNewBlock(
 
   function update(patch: Partial<BlockDraft>) {
     if (!saving.current) create.reset();
+    checkAgainAfterEdit();
     if (store) store.setDraft((current) => ({ ...(current ?? fresh), ...patch }));
     else setOwn((current) => ({ ...current, ...patch }));
   }
@@ -113,6 +123,8 @@ export function useNewBlock(
     previewable,
     preview: previewData,
     previewError,
+    /** Try again for a failed check (none when asking again would get the same refusal). */
+    checkRetry,
     previewLoading: previewable && !previewData && !preview.isError,
     checking,
     buttonLabel: blockButtonLabel(previewData, draft.venueIds.length),

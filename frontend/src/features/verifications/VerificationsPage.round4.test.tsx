@@ -6,6 +6,9 @@ import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
+
+autoLoadIdPhotos();
 
 /*
  * ID checks, review of #354 round 4 (staff-r3-1): on a phone, when the first load failed, "Try

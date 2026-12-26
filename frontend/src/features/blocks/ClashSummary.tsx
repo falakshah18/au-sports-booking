@@ -1,9 +1,11 @@
 import { ChevronDown, CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { StaffBookingTag } from '@/components/StaffBookingTag';
 import { Spinner } from '@/components/ui';
+import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import type { BlockPreview } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
+import type { LoadFailure } from '@/lib/useLoadFailure';
 import { formatDate, formatTimeRange, toIstDateString } from '@/lib/time';
 import { blockErrorText, bookersPhrase, listShortDates, previewRefuses } from './blockModel';
 
@@ -18,6 +20,11 @@ export interface ClashSummaryProps {
   /** First load for the current courts/times (no data to show yet). */
   loading: boolean;
   error: unknown;
+  /**
+   * Asks a failed check again (its useLoadFailure). Left out when asking again would only get the
+   * same refusal (a block in the past): then the message has no Try again (F-02).
+   */
+  retry?: Pick<LoadFailure, 'tryAgain' | 'trying' | 'failures'>;
   /** Form not complete yet — nothing to check. */
   idle: boolean;
   /** 'panel' shows a "See who" list; 'wizard' shows a short line of names (AM09). */
@@ -26,14 +33,26 @@ export interface ClashSummaryProps {
 }
 
 /** The clash check (`<ClashSummary>`): who is affected before saving the block. */
-export function ClashSummary({
+export function ClashSummary(props: ClashSummaryProps) {
+  // A Try again that worked takes its message away: focus moves to what the check found.
+  const box = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={box}>
+      <ClashBody {...props} answerBox={() => box.current} />
+    </div>
+  );
+}
+
+function ClashBody({
   preview,
   loading,
   error,
+  retry,
   idle,
   variant,
   venueName,
-}: ClashSummaryProps) {
+  answerBox,
+}: ClashSummaryProps & { answerBox: () => HTMLElement | null }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   /** "Badminton · Court 1" for a court in the picker; a retired court falls back to its own name. */
@@ -61,7 +80,18 @@ export function ClashSummary({
           strokeWidth={2}
           className="mt-0.5 shrink-0 text-danger"
         />
-        <p className="text-ink">{blockErrorText(error)}</p>
+        <div className="min-w-0 flex-1">
+          <p className="text-ink">{blockErrorText(error)}</p>
+          {retry && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <TryAgainButton
+                retry={retry}
+                failedText="Still couldn't check."
+                focusTarget={answerBox}
+              />
+            </div>
+          )}
+        </div>
       </div>
     );
   }

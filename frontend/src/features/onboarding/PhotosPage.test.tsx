@@ -308,6 +308,24 @@ describe('PhotosPage (S03)', () => {
     expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toBeInTheDocument();
   });
 
+  it("shows the API's busy sentence on a 503, without a reference, and keeps the photos", async () => {
+    // All 8 upload slots taken, or the photo check busy past its wait (25 Dec 2026).
+    const busy = "We're checking other students' photos right now. Please try again in a minute.";
+    const user = userEvent.setup();
+    vi.mocked(submitOnboarding).mockRejectedValue(
+      new ApiError(503, 'SERVICE_UNAVAILABLE', busy, undefined, { requestId: 'abcdef0123456789' }),
+    );
+    renderPhotos();
+    await fillAndSend(user);
+    expect(await screen.findByText("Your photos weren't sent")).toBeInTheDocument();
+    expect(screen.getByText(busy)).toBeInTheDocument();
+    expect(screen.queryByText(/The service is busy right now/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Reference:/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the back photo/ })).toBeInTheDocument();
+    expect(screen.queryByText('Waiting page')).not.toBeInTheDocument();
+  });
+
   it('does not send the old photo while its retake is still getting ready', async () => {
     const user = userEvent.setup();
     vi.mocked(submitOnboarding).mockResolvedValue({ ...NEW_STUDENT, onboarding_complete: true });
@@ -342,6 +360,31 @@ describe('PhotosPage (S03)', () => {
     expect((vi.mocked(submitOnboarding).mock.calls[0][0].front_image as File).name).toBe(
       'sharp.jpg',
     );
+  });
+
+  it('refuses to send a photo whose retake failed', async () => {
+    const user = userEvent.setup();
+    vi.mocked(submitOnboarding).mockResolvedValue({ ...NEW_STUDENT, onboarding_complete: true });
+    renderPhotos();
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
+    await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
+    await screen.findByRole('button', { name: /Retake\s*the back photo/ });
+    await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+
+    // The retake cannot be read: the old photo it replaced must not be sent.
+    vi.mocked(prepareIdPhoto).mockRejectedValueOnce(new Error('unreadable'));
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('broken.jpg'));
+    expect(
+      await screen.findByText(
+        "This photo couldn't be read. Take it again, or choose a JPEG or PNG.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    expect(submitOnboarding).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText('This photo needs to be added again: the last one was not readable.'),
+    ).toBeInTheDocument();
   });
 
   it('sends the photos once when Send is tapped twice before the page updates', async () => {

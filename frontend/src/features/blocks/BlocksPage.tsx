@@ -1,5 +1,8 @@
 import { CalendarCheck, History, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { can } from '@/auth/permissions';
+import { useSession } from '@/auth/useSession';
 import { Banner, Button, EmptyState, PageHeader, Sheet, Skeleton } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import { addDays } from '@/lib/time';
@@ -48,6 +51,8 @@ export default function BlocksPage() {
   const comingUpHeading = useRef<HTMLHeadingElement>(null);
   /** "Show past blocks" goes away when tapped: focus moves to the section it opens. */
   const focusPast = useRef(false);
+  /** The desktop panel's column (its heading takes focus from a courts Try again that worked). */
+  const panelColumn = useRef<HTMLDivElement>(null);
 
   const upcoming = useBlocks({ from_date: rules.today });
   const past = useBlocks(
@@ -72,37 +77,100 @@ export default function BlocksPage() {
   const pastGroups = groupBlocks([...(past.data ?? []), ...endedToday]).reverse();
 
   const close = () => setMode({ kind: 'list' });
+  const newSavingRef = useRef(false);
+  const closeNew = () => {
+    if (!newSavingRef.current) close();
+  };
+  const editSavingRef = useRef(false);
+  const closeEdit = () => {
+    if (!editSavingRef.current) close();
+  };
   const panelOpen = isDesktop && mode.kind !== 'list';
 
+  // The courts (`GET /sports`) failed, or none is open for booking: one notice, where the form
+  // goes (the panel on desktop, under New block on a phone). It was a bare line at the top with no
+  // Try again, and the panel stayed a skeleton for good (QA 25 Dec 2026, F-10).
+  const courtsLoad = useLoadFailure(courts.query);
+  const { me } = useSession();
+  const canSetUp = can(me, 'manage_setup');
+  const noCourts =
+    !courtsLoad.failed &&
+    courts.query.data !== undefined &&
+    courts.sports.every((sport) => sport.venues.length === 0);
+  const courtsNotice = courtsLoad.failed ? (
+    <Banner
+      tone="danger"
+      title="We couldn't load the courts"
+      text={getErrorMessage(courtsLoad.error)}
+      action={
+        <TryAgainButton
+          retry={courtsLoad}
+          failedText="Still couldn't load."
+          // The form that takes the notice's place: the panel's heading, or the page's on a phone.
+          focusTarget={() => panelColumn.current?.querySelector('h2')}
+        />
+      }
+    />
+  ) : noCourts ? (
+    <Banner
+      tone="info"
+      title="There are no courts to block"
+      text={
+        // Sports & courts is Super admin only (manage_setup): an Admin was sent to a page they
+        // cannot open (QA 25 Dec 2026, round 2).
+        canSetUp ? (
+          <>
+            No sport has a court open for booking. Courts are added in{' '}
+            <Link to="/admin/sports" className="font-semibold underline underline-offset-2">
+              Sports &amp; courts
+            </Link>
+            .
+          </>
+        ) : (
+          'No sport has a court open for booking. Ask a Super admin to open one in Sports & courts.'
+        )
+      }
+    />
+  ) : null;
+
   // A new block's hour comes from the server's clock, so the form waits for Home's answer.
+  const formReady =
+    !courtsNotice && courts.sports.length > 0 && rules.serverTimeSettled && mode.kind === 'new';
   const newForm =
-    mode.kind === 'new' && courts.sports.length > 0 && rules.serverTimeSettled ? (
-      isDesktop ? (
+    mode.kind !== 'new' ? null : isDesktop ? (
+      formReady || courtsNotice ? (
+        // One panel for the notice and the form: a Try again that works swaps what is inside.
         <BlockPanel
           title="New block"
-          onClose={close}
+          onClose={closeNew}
           returnFocusTo={panelTrigger}
           fallbackFocusTo={newBlockButton}
         >
-          <NewBlockForm
-            key="new"
-            sports={courts.sports}
-            rules={rules}
-            venueName={courts.venueName}
-            onClose={close}
-            store={draftStore}
-          />
+          {formReady ? (
+            <NewBlockForm
+              key="new"
+              sports={courts.sports}
+              rules={rules}
+              venueName={courts.venueName}
+              onClose={close}
+              savingRef={newSavingRef}
+              store={draftStore}
+            />
+          ) : (
+            courtsNotice
+          )}
         </BlockPanel>
-      ) : (
-        <NewBlockWizard
-          sports={courts.sports}
-          rules={rules}
-          venueName={courts.venueName}
-          venueShortName={courts.venueShortName}
-          onClose={close}
-          store={draftStore}
-        />
-      )
+      ) : null
+    ) : formReady ? (
+      <NewBlockWizard
+        sports={courts.sports}
+        rules={rules}
+        venueName={courts.venueName}
+        venueShortName={courts.venueShortName}
+        onClose={close}
+        savingRef={newSavingRef}
+        store={draftStore}
+      />
     ) : null;
 
   const editForm =
@@ -113,7 +181,7 @@ export default function BlocksPage() {
           // closing it returns focus to that block's Edit, not the first one (round 4, r3-9).
           key={mode.group.key}
           title="Edit block"
-          onClose={close}
+          onClose={closeEdit}
           returnFocusTo={panelTrigger}
           fallbackFocusTo={comingUpHeading}
         >
@@ -123,15 +191,17 @@ export default function BlocksPage() {
             rules={rules}
             venueName={courts.venueName}
             onClose={close}
+            savingRef={editSavingRef}
           />
         </BlockPanel>
       ) : (
-        <Sheet open onClose={close} title="Edit block" size="lg">
+        <Sheet open onClose={closeEdit} title="Edit block" size="lg">
           <EditBlockForm
             group={mode.group}
             rules={rules}
             venueName={courts.venueName}
             onClose={close}
+            savingRef={editSavingRef}
           />
         </Sheet>
       )
@@ -173,9 +243,7 @@ export default function BlocksPage() {
         </Button>
       )}
 
-      {courts.error && courts.sports.length === 0 ? (
-        <Banner tone="danger" className="mb-4" text={getErrorMessage(courts.error)} />
-      ) : null}
+      {!isDesktop && courtsNotice ? <div className="mb-4">{courtsNotice}</div> : null}
 
       <div
         className={
@@ -303,7 +371,7 @@ export default function BlocksPage() {
         </section>
 
         {panelOpen && (
-          <div className="min-w-0">
+          <div ref={panelColumn} className="min-w-0">
             {newForm ?? editForm ?? <Skeleton className="h-96 rounded-au" />}
           </div>
         )}

@@ -47,7 +47,7 @@ Pushing to `main` deploys by itself once the GitHub setup in [ci-cd.md](../../do
 
 On Windows, run it from Git Bash as before: `deploy.sh` stops Git Bash from rewriting the `VITE_*` values (on 20 Dec 2026 a build turned `/api/v1` into `C:/Program Files/Git/api/v1` and the live site could not reach the API), and `pnpm check:dist` now refuses a bundle whose API base is not a path on the site. After a hosting deploy, open the site and check the sign-in page loads, not "We couldn't reach the server".
 
-After the first deploy, also run `./deploy/gcp/deploy.sh --print-forwarded-for`. Check that `client_ip` in the api log is your own public IP. If it isn't, set `TRUSTED_PROXY_HOPS` in `config.env` so it is, and deploy again.
+After the first deploy, and after any change to Hosting or Cloud Run, run `./deploy/gcp/deploy.sh --print-forwarded-for`. It sends one request through Hosting and prints the api's access log line for it: `client_ip` must be your own public IP and `edge_ip` a Google address (Hosting's). If `client_ip` is a Google address and `edge_ip` is empty, `X-Forwarded-For` no longer has the two entries `TRUSTED_PROXY_HOPS=2` expects, and every user shares one rate-limit key: set `TRUSTED_PROXY_HOPS` in `config.env` to the new number of entries and deploy again. (Before 25 Dec 2026 this command asked for `/api/v1/health`, which production does not log, so its `client_ip` column was always empty.)
 
 ## First run: check the real sports and courts
 
@@ -107,12 +107,13 @@ Re-running `setup.sh` applies these to the live project; it creates nothing twic
 
 - **Migrations run as their own account, `sports-migrate`.** Only it can read `migration-database-url`, the database owner's login. The api's `sports-runtime` loses that access, so code running in the api can never alter the schema.
 - **Cloud SQL:** encrypted connections only (`--ssl-mode ENCRYPTED_ONLY`), and only through the Cloud SQL connectors (`--connector-enforcement REQUIRED`), so the public IP never accepts a plain password login. Also passwords of at least 16 characters that don't contain the user name, and maintenance on Sunday at 02:30 IST.
+- **ID card bucket (#363):** Google lets every project Viewer and Editor read a new bucket. Those four default grants are removed, and the script stops if one is left.
 - **Cloud Build's source bucket** gets uniform access, public access prevention, and old source tarballs are deleted after 30 days.
 - **Request-log privacy (F-17, #313):** the `_Default` log bucket keeps logs for 30 days, and the `_Default` sink excludes Cloud Run request-log entries whose URL has a `q=` parameter (the staff searches), so a student's name or email is not stored there. The exclusion applies to new entries only and to the project's `_Default` sink, not to organization or folder sinks.
 
 Left to a person with the right access (not scripted):
 
-- Trim project Owners and Editors to the people who need them.
+- Trim project Owners and Editors to the people who need them. An Editor can still read the ID photos by acting as `sports-runtime` (it can create a key for that account), and the app logs no view. The GitHub deploy account can deploy code that runs as `sports-runtime`, so treat write access to `main` as access to the photos.
 - Remove `roles/editor` from the default compute service account.
 - Set a budget alert and an uptime check. The uptime check's path must be `/api/v1/health` (the live check `api-health` uses it since 23 Dec 2026); create or edit it with `MSYS_NO_PATHCONV=1` in Git Bash, which otherwise rewrites the path to `C:/...` and the check then always passes on the app page.
 - Destroy (not just disable) old secret versions once `latest` works: disabled versions are still billed, and only 6 versions are free. On 22 Dec 2026 two disabled versions were left (`database-url` v1, `smtp-password` v1).
@@ -120,4 +121,4 @@ Left to a person with the right access (not scripted):
 - These and the spend cap above are open item 52 ([open items](../../docs/06-open-items.md), [cost model](../../docs/07-operations/cost-model.md#8-optimisation-ranked)).
 - Check the OAuth consent screen is **Published**.
 
-**Direct `run.app` URL:** the api must stay public for Hosting, so a caller can skip Hosting and write their own `X-Forwarded-For` to change the IP that the per-IP limits see. Sign-in is also limited per email, and everything after sign-in per account, so this only weakens the per-IP sign-in limit. Closing it fully needs a load balancer with Cloud Armor (a monthly cost).
+**Direct `run.app` URL:** the api must stay public for Hosting, so a caller can skip Hosting. Since 25 Dec 2026 (LP-01), with `TRUSTED_PROXY_HOPS=2` the api takes the left `X-Forwarded-For` entry only when there are exactly two (Hosting replaces the browser's header and Cloud Run appends one), and otherwise the right-most, which Cloud Run's front end writes and no caller can: a direct call with no header, or with two or more forged entries, is counted by its own address. **Residual risk:** a direct caller who forges exactly one entry looks exactly like Hosting, so it still chooses the IP the per-IP limits (refused sign-ins, link previews) see, including another client's address. Every header can be forged, so only Cloud Armor or an external load balancer in front of Cloud Run (so this URL can be closed) removes it: a monthly cost and an owner decision ([ADR-013](../../docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md)). There is deliberately no counter on Hosting's own address, which many users share; the access log shows the address Cloud Run saw as `edge_ip`. Sign-in is also limited per email, and everything after sign-in per account. The reasoning is in [security.md](../../docs/04-engineering/security.md) ("Rate limiting & reverse proxy").

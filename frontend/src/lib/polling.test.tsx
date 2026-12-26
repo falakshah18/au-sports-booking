@@ -221,6 +221,44 @@ describe('pollWhileOnline (unit)', () => {
   });
 });
 
+describe('a failing API is polled less, not more', () => {
+  const failing = () => Promise.reject(new ApiError(503, 'SERVER_ERROR', 'down'));
+
+  it.each(POLLED)(
+    '$name: one try and its retry, then four intervals of quiet; back to normal after a success',
+    async ({ interval, request, mount }) => {
+      vi.useFakeTimers();
+      mount(wrapperFor(createQueryClient()));
+      const mock = () => request() as Mock;
+      await advance(0);
+      const healthy = mock().getMockImplementation()!;
+      mock().mockImplementation(failing);
+      mock().mockClear();
+
+      await advance(interval + 2_000); // the next poll fails, and so does its retry
+      expect(mock()).toHaveBeenCalledTimes(2);
+      await advance(interval * 3); // still failing: nothing more
+      expect(mock()).toHaveBeenCalledTimes(2);
+
+      mock().mockImplementation(healthy);
+      await advance(interval); // the slowed poll arrives and succeeds
+      expect(mock()).toHaveBeenCalledTimes(3);
+      await advance(interval); // and the normal pace is back
+      expect(mock()).toHaveBeenCalledTimes(4);
+    },
+  );
+
+  it('is four times the interval while the last answer was an error', () => {
+    const interval = pollWhileOnline(15_000);
+    expect(interval({ state: { status: 'error' } })).toBe(60_000);
+    expect(interval({ state: { status: 'success' } })).toBe(15_000);
+    expect(interval({ state: { status: 'pending' } })).toBe(15_000);
+    expect(pollWhileOnline(false)({ state: { status: 'error' } })).toBe(false);
+    onlineManager.setOnline(false);
+    expect(interval({ state: { status: 'error' } })).toBe(false);
+  });
+});
+
 describe('polling and the network: break it', () => {
   it('a flapping network does not stack timers: one poll per interval afterwards', async () => {
     vi.useFakeTimers();
@@ -268,7 +306,7 @@ describe('polling and the network: break it', () => {
     await advance(0);
     await advance(2_000);
     const first = (endpoints.getSlots as Mock).mock.calls.length;
-    await advance(POLL_SLOTS_MS + 2_000);
+    await advance(POLL_SLOTS_MS * 4 + 2_000); // the slower pace of a failing API
     expect((endpoints.getSlots as Mock).mock.calls.length).toBeGreaterThan(first);
   });
 

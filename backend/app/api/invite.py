@@ -12,9 +12,11 @@ limit they answer the generic preview, not ``429``: Hosting keeps answers for th
 block says, and a refusal kept under someone's link would break its preview for everyone.
 """
 
+from collections.abc import Hashable
 from datetime import datetime
 from typing import Annotated, Final
 
+import anyio
 import anyio.to_thread
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_app_config, get_now, get_session
 from app.core.config import AppConfig
 from app.core.rate_limit import RateLimitedError, client_ip, enforce
-from app.services.invite_card import render_generic_jpeg, render_invite_jpeg
+from app.services.invite_card import KeptPictures, render_generic_jpeg, render_invite_jpeg
 from app.services.invite_preview import (
     CARD_PATH,
     INVITE_PATH,
@@ -40,6 +42,10 @@ router = APIRouter(tags=["invite"], include_in_schema=False)
 PAGE_CACHE: Final = "public, max-age=3600"
 CARD_CACHE: Final = "public, max-age=86400"
 NO_STORE: Final = "no-store"
+# One picture is drawn at a time (``invite_card._DRAW_LOCK``), so one thread is enough. Without
+# its own limit a burst of requests parks the shared worker pool behind that lock, and every
+# ``def`` dependency of every other request waits for it. Kept pictures skip the wait.
+_DRAWING: Final = anyio.CapacityLimiter(1)
 PAGE_CSP: Final = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 # Query values are read as plain strings and checked by the service: FastAPI's own validation
@@ -63,6 +69,14 @@ async def _slot_for(
         return None, False
     slot = await find_invite_slot(session, parse_venue(venue), parse_start(start), now.date())
     return slot, True
+
+
+async def _picture[K: Hashable](pictures: KeptPictures[K], key: K) -> bytes:
+    """A kept picture at once; a new one waits its turn on the drawing thread."""
+    picture = pictures.peek(key)
+    if picture is None:
+        picture = await anyio.to_thread.run_sync(pictures, key, limiter=_DRAWING)
+    return picture
 
 
 @router.api_route(INVITE_PATH, methods=["GET", "HEAD"])
@@ -101,13 +115,9 @@ async def invite_card(
     # End the read-only transaction before drawing, so the connection goes back to the pool.
     await session.commit()
     if slot is None:
-        picture = await anyio.to_thread.run_sync(
-            render_generic_jpeg, public_host(config.APP_BASE_URL)
-        )
+        picture = await _picture(render_generic_jpeg, public_host(config.APP_BASE_URL))
     else:
-        picture = await anyio.to_thread.run_sync(
-            render_invite_jpeg, card_for(slot, config.APP_BASE_URL)
-        )
+        picture = await _picture(render_invite_jpeg, card_for(slot, config.APP_BASE_URL))
     return Response(
         content=picture,
         media_type="image/jpeg",

@@ -6,8 +6,11 @@ import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId } from '@/mocks/personas';
 import { findUser, toMe } from '@/mocks/rules';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
 import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
 import VerificationsPage from './VerificationsPage';
+
+autoLoadIdPhotos();
 
 /* G16 (#43): a re-applying student's earlier rejection or stopped-access reason, read-only. */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));

@@ -45,7 +45,7 @@ async def test_cancels_only_this_students_confirmed_bookings_that_have_not_ended
 
     assert [b.id for b in cancelled] == sorted([running.id, later.id])
     assert all(b.venue.name == court.name and b.sport.id == court.sport_id for b in cancelled)
-    rows = dict((await db_session.execute(select(Booking.id, Booking.status))).tuples().all())
+    rows = dict((await db_session.execute(select(Booking.id, Booking.status))).all())
     assert rows[running.id] == rows[later.id] == BookingStatus.CANCELLED_BY_ADMIN
     assert rows[ended.id] == rows[ends_now.id] == rows[others.id] == BookingStatus.CONFIRMED
     assert {b.cancellation_reason for b in cancelled} == {"Your access was stopped."}

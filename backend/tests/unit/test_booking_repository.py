@@ -11,6 +11,7 @@ from sqlalchemy.sql import Select
 
 from app.core.time import IST
 from app.repositories.bookings import (
+    MAX_BOOKING_SPAN,
     count_confirmed_overlapping,
     lowest_free_spot,
     taken_spot_numbers,
@@ -85,13 +86,16 @@ def _assert_half_open_confirmed_overlap(statement: Select[Any]) -> None:
     where, params = _where_clause(statement)
     assert where == (
         "bookings.venue_id = %(venue_id_1)s AND bookings.status = %(status_1)s "
-        "AND bookings.start_time < %(start_time_1)s AND bookings.end_time > %(end_time_1)s"
+        "AND bookings.start_time < %(start_time_1)s "
+        "AND bookings.start_time > %(start_time_2)s AND bookings.end_time > %(end_time_1)s"
     )
     assert params == {
         "venue_id_1": 7,
         "status_1": "CONFIRMED",
         "start_time_1": END,  # an existing booking must start before the slot ends ...
         "end_time_1": START,  # ... and end after it starts, so touching slots don't count
+        # ... and, as no booking is longer than a day, started less than a day before it does.
+        "start_time_2": START - MAX_BOOKING_SPAN,
     }
 
 

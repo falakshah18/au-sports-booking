@@ -1034,3 +1034,49 @@ def test_privacy_contact_email_is_optional_outside_production_but_must_be_an_add
     assert make_test_config(PRIVACY_CONTACT_EMAIL="  ").PRIVACY_CONTACT_EMAIL is None
     with pytest.raises(ValidationError):
         make_test_config(PRIVACY_CONTACT_EMAIL="not-an-email")
+
+
+# --- The rate limits cannot be switched off in production (H-04, 25 Dec 2026) -----------------
+
+
+def test_production_refuses_to_start_with_the_rate_limits_off() -> None:
+    with pytest.raises(ValidationError, match="RATE_LIMIT_ENABLED must be true in production"):
+        make_prod_config(RATE_LIMIT_ENABLED=False)
+
+
+@pytest.mark.parametrize("value", [False, "false", "FALSE", "0", "no", "off"])
+def test_rate_limits_off_is_refused_in_production_however_it_is_spelled(value: object) -> None:
+    with pytest.raises(ValidationError, match="RATE_LIMIT_ENABLED"):
+        make_prod_config(RATE_LIMIT_ENABLED=value)
+
+
+def test_rate_limits_off_from_the_environment_in_production_fails_at_start_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prod = make_prod_config()
+    for name, value in {
+        "APP_ENV": "production",
+        "RATE_LIMIT_ENABLED": "false",
+        "DATABASE_URL": prod.DATABASE_URL.get_secret_value(),
+        "JWT_SECRET": prod.JWT_SECRET.get_secret_value(),
+        "GOOGLE_CLIENT_ID": prod.GOOGLE_CLIENT_ID,
+        "COOKIE_SECURE": "true",
+        "APP_BASE_URL": prod.APP_BASE_URL,
+        "CORS_ORIGINS": ",".join(prod.CORS_ORIGINS),
+        "SMTP_FROM": prod.SMTP_FROM,
+        "PRIVACY_CONTACT_EMAIL": str(prod.PRIVACY_CONTACT_EMAIL),
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError, match="RATE_LIMIT_ENABLED"):
+        AppConfig(_env_file=None)
+
+
+def test_production_starts_with_the_rate_limits_on() -> None:
+    assert make_prod_config().RATE_LIMIT_ENABLED is True
+    assert make_prod_config(RATE_LIMIT_ENABLED=True).RATE_LIMIT_ENABLED is True
+
+
+@pytest.mark.parametrize("app_env", ["development", "test"])
+def test_load_tests_may_still_switch_the_rate_limits_off_outside_production(app_env: str) -> None:
+    assert make_test_config(APP_ENV=app_env, RATE_LIMIT_ENABLED=False).RATE_LIMIT_ENABLED is False

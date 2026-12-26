@@ -66,3 +66,7 @@ class EmailOutbox(UUIDPrimaryKey, CreatedAt, Base):
     def _normalize_to_email(self, _key: str, value: str) -> str:
         """Store the address stripped and lowercase (``ck_email_outbox_to_email_lowercase``)."""
         return value.strip().lower()
+
+
+# The email list, newest first. Declared here because it needs the mixin's created_at.
+Index("idx_email_outbox_created", EmailOutbox.created_at.desc(), EmailOutbox.id)

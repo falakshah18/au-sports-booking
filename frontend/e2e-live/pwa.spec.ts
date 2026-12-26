@@ -4,15 +4,28 @@ import { artefact, expect, openPage, PUBLIC_PAGES, test } from './support/live';
  * ADR-015 on the live site: the service worker registers, takes control, keeps the app shell and
  * never an /api/ answer, and the app opens offline. Playwright observes service workers and offline
  * mode reliably only in Chromium; on Firefox and WebKit the registration itself is still checked.
+ *
+ * The only spec that lets the worker in (every other live spec blocks it, support/live.ts): each
+ * fresh context here installs it and precaches the shell, so it runs on one project per engine
+ * (playwright.live.config.ts) and each test is one visit.
  */
+test.use({ serviceWorkers: 'allow' });
+
 const login = PUBLIC_PAGES[0];
 
-test('manifest and theme colour are linked from the page', async ({ page }) => {
-  await openPage(page, login);
-  const href = await page.getAttribute('link[rel="manifest"]', 'href');
+test('manifest and theme colour are linked from the page', async ({ request }) => {
+  // The app shell is one static index.html: read its head as served, no browser needed.
+  const html = await (await request.get(login.path)).text();
+  // Quotes optional, attributes in any order (as a minifier might leave them).
+  const tag = (name: string, value: string) =>
+    new RegExp(`<${name}\\b[^>]*\\b${value}[^>]*>`, 'i').exec(html)?.[0] ?? '';
+  const attribute = (element: string, name: string) =>
+    new RegExp(`\\b${name}=["']?([^"'\\s>]+)`, 'i').exec(element)?.[1];
+  const href = attribute(tag('link', `rel=["']?manifest\\b`), 'href');
   expect(href).toBe('/manifest.webmanifest');
-  expect(await page.getAttribute('meta[name="theme-color"]', 'content')).toMatch(/^#[0-9a-f]{6}$/i);
-  const response = await page.request.get(href!);
+  const theme = attribute(tag('meta', `name=["']?theme-color\\b`), 'content');
+  expect(theme).toMatch(/^#[0-9a-f]{6}$/i);
+  const response = await request.get(href!);
   expect(response.status()).toBe(200);
   expect(response.headers()['content-type']).toMatch(/application\/manifest\+json/);
 });
@@ -52,7 +65,7 @@ test('service worker registers and controls the page after a reload', async ({
     .toMatch(/\/sw\.js$/);
 });
 
-test('offline: the app shell reopens from the cache, API calls are never cached', async ({
+test('offline: the app shell reopens from the cache, API calls are never cached, and a page never opened shows the app’s own screen', async ({
   page,
   context,
   browserName,
@@ -101,6 +114,12 @@ test('offline: the app shell reopens from the cache, API calls are never cached'
     kept.filter((k) => !k.startsWith('au-sports-')),
     'only the app cache',
   ).toEqual([]);
+  // The worker controls the page from the next load on.
+  await page.reload();
+  await expect(login.ready(page)).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+    .toBe(true);
 
   await context.setOffline(true);
   try {
@@ -116,35 +135,14 @@ test('offline: the app shell reopens from the cache, API calls are never cached'
     );
     expect(api).toMatch(/^failed/);
     await page.screenshot({ path: artefact(testInfo, 'login.offline.png') });
-  } finally {
-    await context.setOffline(false);
-  }
-});
 
-test('offline: a page never opened before shows the app’s own screen, not the browser’s', async ({
-  page,
-  context,
-  browserName,
-}, testInfo) => {
-  test.skip(
-    browserName !== 'chromium',
-    'Playwright emulates offline + service workers reliably only in Chromium',
-  );
-  await openPage(page, login);
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-  await page.reload();
-  await expect
-    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
-    .toBe(true);
-  await context.setOffline(true);
-  try {
-    // /privacy's lazy chunk was never loaded, so it is not in the cache.
+    // /privacy's lazy chunk was never loaded, so it is not in the cache: the app (not Chrome's
+    // dinosaur page) must still answer.
     await page.goto('/privacy', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(3_000);
     await page.screenshot({ path: artefact(testInfo, 'privacy.offline-first-visit.png') });
     const text = (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 300);
     testInfo.annotations.push({ type: 'offline /privacy shows', description: text });
-    // The app (not Chrome's dinosaur page) must answer: the root has content.
     await expect(page.locator('#root')).not.toBeEmpty();
     expect(text).not.toMatch(/ERR_INTERNET_DISCONNECTED|No internet/i);
   } finally {

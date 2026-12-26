@@ -61,6 +61,7 @@ export function NameSheet({ sport, onClose }: { sport?: AdminSport; onClose: () 
               done();
             },
             onSuccess: () => {
+              update.reset();
               toast.show({ tone: 'success', icon: Check, message: `Renamed to ${clean}.` });
               onClose();
             },
@@ -79,6 +80,7 @@ export function NameSheet({ sport, onClose }: { sport?: AdminSport; onClose: () 
             done();
           },
           onSuccess: () => {
+            create.reset();
             toast.show({
               tone: 'success',
               icon: Check,

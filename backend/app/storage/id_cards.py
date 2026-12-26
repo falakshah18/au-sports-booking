@@ -150,7 +150,7 @@ def write_id_card(data: bytes, root: Path) -> str:
     The name is never chosen by the caller. The write is atomic: a temporary file in the same
     directory (mode ``0600``) is written, ``fsync``-ed and moved into place with ``os.replace``,
     so a reader never sees a partial photo and a crash leaves at most a ``.tmp`` file (the orphan
-    sweep counts it as unexpected and leaves it for an operator). The folder is created ``0700``
+    sweep deletes it once it is over an hour old). The folder is created ``0700``
     if needed, and again if the sweep removes it (while still empty) before the file is created.
     """
     rel_path = new_relative_path()

@@ -8,6 +8,9 @@ import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { renderApp } from '@/test/app';
 import { shortcutUndo } from './verificationModel';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
+
+autoLoadIdPhotos();
 
 /*
  * ID checks, live test of #354 (23 Dec 2026): focus that followed a decision kept stealing focus
@@ -97,7 +100,7 @@ describe('focus after a decision is a one-off (staff-1, staff-9)', () => {
     expect(box).toHaveValue('neha');
   });
 
-  it('a refetch that drops the student on screen does not pull focus into the next panel', async () => {
+  it('a refetch that drops the student on screen keeps them open and pulls no focus', async () => {
     const { user, queryClient } = await openDesktop();
     await user.click(screen.getByRole('button', { name: 'Approve ID' }));
     const meera = await screen.findByRole('heading', { level: 2, name: 'Meera Vora' });
@@ -105,11 +108,12 @@ describe('focus after a decision is a one-off (staff-1, staff-9)', () => {
 
     const bulk = screen.getByRole('button', { name: 'Select several' });
     act(() => bulk.focus());
-    // Someone else decides Meera; the next poll drops her.
+    // Someone else decides Meera; the next poll drops her from the list.
     findUser('u-meera')!.verification_status = 'APPROVED';
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.admin.all }));
-    await screen.findByRole('heading', { level: 2, name: 'Diya Joshi' });
+    await screen.findByText('Someone else already checked this student.');
     await wait(50);
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Meera Vora');
     expect(bulk).toHaveFocus();
   });
 
