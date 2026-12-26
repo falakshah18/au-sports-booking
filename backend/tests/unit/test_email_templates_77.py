@@ -224,8 +224,11 @@ def test_hostile_values_are_escaped_in_html_and_kept_verbatim_in_text(
     assert "<img src=x" not in mail.html and "<b>x</b>" not in mail.html
     assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in mail.html
     assert "Hi Asha🏸," in mail.text and "\u202e" not in mail.text.split("\n")[0]
+    # The words as typed; the direction override (it would show the rest of the line backwards)
+    # is dropped (F-10, 25 Dec 2026), as it already was from the name.
+    assert "\u202e" not in mail.text and "\u202e" not in mail.html
     if cause is not CancellationCause.VERIFICATION_SHORTENED:
-        assert f"Reason: “{reason.strip()}”" in mail.text
+        assert f"Reason: “{reason.replace(chr(0x202E), '').strip()}”" in mail.text
     assert '<img src=x onerror="alert(1)">' in mail.text  # plain text is not HTML-escaped
     assert "https://uat.example.org/book" in mail.text or (
         "https://uat.example.org/my-bookings" in mail.text

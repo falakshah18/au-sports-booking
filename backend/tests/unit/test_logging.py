@@ -6,6 +6,7 @@ import runpy
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 import asyncpg  # type: ignore[import-untyped]
 import httpx
@@ -18,10 +19,13 @@ from sqlalchemy.dialects.postgresql.asyncpg import (
     AsyncAdapt_asyncpg_dbapi,
 )
 from sqlalchemy.exc import DBAPIError, IntegrityError
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.core.config import AppConfig
 from app.core.logging import JsonFormatter, _DuplicateUvicornErrorFilter, configure_logging
+from app.core.rate_limit import client_ip as rate_limit_client_ip
 from app.main import create_app
+from tests.conftest import make_test_config
 
 
 def _parse_json_lines(raw: str) -> list[dict[str, object]]:
@@ -122,14 +126,15 @@ async def test_access_log_records_route_template_client_ip_user_id_and_no_query(
 
     rid = "req-access-log-0001"
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app),
+        transport=httpx.ASGITransport(app=app, client=("203.0.113.10", 1234)),
         base_url="http://testserver",
     ) as client:
         resp = await client.get(
             "/api/v1/bookings/999?q=student@ahduni.edu.in",
             headers={
                 "X-Request-ID": rid,
-                "X-Forwarded-For": "203.0.113.10, 10.0.0.1",
+                # No trusted proxy in this config: a header the caller wrote is never logged.
+                "X-Forwarded-For": "198.51.100.99, 10.0.0.1",
             },
         )
 
@@ -149,6 +154,8 @@ async def test_access_log_records_route_template_client_ip_user_id_and_no_query(
     assert entry["status"] == 200
     assert isinstance(entry["duration_ms"], (int, float))
     assert entry["client_ip"] == "203.0.113.10"
+    assert "edge_ip" not in entry
+    assert "198.51.100.99" not in serialized
     assert entry["user_id"] == "user-uuid-1234"
 
 
@@ -672,22 +679,98 @@ async def test_access_log_survives_odd_methods_and_paths(
 async def test_access_log_client_ip_is_always_an_ip_or_the_socket_peer(
     test_config: AppConfig, capsys: pytest.CaptureFixture[str], forwarded_for: str
 ) -> None:
-    app = create_app(test_config)
+    # No trusted proxy (nginx's setting): the socket peer, whatever the header says (LP-02).
+    access = await _access_line(test_config, ("198.51.100.7", 1234), [forwarded_for], capsys)
+    assert access["client_ip"] == "198.51.100.7"
+    assert "edge_ip" not in access
+
+
+async def _access_line(
+    config: AppConfig,
+    peer: tuple[str, int],
+    forwarded_for: list[str],
+    capsys: pytest.CaptureFixture[str],
+) -> dict[str, object]:
+    """The app.access line of one GET with these ``X-Forwarded-For`` header lines."""
+    app = create_app(config)
 
     @app.get("/api/v1/_test/ip")
     async def _ip() -> dict[str, bool]:
         return {"ok": True}
 
+    capsys.readouterr()
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app, client=("198.51.100.7", 1234)),
-        base_url="http://testserver",
+        transport=httpx.ASGITransport(app=app, client=peer), base_url="http://testserver"
     ) as client:
-        await client.get("/api/v1/_test/ip", headers={"X-Forwarded-For": forwarded_for})
-
+        await client.get(
+            "/api/v1/_test/ip", headers=[("X-Forwarded-For", value) for value in forwarded_for]
+        )
     out = capsys.readouterr().out
     [access] = [e for e in _parse_json_lines(out) if e.get("logger") == "app.access"]
-    expected = {"2001:db8::1, 10.0.0.1": "2001:db8::1", "  203.0.113.10  ": "203.0.113.10"}
-    assert access["client_ip"] == expected.get(forwarded_for, "198.51.100.7")
+    return access
+
+
+CLOUD_RUN_PEER = ("169.254.1.1", 1234)
+HOSTING = "35.191.0.1"
+CALLER = "198.51.100.66"
+
+
+@pytest.mark.parametrize(
+    ("forwarded_for", "client_ip", "edge_ip"),
+    [
+        # Through Firebase Hosting: "<client>, <Hosting>".
+        pytest.param([f"203.0.113.9, {HOSTING}"], "203.0.113.9", HOSTING, id="via-hosting"),
+        pytest.param([f"2001:0db8::1, {HOSTING}"], "2001:db8::1", HOSTING, id="via-hosting-ipv6"),
+        # Direct calls to run.app: Cloud Run's entry, never what the caller wrote.
+        pytest.param([CALLER], CALLER, None, id="direct-no-header"),
+        pytest.param([f"203.0.113.7, 10.0.0.1, {CALLER}"], CALLER, None, id="direct-forged"),
+        pytest.param(["203.0.113.7", f"10.0.0.1, {CALLER}"], CALLER, None, id="direct-lines"),
+        pytest.param([f"evil, {CALLER}"], CALLER, None, id="direct-junk"),
+        pytest.param(["1.2.3.4, 5.6.7.8, 2001:DB8::66"], "2001:db8::66", None, id="direct-ipv6"),
+        # "<forged>, <caller>" has Hosting's shape: the forged entry is logged as client_ip (as
+        # the rate limiter keys on it), and edge_ip names the real caller next to it.
+        pytest.param([f"203.0.113.7, {CALLER}"], "203.0.113.7", CALLER, id="direct-one-forged"),
+        pytest.param([], "169.254.1.1", None, id="no-header"),
+        pytest.param([f'fe80::1%<b>"x" y<b>, {CALLER}'], CALLER, None, id="scope-id-markup"),
+    ],
+)
+async def test_behind_cloud_run_the_log_names_the_rate_limit_key_and_the_edge(
+    capsys: pytest.CaptureFixture[str],
+    forwarded_for: list[str],
+    client_ip: str,
+    edge_ip: str | None,
+) -> None:
+    """LP-02 (25 Dec 2026): client_ip was the left-most entry, which a direct caller writes."""
+    config = make_test_config(TRUSTED_PROXY_HOPS=2)
+    access = await _access_line(config, CLOUD_RUN_PEER, forwarded_for, capsys)
+    assert access["client_ip"] == client_ip
+    assert access.get("edge_ip") == edge_ip
+
+
+@pytest.mark.parametrize(
+    "forwarded_for",
+    [
+        [],
+        ["203.0.113.9"],
+        ["203.0.113.9, 35.191.0.1"],
+        ["1.1.1.1, 203.0.113.9, 35.191.0.1"],
+        ["junk, 35.191.0.1"],
+        ["2001:db8::1", "35.191.0.1"],
+        ["junk"],
+    ],
+)
+@pytest.mark.parametrize("hops", [0, 1, 2])
+async def test_the_logged_client_ip_is_always_the_rate_limit_key(
+    capsys: pytest.CaptureFixture[str], forwarded_for: list[str], hops: int
+) -> None:
+    config = make_test_config(TRUSTED_PROXY_HOPS=hops)
+    access = await _access_line(config, CLOUD_RUN_PEER, forwarded_for, capsys)
+    scope = {
+        "type": "http",
+        "headers": [(b"x-forwarded-for", v.encode()) for v in forwarded_for],
+        "client": CLOUD_RUN_PEER,
+    }
+    assert access["client_ip"] == rate_limit_client_ip(Request(scope), config)
 
 
 _NGINX_CONF = Path(__file__).resolve().parents[3] / "deploy" / "nginx" / "conf.d" / "default.conf"
@@ -709,8 +792,10 @@ async def test_a_client_cannot_choose_the_logged_client_ip_through_nginx(
     async def _spoof() -> dict[str, bool]:
         return {"ok": True}
 
+    # Uvicorn's --proxy-headers, trusting nginx only, sets the client from nginx's header.
+    behind_nginx: Any = ProxyHeadersMiddleware(cast(Any, app), trusted_hosts=nginx_peer)
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app, client=(nginx_peer, 1234)),
+        transport=httpx.ASGITransport(app=behind_nginx, client=(nginx_peer, 1234)),
         base_url="http://testserver",
     ) as client:
         await client.get("/api/v1/_test/spoof", headers={"X-Forwarded-For": forwarded})

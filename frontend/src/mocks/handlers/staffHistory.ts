@@ -548,7 +548,7 @@ export const staffHistoryHandlers = [
             format === 'csv'
               ? 'text/csv; charset=utf-8'
               : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'Content-Disposition': `attachment; filename="au-sports-usage-stats_${from}_${to}.${format}"`,
+          'Content-Disposition': `attachment; filename="ahmedabad-university-sports-usage-stats_${from}_${to}.${format}"`,
           'Cache-Control': 'no-store',
         },
       });

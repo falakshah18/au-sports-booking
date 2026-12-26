@@ -6,6 +6,7 @@
 import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequireStudent } from '@/auth/guards';
@@ -15,7 +16,7 @@ import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId, type PersonaId } from '@/mocks/personas';
 import { MOCK_TERMS } from '@/mocks/terms';
-import { API_BASE, ensureMockCsrfCookie } from '@/mocks/utils';
+import { API_BASE, api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient } from '@/test/utils';
 import type * as ImagePipeline from './imagePipeline';
 import { clearOnboardingDraft } from './draft';
@@ -240,6 +241,34 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     expect(
       screen.getByRole('heading', { name: 'Your Ahmedabad University ID card' }),
     ).toBeVisible();
+  });
+
+  it("says the API's busy sentence when the upload is refused with 503, photos kept, nothing stored", async () => {
+    // All 8 upload slots of the instance taken, or the photo check busy past its wait (25 Dec 2026).
+    const busy = "We're checking other students' photos right now. Please try again in a minute.";
+    const user = userEvent.setup();
+    acceptTheRules('u-student-new');
+    server.use(
+      http.post(api('/me/onboarding'), () =>
+        HttpResponse.json(
+          { error_code: 'SERVICE_UNAVAILABLE', message: busy, request_id: 'abcdef0123456789' },
+          { status: 503, headers: { 'X-Request-ID': 'abcdef0123456789' } },
+        ),
+      ),
+    );
+    renderApp('student_new', '/onboarding/photos');
+    await screen.findByRole('heading', { name: 'Your Ahmedabad University ID card' }, WAIT);
+
+    await addPhotosAndSend(user);
+
+    expect(
+      await screen.findByText("Your photos weren't sent", undefined, WAIT),
+    ).toBeInTheDocument();
+    expect(screen.getByText(busy)).toBeInTheDocument();
+    expect(screen.queryByText(/Reference:/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the back photo/ })).toBeInTheDocument();
+    expect(db.users.find((u) => u.id === 'u-student-new')!.onboarding_complete).toBe(false);
   });
 
   it('moves from /pending to booking with the toast once staff approve (window focus)', async () => {

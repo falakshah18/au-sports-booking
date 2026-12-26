@@ -197,8 +197,14 @@ export default function BookPage() {
   const ownNavigation = useRef(false);
   const blockedReplace = useRef(false);
   const afterSheet = useRef<{ to: Location; replace: boolean } | null>(null);
+  // Leaving for sign-in is never held (F-01, 25 Dec 2026): the session has ended
+  // (useSessionEvents clears `me` before it navigates), so the guard takes this page away in the
+  // next render, and a navigation held here would be dropped with it.
   const leaving = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
     if (historyAction === NavigationType.Pop || ownNavigation.current || !isSheetEntry()) {
+      return false;
+    }
+    if (nextLocation.pathname === '/login' || queryClient.getQueryData(queryKeys.me) === null) {
       return false;
     }
     const samePage = nextLocation.pathname === currentLocation.pathname;

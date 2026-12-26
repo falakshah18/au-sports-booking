@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import StreamingResponse
 
 from app.core.config import AppConfig
+from app.core.errors import ApiError, ErrorCode
 from app.main import create_app
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from tests.conftest import TEST_BASE_URL, make_prod_config, make_test_config
@@ -52,6 +53,7 @@ def assert_secure(response: httpx.Response, cache_control: str = "no-store") -> 
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["referrer-policy"] == "no-referrer"
     assert response.headers["cross-origin-resource-policy"] == "same-origin"
+    assert response.headers["x-frame-options"] == "DENY"
     assert response.headers["cache-control"] == cache_control
 
 
@@ -90,6 +92,7 @@ SECURITY_HEADER_NAMES = (
     "x-content-type-options",
     "referrer-policy",
     "cross-origin-resource-policy",
+    "x-frame-options",
     "cache-control",
 )
 
@@ -104,6 +107,11 @@ def _real_app_with_test_routes(config: AppConfig | None = None) -> FastAPI:
     @app.get("/api/v1/_test/typed/{n}")
     async def _typed(n: int) -> dict[str, int]:
         return {"n": n}
+
+    @app.get("/api/v1/_test/signed-out")
+    async def _signed_out() -> None:
+        # What every signed-in route answers without a session (the ApiError handler's 401).
+        raise ApiError(401, ErrorCode.UNAUTHENTICATED, "Please sign in.")
 
     @app.get("/api/v1/_test/own-headers")
     async def _own() -> Response:
@@ -197,3 +205,69 @@ async def test_production_has_no_docs_exemption() -> None:
 async def test_only_the_exact_docs_path_is_exempt(path: str) -> None:
     response = await _real_get(create_app(make_test_config()), path)
     assert response.headers["content-security-policy"] == CSP
+
+
+# --- HSTS and X-Frame-Options on every API answer (LP-03, 25 Dec 2026) -------------------------
+# Firebase Hosting adds firebase.json's headers only to 2xx answers from Cloud Run, so the API's
+# own errors reached browsers without HSTS or X-Frame-Options.
+
+HSTS = "max-age=31536000; includeSubDomains"
+
+
+async def _answers(config: AppConfig) -> dict[str, httpx.Response]:
+    """A 200, 401, 404, 405, 422 and 500 from the real app, plus a CSRF 403."""
+    app = _real_app_with_test_routes(config)
+    origin = config.CORS_ORIGINS[0]
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url=TEST_BASE_URL) as client:
+        return {
+            "200": await client.get("/api/v1/health/live"),
+            "401": await client.get("/api/v1/_test/signed-out"),
+            "404": await client.get("/api/v1/nope"),
+            "405": await client.delete("/api/v1/health/live", headers={"Origin": origin}),
+            "422": await client.get("/api/v1/_test/typed/not-a-number"),
+            "500": await client.get("/api/v1/_test/boom"),
+            "403": await client.post("/api/v1/auth/logout"),
+        }
+
+
+async def test_production_sends_hsts_and_frame_options_on_every_answer_even_errors() -> None:
+    answers = await _answers(make_prod_config())
+    assert {code: r.status_code for code, r in answers.items()} == {
+        code: int(code) for code in answers
+    }
+    for response in answers.values():
+        assert_secure(response)
+        assert response.headers["strict-transport-security"] == HSTS
+        assert _count(response, "strict-transport-security") == 1
+
+
+async def test_the_hsts_value_is_a_year_with_subdomains_and_no_preload() -> None:
+    response = (await _answers(make_prod_config()))["401"]
+    directives = [d.strip() for d in response.headers["strict-transport-security"].split(";")]
+    max_age = int(directives[0].removeprefix("max-age="))
+    assert max_age >= 365 * 24 * 3600
+    assert "includeSubDomains" in directives
+    assert "preload" not in response.headers["strict-transport-security"].lower()
+
+
+async def test_plain_http_development_sends_frame_options_but_no_hsts() -> None:
+    # HSTS follows COOKIE_SECURE (true in production): a local http:// stack must never pin
+    # localhost to HTTPS.
+    config = make_test_config()
+    assert config.COOKIE_SECURE is False
+    for response in (await _answers(config)).values():
+        assert_secure(response)
+        assert "strict-transport-security" not in response.headers
+
+
+async def test_cookie_secure_outside_production_turns_hsts_on_too() -> None:
+    answers = await _answers(make_test_config(COOKIE_SECURE=True))
+    assert answers["404"].headers["strict-transport-security"] == HSTS
+
+
+def test_the_middleware_alone_adds_hsts_only_when_asked() -> None:
+    plain = SecurityHeadersMiddleware(build_app())
+    secure = SecurityHeadersMiddleware(build_app(), hsts=True)
+    assert plain.hsts is False
+    assert secure.hsts is True

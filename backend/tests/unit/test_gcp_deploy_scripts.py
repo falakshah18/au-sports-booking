@@ -47,6 +47,15 @@ if [[ "$1 $2 $3" == "logging sinks describe" ]]; then
   exit 0
 fi
 case " $* " in *" describe "*) [[ "${DESCRIBE_EXISTS:-0}" == 1 ]] || exit 1 ;; esac
+# Removing a binding that is not there fails in gcloud; get-iam-policy prints what remains.
+if [[ "$1 $2 $3" == "storage buckets remove-iam-policy-binding" ]]; then
+  exit "${REMOVE_BINDING_EXIT:-0}"
+fi
+if [[ "$1 $2 $3" == "storage buckets get-iam-policy" ]]; then
+  [[ "${GET_POLICY_EXIT:-0}" == 0 ]] || exit "$GET_POLICY_EXIT"
+  printf '%s\n' "${BUCKET_POLICY:-}"
+  exit 0
+fi
 # An existing api service answers with its URL (the scheduler calls it, ADR-016).
 if [[ "$1 $2 $3" == "run services describe" ]]; then printf '%s\n' "$API_URL_STUB"; fi
 if [[ "$1" == secrets && "$2" == create ]]; then cat >"$CAPTURE_DIR/$3"; fi
@@ -77,6 +86,8 @@ class ScriptRun:
     calls: list[list[str]]
     secrets: dict[str, str]
     here: Path
+    returncode: int = 0
+    output: str = ""
 
 
 def _write(path: Path, text: str, *, crlf: bool = False) -> None:
@@ -128,6 +139,8 @@ def _run_script(
     describe_exists: bool,
     personal_domains: str = "",
     sink_exclusions: str = "",
+    stub_env: dict[str, str] | None = None,
+    check: bool = True,
 ) -> ScriptRun:
     """Copy deploy/gcp into root/repo, run one script with stub tools, return what it sent."""
     assert BASH is not None
@@ -159,6 +172,7 @@ def _run_script(
         "DESCRIBE_EXISTS": "1" if describe_exists else "0",
         "API_URL_STUB": API_URL,
         "SINK_EXCLUSIONS": sink_exclusions,
+        **(stub_env or {}),
     }
     result = subprocess.run(  # noqa: S603 (copied repo script, stub tools)
         [BASH, str(here / script)],
@@ -168,10 +182,17 @@ def _run_script(
         timeout=60,
         check=False,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    if check:
+        assert result.returncode == 0, result.stdout + result.stderr
     calls = [log.read_bytes().decode("utf-8").split("\0")[:-1] for log in sorted(logs.iterdir())]
     secrets = {path.name: path.read_bytes().decode("utf-8") for path in capture.iterdir()}
-    return ScriptRun(calls=calls, secrets=secrets, here=here)
+    return ScriptRun(
+        calls=calls,
+        secrets=secrets,
+        here=here,
+        returncode=result.returncode,
+        output=result.stdout + result.stderr,
+    )
 
 
 @pytest.fixture(scope="module", params=["lf", "crlf"])
@@ -277,6 +298,69 @@ def test_socket_url_without_host_or_database_is_refused_without_leaking_it(bad_u
     err = str(exc_info.value)
     assert "DATABASE_URL must include a host and database name." in err
     assert "pw@" not in err
+
+
+# --- setup.sh: who can read the ID photos -------------------------------------------------
+
+# Google adds these to every new bucket, so each project Viewer and Editor can read its objects.
+DEFAULT_BINDINGS = {
+    ("projectViewer:sportsbooking-ahduni", "roles/storage.legacyObjectReader"),
+    ("projectViewer:sportsbooking-ahduni", "roles/storage.legacyBucketReader"),
+    ("projectEditor:sportsbooking-ahduni", "roles/storage.legacyObjectOwner"),
+    ("projectEditor:sportsbooking-ahduni", "roles/storage.legacyBucketOwner"),
+}
+ID_BUCKET = "gs://sportsbooking-ahduni-id-cards"
+
+
+def _bucket_setup(root: Path, **stub_env: str) -> ScriptRun:
+    return _run_script(
+        root, "setup.sh", crlf=False, describe_exists=True, stub_env=stub_env, check=False
+    )
+
+
+def test_setup_sh_takes_the_id_photos_away_from_project_viewers_and_editors(
+    setup_rerun: ScriptRun,
+) -> None:
+    removed = [
+        call
+        for call in setup_rerun.calls
+        if call[:3] == ["storage", "buckets", "remove-iam-policy-binding"]
+    ]
+    assert {call[3] for call in removed} == {ID_BUCKET}
+    assert {(_option(call, "--member"), _option(call, "--role")) for call in removed} == (
+        DEFAULT_BINDINGS
+    )
+
+
+def test_setup_sh_goes_on_when_the_default_bindings_are_already_gone(tmp_path: Path) -> None:
+    run = _bucket_setup(tmp_path, REMOVE_BINDING_EXIT="1")
+
+    assert run.returncode == 0, run.output
+    assert _call(run, "storage", "buckets", "add-iam-policy-binding")
+
+
+@pytest.mark.parametrize("member", ["projectViewer", "projectEditor"])
+def test_setup_sh_stops_if_viewers_or_editors_can_still_read_the_photos(
+    tmp_path: Path, member: str
+) -> None:
+    policy = f'{{"bindings": [{{"members": ["{member}:sportsbooking-ahduni"]}}]}}'
+    run = _bucket_setup(tmp_path, REMOVE_BINDING_EXIT="1", BUCKET_POLICY=policy)
+
+    assert run.returncode != 0
+    assert "can still read" in run.output
+
+
+def test_setup_sh_keeps_the_owners_binding(tmp_path: Path) -> None:
+    policy = '{"bindings": [{"members": ["projectOwner:sportsbooking-ahduni"]}]}'
+    run = _bucket_setup(tmp_path, BUCKET_POLICY=policy)
+
+    assert run.returncode == 0, run.output
+
+
+def test_setup_sh_stops_if_the_bucket_policy_cannot_be_read(tmp_path: Path) -> None:
+    run = _bucket_setup(tmp_path, GET_POLICY_EXIT="1")
+
+    assert run.returncode != 0
 
 
 # --- setup.sh: request-log privacy (F-17, #313) ---------------------------------------------

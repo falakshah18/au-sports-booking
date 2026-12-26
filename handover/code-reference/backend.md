@@ -22,7 +22,7 @@ The latest Alembic migration is `0028`. The API serves 52 routes under `/api/v1`
 | `alembic/` and `alembic.ini` | Database migrations (`alembic/versions/0001` to `0028`). `alembic/env.py` reads the owner-role URL through `app.db.migration_url`. |
 | `tests/` | The test suite: `unit/`, `integration/`, `services/`, `authz/`, `concurrency/`, `email/` (golden email files), `flows/`. Shared helpers: `conftest.py`, `factories.py`, `fake_google.py`, `fake_smtp.py`, `fake_email.py`, `imaging.py`. See [testing-strategy.md](../../docs/04-engineering/testing-strategy.md). |
 | `scripts/` | Operations scripts that are not part of the app: `idcard_orphans.py` (read-only check of the photo folder) and `loadtest_seed.py` (data for the load test). See [Command-line tools](#command-line-tools). |
-| `Dockerfile` | Two stages: a builder that runs `uv sync --locked`, and a `python:3.13-slim-bookworm` runtime with `TZ=Asia/Kolkata`. |
+| `Dockerfile` | Two stages: a builder that runs `uv sync --locked`, and a `python:3.13-slim-bookworm` runtime with `TZ=Asia/Kolkata` and `MALLOC_ARENA_MAX=2` (26 Dec 2026: with glibc's default of up to 8 malloc arenas per CPU, repeated ID photo uploads grew the api from 139 to 369 MiB, not a leak; with 2 it stayed near 275 MiB). |
 | `pyproject.toml`, `uv.lock` | Dependencies (Python 3.13 only) and tool settings for `ruff` (line length 100) and `mypy` (strict). |
 
 ## How a request is handled
@@ -31,7 +31,7 @@ The latest Alembic migration is `0028`. The API serves 52 routes under `/api/v1`
 
 1. `RequestIdMiddleware` (`core.request_id`): reuses a valid incoming `X-Request-ID` or makes one, and echoes it on the response.
 2. `AccessLogMiddleware` (`core.logging`): one JSON log line per request.
-3. `SecurityHeadersMiddleware` (`middleware.security_headers`): CSP, `nosniff`, `Referrer-Policy`, `Cross-Origin-Resource-Policy` and `Cache-Control: no-store` unless the route set its own.
+3. `SecurityHeadersMiddleware` (`middleware.security_headers`): CSP, `nosniff`, `Referrer-Policy`, `Cross-Origin-Resource-Policy`, `X-Frame-Options: DENY` and `Cache-Control: no-store` unless the route set its own, plus HSTS (`max-age=31536000; includeSubDomains`) when `COOKIE_SECURE` is true; on every answer, errors included.
 4. `CORSMiddleware`: allows the `CORS_ORIGINS` list, with cookies; methods `GET`, `POST`, `PATCH`, `DELETE`.
 5. `UnhandledExceptionMiddleware` (`core.errors`): turns an unexpected error into the generic `500 SERVER_ERROR` envelope.
 6. `CsrfMiddleware` (`middleware.csrf`): origin check and signed double-submit token on every write. `POST /api/v1/auth/google` skips the token check only. `POST /api/v1/internal/tick` skips both.
@@ -59,7 +59,7 @@ All paths start with `/api/v1`, except the two link-preview routes at the end. "
 | Method | Path | Who | Handler | Purpose |
 |---|---|---|---|---|
 | GET | `/health/live` | Anyone | `health.health_live` | Liveness. Does not touch the database. Not in the OpenAPI schema. |
-| GET | `/health` | Anyone | `health.health_ready` | Readiness: runs `SELECT 1` with a 2 second deadline. `503` with `status: unavailable` if it fails. Not in the OpenAPI schema. |
+| GET | `/health` | Anyone | `health.health_ready` | Readiness: runs `SELECT 1` with a 2 second deadline. `503` with `status: unavailable` if it fails. The result is reused for 5 seconds (`HEALTH_CACHE_SECONDS`) and probes that arrive during a check share it, so a flood opens at most one database session per 5 seconds per instance. Not in the OpenAPI schema. |
 | POST | `/auth/google` | Anyone (no CSRF token, origin still checked) | `auth.google_sign_in` | Check the Google ID token, apply the account rules, find or create the user, set the `__session` and `csrf_token` cookies and return the same body as `GET /me`. Rate limited per email and per IP. |
 | POST | `/auth/logout` | Anyone | `auth.logout` | Expire both cookies; answers `204`. |
 | GET | `/privacy` | Anyone, signed in or not | `privacy.read_privacy` | The current privacy notice: the text a Super admin last published, or `body: null` with version `built-in` before the first publication (the page then shows its built-in notice). Sent with `Cache-Control: no-store`, so a new version shows on the next visit. |
@@ -70,7 +70,7 @@ All paths start with `/api/v1`, except the two link-preview routes at the end. "
 |---|---|---|---|---|
 | GET | `/me` | Signed in | `me.read_me` | Who the caller is, where the app should route them, their permissions and the booking settings the screens need. Re-issues the CSRF cookie if it is missing. |
 | POST | `/me/terms` | Student, Admin, Super admin | `me.post_terms` | Record that the caller accepted the current rules and regulations version and (since 22 Dec 2026) the current privacy notice version: the body carries `terms_version` and `privacy_version`, and either one stale is `400 INVALID_ONBOARDING`. Rate limited (10 per hour). |
-| POST | `/me/onboarding` | Students only | `me.post_onboarding` | Upload consent and the two ID card photos (multipart). Photos are checked, re-encoded to WebP and stored. Puts the student in the ID check queue. Rate limited (10 per hour). |
+| POST | `/me/onboarding` | Students only | `me.post_onboarding` | Upload consent and the two ID card photos (multipart). Photos are checked, re-encoded to WebP and stored. Puts the student in the ID check queue. Rate limited (10 per hour). The route ends its dependencies' read transaction (`commit`) before it reads the photos, so a slow phone connection holds no pooled connection and cannot outlast Postgres' 30 s idle-in-transaction limit (25 Dec 2026); every other route with a body declares it, and FastAPI reads a declared body before the dependencies touch the session. It then takes one of `MAX_UPLOADS_IN_PROGRESS` (8) upload slots per process, held until it answers: with none free it answers `503 SERVICE_UNAVAILABLE` (the decode wait's "try again in a minute") at once, before any of the photos is read, because each upload in progress holds up to about 27 MiB (its body spooled to `/tmp`, which is memory on Cloud Run, and both photos in memory) and 80 at once killed a 1 GiB instance (25 Dec 2026). A phone that drops off mid-upload is a `400 INVALID_ONBOARDING`, not a logged 500. |
 | GET | `/me/bookings` | Signed in | `me_bookings.read_my_bookings` | The caller's own upcoming and past bookings. |
 | GET | `/me/quota/today` | Signed in | `me_bookings.read_my_quota` | Daily quota used and left for a date (default today). |
 | GET | `/terms` | Signed in | `terms.read_terms` | The current rules and regulations text and version. |
@@ -116,7 +116,7 @@ column; a rendered card stays under 300 KB and is cached by the Hosting CDN for 
 | PATCH | `/admin/users/{user_id}/verification` | `REVIEW_IDS` | `admin_users.update_verification` | Set or move `verified_until`. |
 | POST | `/admin/users/bulk-approve` | `REVIEW_IDS` | `admin_users.bulk_approve` | Approve several waiting students; each one that fails a check is skipped and reported. |
 | GET | `/admin/users/{user_id}/id-card/{side}` | `REVIEW_IDS` | `admin_id_photos.get_id_card_photo` | Stream one stored photo (`front` or `back`). The view is logged. Every miss is `404`. |
-| DELETE | `/admin/users/{user_id}/id-card` | `DELETE_ID_PHOTOS` | `admin_id_photos.delete_id_card_photos` | Permanently delete a student's photos, cancel their future bookings and email them. |
+| DELETE | `/admin/users/{user_id}/id-card` | `DELETE_ID_PHOTOS` (Admins and Super admins) | `admin_id_photos.delete_id_card_photos` | Permanently delete a student's photos, cancel their future bookings and email them. |
 | GET | `/admin/staff` | `MANAGE_STAFF` | `admin_staff.list_staff` | Every staff member, Super admins first, each with `upcoming_bookings_count` (what a removal would cancel; `bookings.count_confirmed_ending_after_by_user`). |
 | POST | `/admin/staff` | `MANAGE_STAFF` | `admin_staff.add_staff` | Pre-create a staff row by Ahmedabad University email (`@ahduni.edu.in`, no `+` part), or promote an existing student. |
 | PATCH | `/admin/staff/{user_id}` | `MANAGE_STAFF` | `admin_staff.change_staff_role` | Change a staff role. Refuses to demote the last signed-in Super admin. |
@@ -190,7 +190,7 @@ A student on a staff route gets `403 FORBIDDEN`. A staff member without the perm
 
 ## Rate limits
 
-Defined in `core.rate_limit.LIMITS`. Fixed windows counted in the `rate_limit_counters` table, so all Uvicorn workers share the counts. A refused request still counts. Switch off with `RATE_LIMIT_ENABLED=false` (load tests only). A counter that cannot be written fails the request with `500`.
+Defined in `core.rate_limit.LIMITS`. Fixed windows counted in the `rate_limit_counters` table, so all Uvicorn workers share the counts. A refused request still counts. Switch off with `RATE_LIMIT_ENABLED=false` (load tests on a test stack only; production refuses to start with it). A counter that cannot be written fails the request with `500`.
 
 | Name | Limit | Key | Where it applies |
 |---|---|---|---|
@@ -205,7 +205,7 @@ Defined in `core.rate_limit.LIMITS`. Fixed windows counted in the `rate_limit_co
 | `staff_manual_booking` | 60 per minute | User id | `POST /admin/bookings/manual` |
 | `invite_preview` | 120 per minute | Client IP | `GET /invite` and `GET /invite/card.jpg`. Past the limit they answer the generic preview, not `429`. |
 
-The client IP is the socket peer when `TRUSTED_PROXY_HOPS` is `0`. When it is `n` above zero, it is the `n`-th entry from the right of `X-Forwarded-For` (`core.rate_limit.client_ip`).
+The client IP is the socket peer when `TRUSTED_PROXY_HOPS` is `0`. When it is `n` above zero (`core.client_ip.trusted_client_ip`): with exactly `n` `X-Forwarded-For` entries (a request through Firebase Hosting, which replaces the browser's header, plus Cloud Run's own entry) the left-most; with any other count (a direct call to `run.app`) the right-most, which Cloud Run's front end wrote; an entry that is not a plain IP (or an IPv6 address with a scope id) falls back to the right-most, then to the socket peer (LP-01, 25 Dec 2026; the reasoning is in the `core/client_ip.py` docstring and security.md "Rate limiting & reverse proxy"). No counter is keyed on Hosting's own address, which many users share. Residual risk: a direct caller who forges exactly one entry looks like Hosting and still picks its key (ADR-013; only Cloud Armor or an external load balancer closes it). The access log's `client_ip` is the same address, with `edge_ip` (the right-most entry, logged only) next to it when it differs.
 
 ## Error codes
 
@@ -247,7 +247,7 @@ Every error body is `{"error_code", "message"}`, plus `details` or `request_id` 
 | `RATE_LIMITED` | 429 | `api.v1.auth`, `core.rate_limit` |
 | `METHOD_NOT_ALLOWED` | 405 | the exception handlers in `core.errors` (framework errors) |
 | `VALIDATION_ERROR` | 422 | `api.v1.admin_blocks`, `api.v1.admin_sports`, `middleware.body_size`, `services.activity_log`, `services.admin_users`, `services.analytics` (+3 more) |
-| `SERVICE_UNAVAILABLE` | 503 | `api.v1.auth`, `api.v1.health`, `api.v1.internal`, `services.auth` |
+| `SERVICE_UNAVAILABLE` | 503 | `api.v1.auth`, `api.v1.health`, `api.v1.internal`, `api.v1.me` (every upload slot taken, `POST /me/onboarding`), `services.auth`, `services.id_card_images` (the ID photo decode slot stayed busy, `POST /me/onboarding`) |
 | `SERVER_ERROR` | 500 | the exception handlers in `core.errors` (framework errors) |
 
 ## Database
@@ -314,10 +314,10 @@ All variables are read by `core.config.AppConfig` (pydantic-settings). Real envi
 | `JWT_EXPIRE_MINUTES` | 10080 (7 days) | No | Session lifetime, 5 to 43200. No sliding refresh. |
 | `COOKIE_SECURE` | `false` | Must be `true` | Sets `Secure` on the cookies. |
 | `CSRF_COOKIE_FORWARDED` | `true` | Must be `false` on Cloud Run | When `false`, the CSRF header token is checked against the session alone, because Firebase Hosting forwards only the `__session` cookie. |
-| `TRUSTED_PROXY_HOPS` | 0 (0 to 5) | At least 1 on Cloud Run | Proxies in front of the API that append to `X-Forwarded-For`. Used for the rate limit's client IP. |
+| `TRUSTED_PROXY_HOPS` | 0 (0 to 5) | At least 1 on Cloud Run (2 behind Hosting) | Proxies in front of the API that append to `X-Forwarded-For`. Used for the rate limit's client IP and the access log's `client_ip`. |
 | `K_SERVICE` | none | Set by Cloud Run | The Cloud Run service name. Triggers the Cloud Run checks above. Do not set it by hand. |
 | `TEST_CLOCK_OFFSET_SECONDS` | 0 | Must be 0 | Moves "now" back by this many seconds, at most a day. Allowed only when `APP_ENV=test` (browser tests). |
-| `RATE_LIMIT_ENABLED` | `true` | Keep `true` | `false` disables the app rate limits (load tests only). |
+| `RATE_LIMIT_ENABLED` | `true` | Must be `true` (start-up refuses `false`) | `false` disables the app rate limits (load tests on a test stack only). |
 | `APP_BASE_URL` | `http://localhost:5173` | Yes | Base of links in emails. In production an absolute `https://` URL with a real host. |
 | `SUPER_ADMIN_EMAILS` | empty list | Yes, for the first Super admin | Comma-separated. Addresses on this list become `super_admin` at first sign-in. Each must be `@ahduni.edu.in` or on a `SUPER_ADMIN_PERSONAL_DOMAINS` domain. The retention job never deletes these rows. The app warns at start-up if there is no Super admin and this list is empty. |
 | `SUPER_ADMIN_PERSONAL_DOMAINS` | `gmail.com` | No | Comma-separated domains where a personal address in `SUPER_ADMIN_EMAILS` may sign in, as Super admin only. Cannot list `ahduni.edu.in`. |
@@ -529,8 +529,18 @@ Session JWT and signed double-submit CSRF cookies (docs/03-architecture/auth.md)
 | `require_verified_student` | Resolve to the signed-in student, or refuse. | - | services.verification |
 
 ### `app/core/`
-Shared building blocks with no business rules: settings (`config.py`), error codes and the error envelope (`errors.py`), JSON logging with secret redaction (`logging.py`), the PostgreSQL-backed rate limits (`rate_limit.py`), the request id (`request_id.py`), the documented defaults of the booking rules (`settings_defaults.py`) and IST/UTC time helpers (`time.py`).
+Shared building blocks with no business rules: settings (`config.py`), error codes and the error envelope (`errors.py`), JSON logging with secret redaction (`logging.py`), the PostgreSQL-backed rate limits (`rate_limit.py`) and the client address they trust (`client_ip.py`), the request id (`request_id.py`), the documented defaults of the booking rules (`settings_defaults.py`) and IST/UTC time helpers (`time.py`).
 
+
+#### `core/client_ip.py`
+
+Which `X-Forwarded-For` address the per-IP rate limits and the access log trust (LP-01, LP-02; the reasoning is in the module docstring).
+
+| Name | What it does | Raises | Called by |
+|---|---|---|---|
+| `forwarded_entries` | Every `X-Forwarded-For` entry, left to right, across header lines. | - | core.logging, core.rate_limit |
+| `trusted_client_ip` | The client address: the peer with no trusted proxies; the left-most of exactly `hops` entries; else the right-most. | - | core.logging, core.rate_limit |
+| `edge_ip` | The right-most entry as a plain IP (what the nearest trusted proxy saw), or `None`. Logged as `edge_ip`, never a rate-limit key. | - | core.client_ip, core.logging |
 
 #### `core/config.py`
 
@@ -568,7 +578,7 @@ Structured IST JSON logging, PII/secret redaction, and pure ASGI access-log midd
 | `JsonFormatter` (class, logging.Formatter) | Emit one JSON object per line with IST timestamps and request_id correlation. | - | - |
 | `JsonFormatter.formatException()` | Format a logged exception; if a database or validation error is in its chain or in any member of an exception group (Python prints those too), drop every message. | - | - |
 | `configure_logging` | Configure root, uvicorn, and uvicorn.error loggers for one-line IST JSON on stdout. | - | main, seed.cli, worker.runner |
-| `AccessLogMiddleware` (class) | Pure ASGI middleware logging one structured JSON line per HTTP request (no PII). | - | core.errors, main |
+| `AccessLogMiddleware` (class) | Pure ASGI middleware logging one structured JSON line per HTTP request (no PII). Its `client_ip` is the address the rate limiter keys on (`trusted_proxy_hops`); on Cloud Run a direct caller who forges exactly one `X-Forwarded-For` entry can still pick it (security.md, residual risk), so `edge_ip`, the address Cloud Run saw, is added when it differs. | - | core.errors, main |
 
 #### `core/rate_limit.py`
 
@@ -579,8 +589,8 @@ App-level rate limits (security.md "Rate limiting", #30), counted in PostgreSQL.
 | `Limit` (class) | `max_requests` per fixed window of `window_seconds`, counted per `scope`. | - | - |
 | `RateLimitedError` (class, ApiError) | `429 RATE_LIMITED` with `Retry-After` (seconds to the end of the window). | - | - |
 | `email_key` | The counter key for an email: its SHA-256, never the address. | - | api.v1.auth |
-| `client_ip` | The client address used as a rate-limit key. | - | api.v1.auth |
-| `enforce` | Count one hit on limit `name` for `key`; raise `RateLimitedError` past the limit. | RateLimitedError | api.v1.auth |
+| `client_ip` | The client address used as a rate-limit key (`core.client_ip.trusted_client_ip`). | - | api.invite, api.v1.auth |
+| `enforce` | Count one hit on limit `name` for `key`; raise `RateLimitedError` past the limit. | RateLimitedError | api.invite, api.v1.auth |
 | `rate_limit` | Dependency factory for the named limit: per IP, per signed-in user or per booking id. | ValueError | api.v1.admin_bookings, api.v1.auth, api.v1.bookings, api.v1.me |
 | `limits_of` | The names of every limit in a FastAPI `Dependant`'s dependency tree. | - | - |
 
@@ -706,7 +716,7 @@ Pure ASGI middleware that adds browser security headers to every API response (#
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `SecurityHeadersMiddleware` (class) | Add `SECURITY_HEADERS` and `Cache-Control: no-store` unless the route set its own. | - | main |
+| `SecurityHeadersMiddleware` (class) | Add `SECURITY_HEADERS`, `X-Frame-Options: DENY` and `Cache-Control: no-store` unless the route set its own, plus HSTS when built with `hsts=True` (`COOKIE_SECURE`). | - | main |
 
 ### `app/models/`
 SQLAlchemy models, one per table (see the Database section), plus `enums.py` with every string enum (`Role`, `VerificationStatus`, `RejectionCode`, `BookingStatus`, `QuotaScope`, `EmailTemplate`, `EmailStatus`, `JobRunStatus`, `AuditAction`, `AuditTarget`). The enum values must equal the `CHECK` lists in the migrations and the types in the frontend; tests check both.
@@ -1223,7 +1233,7 @@ Schemas for the student booking endpoints (api-design.md "Student Booking").
 | `SlotOut` (class, BaseModel) | One slot of one court: live counts and the caller's own state. | - | services.slot_grid |
 | `VenueSlotsOut` (class, BaseModel) | One active court with its slots in time order. | - | services.slot_grid |
 | `SlotGridOut` (class, BaseModel) | `GET /slots`: the availability grid for one sport and date. | - | api.v1.slots, services.slot_grid |
-| `BookingCreate` (class, BaseModel) | `POST /bookings` body. The client never sends `spot_no`, `user_id` or `booking_date`. | - | api.v1.bookings |
+| `BookingCreate` (class, BaseModel) | `POST /bookings` body. The client never sends `spot_no`, `user_id` or `booking_date`. `companions` is 0 to `MAX_COMPANIONS` (50, every sport; 25 Dec 2026). | - | api.v1.bookings |
 | `BookingCancel` (class, BaseModel) | `POST /bookings/{id}/cancel` body (optional): the student's reason, at most 200 characters. | - | api.v1.bookings |
 | `BookingOut` (class, BaseModel) | One booking plus its slot's counts. | - | api.v1.admin_bookings, api.v1.bookings, schemas.manual_booking, schemas.my_bookings (+3) |
 
@@ -1267,7 +1277,7 @@ Booking history response: `GET /api/v1/admin/bookings/history` (api-design.md; #
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `ManualBookingCreate` (class, BaseModel) | Book one spot for `user_id` in `[start_time, end_time)` on `venue_id`. | - | api.v1.admin_bookings |
+| `ManualBookingCreate` (class, BaseModel) | Book one spot for `user_id` in `[start_time, end_time)` on `venue_id`. `companions` is 0 to `MAX_COMPANIONS` (50), as for `BookingCreate`. | - | api.v1.admin_bookings |
 
 #### `schemas/me.py`
 
@@ -1655,7 +1665,7 @@ Wording helpers shared by every email (#76): dates, slots in IST and the greetin
 | `format_day` | Format a date as `Fri 11 Dec`. | - | services.email.templates |
 | `format_time` | `5:00 PM`: 12-hour clock of `dt` as given (convert to IST first). | - | services.email.templates |
 | `format_slot` | `Fri 11 Dec, 5:00-6:00 PM` (an en dash) in IST; both meridiems across noon or midnight. | - | services.email.templates |
-| `one_line` | Drop control characters (NUL, escape ...), collapse every run of whitespace (line breaks included) to one space and trim, so a value is one line of printable text. | - | services.email.payloads, services.email.templates |
+| `one_line` | Drop control characters (NUL, escape ...) and direction controls (U+202A to U+202E, U+2066 to U+2069; joiners kept, 25 Dec 2026), collapse every run of whitespace (line breaks included) to one space and trim, so a value is one line of printable text. | - | services.email.payloads, services.email.templates |
 | `first_name` | The first word of `full_name` for "Hi …,", or `there` when nothing visible is left. | - | services.email.templates |
 
 #### `services/email/layout.py`
@@ -1768,7 +1778,7 @@ Queue the "your access is ending" email once per `verified_until` (#80; business
 
 #### `services/id_card_images.py`
 
-Validate and re-encode one uploaded ID card photo (ADR-006; security.md "ID card photos"). Since 23 Dec 2026 it also refuses a photo under 400 px on its short side (`MIN_SHORT_SIDE_PIXELS`, read from the header before decoding) and an incomplete file (`_jpeg_is_complete` walks a JPEG's segments to its `FF D9` end, skipping an EXIF thumbnail and allowing data after the end; `_png_is_complete` checks every PNG chunk's CRC up to `IEND`), and every `INVALID_ID_CARD_FILE` it raises carries `details={"side": "front" | "back"}`.
+Validate and re-encode one uploaded ID card photo (ADR-006; security.md "ID card photos"). Since 23 Dec 2026 it also refuses a photo under 400 px on its short side (`MIN_SHORT_SIDE_PIXELS`, read from the header before decoding) and an incomplete file (`_jpeg_is_complete` walks a JPEG's segments to its `FF D9` end, skipping an EXIF thumbnail and allowing data after the end; `_png_is_complete` checks every PNG chunk's CRC up to `IEND`), and every `INVALID_ID_CARD_FILE` it raises carries `details={"side": "front" | "back"}`. Since 25 Dec 2026 (S-01) it keeps a decode within a 1 GiB instance: `MAX_IMAGE_PIXELS` (50 MP) applies only to a photo laid out the way cameras write it (`_camera_layout`: a one-scan baseline JPEG, or a 4:2:0 or grey HEIC of at most 10 bits, without transparency) and `MAX_LOSSLESS_PIXELS` (16 MP) to everything else (PNG, WebP, transparent photos, progressive JPEGs, other HEICs; IDPHOTO-1, -11), both read from the header; `_jpeg_layout` walks a JPEG's markers once before Pillow does and refuses over `MAX_JPEG_SCANS` scans, `MAX_JPEG_MARKERS` markers, `MAX_JPEG_SKIPPED_BYTES` of junk, or a scan with less data than its blocks need (IDPHOTO-0, -12); every file's structure is walked before Pillow opens it (`_structure_is_sound`, round 2 of the review, 25 Dec 2026), so a JPEG the walk cannot follow to its end (a segment length under 2 or past the end, a second frame header: b-1; since round 3, 26 Dec 2026, also a marker that libjpeg and Pillow do not both read the way the walk does (`_JPEG_MARKERS_WITH_LENGTH`, `_JPEG_MARKERS_WITHOUT_LENGTH`: Pillow reads JPG and JPGn without a length), a frame other than SOF0, SOF1 or SOF2 (`_JPEG_FRAMES`: arithmetic-coded frames have no least data per block), a scan naming a component the frame lacks, or a component in no scan; the frame's components are kept by position and a scan's ids matched to them exactly as libjpeg-turbo's `get_sos` does (`_scan_positions`; since round 4, 26 Dec 2026, the i-th id to the first component of that id at position i or later, a component named twice refused), so a CMYK file whose K reuses an id is accepted and only a first scan covering every component gets the camera cap: b-2), a PNG with over `MAX_PNG_CHUNKS` (10,000) chunks, more than `MAX_PNG_ICC_PROFILES` (1) `iCCP` colour profile (round 3: Pillow inflates each) or a cut chunk or wrong CRC, and a HEIC with over `MAX_HEIF_BOXES` (1000) top-level boxes before `meta` and `mdat` or a box past the end (b-5) are refused without Pillow reading them, and once the frame has passed the pixel cap a JPEG whose scans together decode over `MAX_JPEG_SCAN_BLOCKS` (10 million) blocks is refused before decoding (libjpeg's own progressive script needs at most 6 million); only the image the checks saw is decoded (a HEIC's primary, IDPHOTO-2); a big JPEG is decoded at reduced size (`_draft_size`); a JPEG or HEIC in L, RGB or CMYK is shrunk before it is flattened, any other photo (transparency, a palette, 16 bits) is flattened at full size and then shrunk, and every photo is turned upright after that (`_small_rgb`, `_upright_method`; IDPHOTO-15); an embedded colour profile converts the colours to sRGB only when it is at most `MAX_ICC_PROFILE_BYTES` (2 MiB) and has no `D2Bx`/`B2Dx` tag or multiProcessElements data (`_icc_profile_is_cheap`, round 4) and every table in it holds what its header declares (`_icc_tag_holds_what_it_declares`, round 5), and is otherwise ignored, never refused (a PNG profile Pillow would refuse the PNG for, past 1 MiB or of an unknown compression, is taken out first: `_png_without_unusable_profile`), and it converts only the shrunk photo (`_in_srgb`); and decoding runs one at a time per process (`MAX_CONCURRENT_DECODES`), an upload waiting over `DECODE_WAIT_SECONDS` for it getting `503 SERVICE_UNAVAILABLE` (IDPHOTO-0). The measured peaks are in the module docstring.
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
@@ -1777,7 +1787,7 @@ Validate and re-encode one uploaded ID card photo (ADR-006; security.md "ID card
 | `ProcessedImage` (class) | A re-encoded photo: the WebP bytes and what to log (never the content). | - | - |
 | `sniff_format` | The image type from the leading magic bytes, or `None` if it is none of the four. | - | - |
 | `process_id_card` | Validate `data` and return it re-encoded as a clean WebP (see the module docstring). | _invalid | - |
-| `process_id_card_async` | `process_id_card` in a worker thread, at most two at a time per process. | - | services.onboarding |
+| `process_id_card_async` | `process_id_card` in a worker thread, one at a time per process (S-01); waits at most `DECODE_WAIT_SECONDS` for the slot. | _invalid, SERVICE_UNAVAILABLE | services.onboarding |
 
 #### `services/id_photos.py`
 
@@ -1833,7 +1843,7 @@ The builders of the emails staff decisions send: one payload shape per email.
 |---|---|---|---|
 | `InvalidOnboardingError` (class, ApiError) | `400 INVALID_ONBOARDING` with a message that is safe to show the person. | - | - |
 | `accept_terms` | `POST /me/terms`: record that the user accepted `version` of the terms (ADR-014) and `privacy_version` of the privacy notice (22 Dec 2026). Either one stale is `400` (`TERMS_CHANGED_MESSAGE`, `PRIVACY_CHANGED_MESSAGE`); when something is owed it stamps both acceptances with the same time and writes one `TERMS_ACCEPTED` row holding both versions; a repeat writes nothing. | FORBIDDEN_ROLE, UNAUTHENTICATED, InvalidOnboardingError | api.v1.me |
-| `submit_onboarding` | `POST /me/onboarding`: check, re-encode and store both photos, queue the ID check. | UNAUTHENTICATED, InvalidOnboardingError | api.v1.me |
+| `submit_onboarding` | `POST /me/onboarding`: check, re-encode and store both photos, queue the ID check. Since 25 Dec 2026 it ends the read transaction (`commit`, nothing written; a `rollback` would expire the `system_settings` row the route reads afterwards) before the photos wait for and use the decode slot, so no pooled connection is held and Postgres' 30 s `idle_in_transaction_session_timeout` cannot end it; under the row lock it re-reads the student and the current terms and privacy notice. | UNAUTHENTICATED, InvalidOnboardingError, TERMS_NOT_ACCEPTED | api.v1.me |
 
 #### `services/personal_data_retention.py`
 
