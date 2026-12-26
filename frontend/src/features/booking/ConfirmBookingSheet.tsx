@@ -1,9 +1,10 @@
 import { Minus, Plus, MapPin } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { SportPhoto } from '@/components/brand/SportPhoto';
 import { sportMeta } from '@/components/brand/sportMeta';
 import { Banner, Button, Sheet } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api';
+import { isCheckingLocation, subscribeLocationCheck } from '@/lib/location';
 import {
   MAX_COMPANIONS,
   type CourtSlots,
@@ -95,6 +96,11 @@ export function ConfirmBookingSheet({
   const [companionsText, setCompanionsText] = useState('0');
   const companionsInputId = useId();
   const companions = Number(companionsText);
+  const checkingLocation = useSyncExternalStore(
+    subscribeLocationCheck,
+    isCheckingLocation,
+    () => false,
+  );
   const lines = confirmLines({ slot, settings, serverNow, quota, when });
   // A new error appears under the details: bring it into view in the scroll area (raters, 22 Dec
   // 2026: it rendered below the visible part of the sheet).
@@ -227,10 +233,13 @@ export function ConfirmBookingSheet({
           {unavailableText}
         </p>
       ) : null}
-      {/* Always in the page, so "Booking…" is announced when the button starts to spin (the
-          button keeps focus while busy: aria-disabled, not disabled). */}
-      <p role="status" className="sr-only">
-        {submitting ? 'Booking…' : ''}
+      {/* One persistent live region so screen readers reliably announce "Booking…" and the GPS
+          wait hint (the button keeps focus while busy: aria-disabled, not disabled). */}
+      <p
+        role="status"
+        className={submitting && checkingLocation ? 'mt-3 text-sm text-slate' : 'sr-only'}
+      >
+        {submitting ? (checkingLocation ? 'Checking your location…' : 'Booking…') : ''}
       </p>
       {errorText ? (
         <div ref={errorRef} className="scroll-mb-4">

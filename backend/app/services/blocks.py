@@ -244,15 +244,16 @@ async def plan_blocks(
             raise _invalid("dates", "That block has already ended today.")
         dates = sorted(dates)
     elif request.recurrence is not None and request.dates is None:
-        dates = [
-            day
-            for day in expand_recurrence(
-                request.recurrence, today=today, max_days=settings.max_block_series_days
-            )
-            if _at(day, end) > now
-        ]
-        if not dates:
+        expanded = expand_recurrence(
+            request.recurrence, today=today, max_days=settings.max_block_series_days
+        )
+        dates = [day for day in expanded if _at(day, end) > now]
+        if not expanded:
             raise _invalid("recurrence.weekdays", "No date in that range falls on those weekdays.")
+        if not dates:
+            raise _invalid(
+                "end_time", "Every matching block in that range has already ended today."
+            )
     else:
         raise _invalid("dates", "Send either dates or a recurrence, not both and not neither.")
     if len(venue_ids) * len(dates) > MAX_BLOCK_ROWS:

@@ -176,7 +176,13 @@ async def lock_batch(
         )
         .where(
             User.role == Role.STUDENT,
-            or_(and_(*due), and_(anonymised, User.id_card_front_path.is_not(None))),
+            or_(
+                and_(*due),
+                and_(
+                    anonymised,
+                    or_(User.id_card_front_path.is_not(None), User.id_card_back_path.is_not(None)),
+                ),
+            ),
         )
         .order_by(User.id)
         .limit(limit)

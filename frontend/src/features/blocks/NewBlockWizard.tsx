@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Ban, CalendarDays, Clock, MapPin, Repeat } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Banner,
@@ -32,6 +32,8 @@ export interface NewBlockWizardProps {
   venueName: (venueId: number) => string;
   venueShortName: (venueId: number) => string;
   onClose: () => void;
+  /** True while the save is in flight so Escape/Back won't leave the screen mid-request. */
+  savingRef?: MutableRefObject<boolean>;
   /** The page's copy of the draft (kept when the screen turns and the panel takes over). */
   store?: NewBlockDraftStore;
 }
@@ -47,14 +49,36 @@ export function NewBlockWizard(props: NewBlockWizardProps) {
   return createPortal(<Wizard {...props} />, document.body);
 }
 
-function Wizard({ sports, rules, venueName, venueShortName, onClose, store }: NewBlockWizardProps) {
+function Wizard({
+  sports,
+  rules,
+  venueName,
+  venueShortName,
+  onClose,
+  savingRef,
+  store,
+}: NewBlockWizardProps) {
   const block = useNewBlock(rules, onClose, store);
   const [step, setStep] = useState<Step>(1);
   const [tried, setTried] = useState<Record<Step, boolean>>({ 1: false, 2: false, 3: false });
   const [failedNext, setFailedNext] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  useFocusTrap(containerRef, { onEscape: onClose, initialFocusRef: headingRef });
+
+  useEffect(() => {
+    if (!savingRef) return;
+    savingRef.current = block.saving;
+    return () => {
+      savingRef.current = false;
+    };
+  }, [block.saving, savingRef]);
+
+  useFocusTrap(containerRef, {
+    onEscape: () => {
+      if (!savingRef?.current && !block.saving) onClose();
+    },
+    initialFocusRef: headingRef,
+  });
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -76,10 +100,11 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose, store }: Ne
       if (whenErrorItems(errors).length === 0) setStep(3);
       else setFailedNext((n) => n + 1);
     }
-    if (step === 3) block.submit();
+    if (step === 3 && block.submit() && savingRef) savingRef.current = true;
   }
 
   function back() {
+    if (savingRef?.current || block.saving) return;
     if (step === 1) onClose();
     else setStep((s) => (s - 1) as Step);
   }
@@ -108,6 +133,7 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose, store }: Ne
             icon={ArrowLeft}
             label={step === 1 ? 'Close new block' : 'Back'}
             variant="onDark"
+            disabled={block.saving}
             onClick={back}
           />
           <p className="flex-1 text-lg font-semibold">New block</p>
@@ -230,7 +256,7 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose, store }: Ne
             >
               {block.buttonLabel}
             </Button>
-            <Button fullWidth variant="ghost" onClick={back}>
+            <Button fullWidth variant="ghost" disabled={block.saving} onClick={back}>
               Back
             </Button>
           </div>

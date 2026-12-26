@@ -1,7 +1,8 @@
 import { CircleCheck } from 'lucide-react';
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useToast } from '@/components/ui';
 import { useLoadFailure } from '@/lib/useLoadFailure';
+import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   blockButtonLabel,
   canPreview,
@@ -48,6 +49,10 @@ export function useNewBlock(
   const debouncedInput = useDebouncedValue(liveInput);
   const preview = useBlockPreview(debouncedInput);
   const create = useCreateBlock();
+  const flight = useSingleFlight(create.isPending);
+  // From the tap until the save settles: `isPending` only arrives with a later render, so a
+  // reset() while the request is in flight would drop its toast/close/error (see Edit block).
+  const saving = useRef(false);
 
   const stale = JSON.stringify(liveInput) !== JSON.stringify(debouncedInput);
   const checking = previewable && (stale || preview.isFetching || preview.isPlaceholderData);
@@ -75,7 +80,7 @@ export function useNewBlock(
     Object.keys(errors).length === 0 && !checking && !create.isPending && !previewError && !refused;
 
   function update(patch: Partial<BlockDraft>) {
-    create.reset();
+    if (!saving.current) create.reset();
     checkAgainAfterEdit();
     if (store) store.setDraft((current) => ({ ...(current ?? fresh), ...patch }));
     else setOwn((current) => ({ ...current, ...patch }));
@@ -85,21 +90,28 @@ export function useNewBlock(
   function submit(): boolean {
     if (!canSubmit) return false;
     const input = toBlockInput(draft);
-    create.mutate(input, {
-      onSuccess: (created) => {
-        // What the save really cancelled (someone may have booked after the clash check).
-        const count = created.affected_students_count;
-        const courts = input.venue_ids.length > 1 ? 'Courts blocked' : 'Court blocked';
-        toast.show({
-          tone: 'success',
-          icon: CircleCheck,
-          message:
-            count > 0
-              ? `${courts}. ${count} ${count === 1 ? 'student' : 'students'} will get an email.`
-              : `${courts}. No bookings were affected.`,
-        });
-        onDone();
-      },
+    flight.run((release) => {
+      saving.current = true;
+      create.mutate(input, {
+        onSuccess: (created) => {
+          // What the save really cancelled (someone may have booked after the clash check).
+          const count = created.affected_students_count;
+          const courts = input.venue_ids.length > 1 ? 'Courts blocked' : 'Court blocked';
+          toast.show({
+            tone: 'success',
+            icon: CircleCheck,
+            message:
+              count > 0
+                ? `${courts}. ${count} ${count === 1 ? 'student' : 'students'} will get an email.`
+                : `${courts}. No bookings were affected.`,
+          });
+          onDone();
+        },
+        onSettled: () => {
+          saving.current = false;
+          release();
+        },
+      });
     });
     return true;
   }

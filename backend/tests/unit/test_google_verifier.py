@@ -379,3 +379,53 @@ async def test_app_shutdown_closes_the_verifier_http_session(
         assert closed == []
 
     assert closed == [app.state.google_verifier]
+
+
+def test_certs_request_serializes_concurrent_threads() -> None:
+    import threading
+
+    active = 0
+    max_active = 0
+    count_lock = threading.Lock()
+    entered = threading.Event()
+    proceed = threading.Event()
+
+    class _SlowAdapter(CertsAdapter):
+        def send(  # type: ignore[override]
+            self,
+            request: requests.PreparedRequest,
+            timeout: object = None,
+            **kwargs: Any,
+        ) -> requests.Response:
+            nonlocal active, max_active
+            with count_lock:
+                active += 1
+                max_active = max(max_active, active)
+            entered.set()
+            proceed.wait(timeout=2)
+            with count_lock:
+                active -= 1
+            return super().send(request, timeout=timeout, **kwargs)
+
+    session = requests.Session()
+    session.mount("https://", _SlowAdapter())
+    req = google_module._CertsRequest(session=session)
+    errors: list[Exception] = []
+
+    def _call() -> None:
+        try:
+            req(CERTS_URL)
+        except Exception as exc:
+            errors.append(exc)
+
+    t1 = threading.Thread(target=_call)
+    t2 = threading.Thread(target=_call)
+    t1.start()
+    assert entered.wait(timeout=2)
+    t2.start()
+    threading.Event().wait(0.05)
+    proceed.set()
+    t1.join(timeout=2)
+    t2.join(timeout=2)
+    assert errors == []
+    assert max_active == 1

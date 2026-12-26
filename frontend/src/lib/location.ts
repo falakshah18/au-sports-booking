@@ -12,6 +12,27 @@ const BLOCKED =
 const UNAVAILABLE =
   "We couldn't find your location. Move to an open spot, wait a moment and try again.";
 
+let checkingLocation = false;
+const locationListeners = new Set<() => void>();
+
+function setCheckingLocation(next: boolean): void {
+  if (checkingLocation === next) return;
+  checkingLocation = next;
+  for (const listener of locationListeners) listener();
+}
+
+/** `useSyncExternalStore`: true while `readPosition` is waiting for the device. */
+export function subscribeLocationCheck(listener: () => void): () => void {
+  locationListeners.add(listener);
+  return () => {
+    locationListeners.delete(listener);
+  };
+}
+
+export function isCheckingLocation(): boolean {
+  return checkingLocation;
+}
+
 /**
  * One position reading from the device, or an `ApiError` the confirm sheet shows as it is:
  * `LOCATION_BLOCKED` when the person said no (or the browser blocks it), `LOCATION_UNAVAILABLE`
@@ -19,14 +40,18 @@ const UNAVAILABLE =
  * campus check applies (`LOCATION_REQUIRED`), so staff and a switched-off check never see a prompt.
  */
 export function readPosition(): Promise<PositionReading> {
+  setCheckingLocation(true);
   return new Promise((resolve, reject) => {
+    const done = () => setCheckingLocation(false);
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      done();
       reject(new ApiError(0, 'LOCATION_UNAVAILABLE', UNAVAILABLE));
       return;
     }
     try {
       navigator.geolocation.getCurrentPosition(
         ({ coords }) => {
+          done();
           if (
             !Number.isFinite(coords.latitude) ||
             !Number.isFinite(coords.longitude) ||
@@ -41,16 +66,19 @@ export function readPosition(): Promise<PositionReading> {
             accuracy_m: coords.accuracy,
           });
         },
-        (failure) =>
+        (failure) => {
+          done();
           reject(
             failure.code === failure.PERMISSION_DENIED
               ? new ApiError(0, 'LOCATION_BLOCKED', BLOCKED)
               : new ApiError(0, 'LOCATION_UNAVAILABLE', UNAVAILABLE),
-          ),
+          );
+        },
         { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
       );
     } catch {
       // Some browsers throw SecurityError instead of calling the failure callback.
+      done();
       reject(new ApiError(0, 'LOCATION_BLOCKED', BLOCKED));
     }
   });

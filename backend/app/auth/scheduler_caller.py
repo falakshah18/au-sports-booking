@@ -8,6 +8,7 @@ issuer (Google), and that ``email`` is exactly ``TICK_CALLER_EMAIL`` with ``emai
 Any Google account can get a Google-signed token, so the email check is what makes it ours.
 """
 
+import threading
 from collections.abc import Callable, Mapping
 from typing import Any, Final
 
@@ -47,6 +48,7 @@ class SchedulerCallerVerifier:
         self._audience = audience
         self._caller = caller_email
         self._request: _CertsRequest | None = None
+        self._request_lock = threading.Lock()
         self._check_signature = check_signature or self._google_check
 
     async def verify(self, token: str) -> None:
@@ -72,11 +74,13 @@ class SchedulerCallerVerifier:
             raise InvalidSchedulerTokenError from None
 
     def _google_check(self, token: str, audience: str) -> Mapping[str, Any]:
-        if self._request is None:
-            self._request = _CertsRequest(session=CacheControl(requests.Session()))
+        with self._request_lock:
+            if self._request is None:
+                self._request = _CertsRequest(session=CacheControl(requests.Session()))
+            request = self._request
         claims: Mapping[str, Any] = google_id_token.verify_token(
             token,
-            self._request,
+            request,
             audience=audience,
             clock_skew_in_seconds=GOOGLE_CLOCK_SKEW_SECONDS,
         )

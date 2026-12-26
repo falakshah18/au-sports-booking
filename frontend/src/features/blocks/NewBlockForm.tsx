@@ -1,5 +1,5 @@
 import { Ban } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState, type MutableRefObject } from 'react';
 import { Banner, Button, Input } from '@/components/ui';
 import type { Sport } from '@/lib/api/types';
 import { PANEL_ACTIONS, QuestionHeading } from './BlockPanel';
@@ -14,15 +14,32 @@ export interface NewBlockFormProps {
   rules: BlockRules;
   venueName: (venueId: number) => string;
   onClose: () => void;
+  /** True while the save is in flight so the page won't close the panel mid-request. */
+  savingRef?: MutableRefObject<boolean>;
   /** The page's copy of the draft (kept when the screen turns and the wizard takes over). */
   store?: NewBlockDraftStore;
 }
 
 /** Desktop "New block" (AD04): the three numbered questions, the clash check and one button. */
-export function NewBlockForm({ sports, rules, venueName, onClose, store }: NewBlockFormProps) {
+export function NewBlockForm({
+  sports,
+  rules,
+  venueName,
+  onClose,
+  savingRef,
+  store,
+}: NewBlockFormProps) {
   const block = useNewBlock(rules, onClose, store);
   const [tried, setTried] = useState(false);
   const shown = tried ? block.errors : { ...block.errors, courts: undefined, reason: undefined };
+
+  useEffect(() => {
+    if (!savingRef) return;
+    savingRef.current = block.saving;
+    return () => {
+      savingRef.current = false;
+    };
+  }, [block.saving, savingRef]);
 
   return (
     <form
@@ -30,7 +47,7 @@ export function NewBlockForm({ sports, rules, venueName, onClose, store }: NewBl
       onSubmit={(event) => {
         event.preventDefault();
         setTried(true);
-        block.submit();
+        if (block.submit() && savingRef) savingRef.current = true;
       }}
       className="flex flex-col gap-6"
     >
@@ -96,7 +113,13 @@ export function NewBlockForm({ sports, rules, venueName, onClose, store }: NewBl
 
       {/* Sticks to the bottom of the panel's scroll, so the button is always in view (SAD-07). */}
       <div className={PANEL_ACTIONS}>
-        <Button variant="secondary" onClick={onClose}>
+        <Button
+          variant="secondary"
+          disabled={block.saving}
+          onClick={() => {
+            if (!savingRef?.current && !block.saving) onClose();
+          }}
+        >
           Cancel
         </Button>
         <Button

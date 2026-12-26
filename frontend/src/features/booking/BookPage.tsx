@@ -358,6 +358,8 @@ export default function BookPage() {
   }
 
   function pickSlot(court: CourtSlots, slot: Slot) {
+    // As closeSheet and changeFromSheet: never reset a booking that is on its way.
+    if (bookingInFlight.current) return;
     if (slot.state === 'mine') {
       void navigate('/my-bookings');
       return;

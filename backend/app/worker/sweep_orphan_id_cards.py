@@ -19,7 +19,7 @@ from datetime import date, timedelta
 from typing import Any
 
 import anyio.to_thread
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_config
@@ -42,7 +42,7 @@ async def sweep_orphan_id_cards(session: AsyncSession, today_ist: date) -> dict[
 
     rows = await session.execute(
         select(User.id_card_front_path, User.id_card_back_path).where(
-            User.id_card_front_path.is_not(None)
+            or_(User.id_card_front_path.is_not(None), User.id_card_back_path.is_not(None))
         )
     )
     referenced = {path for row in rows.all() for path in row if path is not None}

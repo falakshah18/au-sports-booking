@@ -106,3 +106,47 @@ async def test_an_empty_or_oversized_token_is_refused_without_checking(token: st
     with pytest.raises(InvalidSchedulerTokenError):
         await check.verify(token)
     assert audiences == []
+
+
+def test_google_check_creates_one_request_under_concurrent_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+
+    from google.oauth2 import id_token as google_id_token
+
+    from app.auth import scheduler_caller as mod
+
+    created = 0
+    created_lock = threading.Lock()
+    barrier = threading.Barrier(2)
+
+    class _FakeCertsRequest:
+        def __init__(self, session: Any) -> None:
+            nonlocal created
+            with created_lock:
+                created += 1
+            self.session = session
+
+    monkeypatch.setattr(mod, "_CertsRequest", _FakeCertsRequest)
+    monkeypatch.setattr(
+        google_id_token,
+        "verify_token",
+        lambda token, request, audience, clock_skew_in_seconds: claims(),
+    )
+
+    caller = SchedulerCallerVerifier(AUDIENCE, CALLER)
+    results: list[Mapping[str, Any]] = []
+
+    def _run() -> None:
+        barrier.wait()
+        results.append(caller._google_check("tok", AUDIENCE))
+
+    t1 = threading.Thread(target=_run)
+    t2 = threading.Thread(target=_run)
+    t1.start()
+    t2.start()
+    t1.join(timeout=2)
+    t2.join(timeout=2)
+    assert len(results) == 2
+    assert created == 1
