@@ -69,7 +69,9 @@ superseded() {
 # {"push": false} when it has no push trigger; {"push": true, "filters": {...}} with the filters
 # it has (branches, branches-ignore, tags, tags-ignore, paths, paths-ignore: lists of patterns);
 # or {"error": "..."} for YAML this small reader does not follow (anchors, aliases, flow
-# mappings, block scalars, a list that does not end on its line, tabs). It reads only `on:`.
+# mappings, block scalars, a list that does not end on its line, tabs, a top-level line that is
+# not a plain key, an event name with other characters than a-z and _). It reads only `on:`. A
+# byte-order mark at the start is dropped, as YAML parsers do.
 push_trigger() {
   local program
   program="$(cat <<'AWK'
@@ -164,6 +166,8 @@ function value(s, k) {
   match($0, /^ */); ind = RLENGTH; line = substr($0, ind + 1)
   if (substr(line, 1, 1) == "\t") { if (zone != "") fail("a tab in the indentation"); next }
   if (ind == 0) {
+    # Every top-level line is a key of plain characters: anything else (an invisible character
+    # before "on", say) would hide the trigger.
     # "on:" followed by a list of events at its own indentation.
     if (zone == "on" && oi <= 0 && item(line)) {
       oi = 0
@@ -172,7 +176,8 @@ function value(s, k) {
       next
     }
     zone = ""
-    if (key(line) && K == "on" && !value(V, "on")) { zone = "on"; oi = -1 }
+    if (!key(line) || K !~ /^[A-Za-z0-9_-]+$/) { fail("a top-level line not read here"); next }
+    if (K == "on" && !value(V, "on")) { zone = "on"; oi = -1 }
     next
   }
   if (zone == "") next
@@ -185,7 +190,7 @@ function value(s, k) {
       else fail("an event list not read here")
       next
     }
-    if (!key(line) || K == "<<") { fail("a line not read here, under on:"); next }
+    if (!key(line) || K !~ /^[a-z_]+$/) { fail("a line not read here, under on:"); next }
     if (K == "push") {
       print "push"
       v = ltrim(V)
@@ -214,7 +219,7 @@ function value(s, k) {
 }
 AWK
 )"
-  awk -v sq="'" "$program" | jq -Rs '
+  sed $'1s/^\xef\xbb\xbf//' | awk -v sq="'" "$program" | jq -Rs '
     [split("\n")[] | select(length > 0) | split("\t")] as $lines
     | (first($lines[] | select(.[0] == "error") | .[1:] | join("\t")) // null) as $error
     | if $error then {error: $error}
@@ -270,7 +275,7 @@ if [ "$mode" = "current" ]; then
       echo
       echo "This job fails on purpose: a green job would make GitHub record a successful deployment of a commit that was not deployed."
       echo
-      echo "The newest commit's own deploy run deploys main once its tests pass (its gate can wait up to 40 minutes, then the approval). Do not start a manual run while that run is still going: two deploy runs replace each other in deploy-production, and one of them shows cancelled. Start a manual run (Actions > deploy > Run workflow, branch main) only if that run ended without deploying because it was cancelled, or because its gate gave up waiting (\"Gave up after 40 minutes\"): then start it once the runs that gate was waiting for have finished. If its gate failed for another reason, fix what it names instead. Re-running this job deploys nothing."
+      echo "The newest commit's own deploy run deploys main once its tests pass (its gate can wait up to 40 minutes, then the approval). Do not start a manual run while that run is still going: two deploy runs replace each other in deploy-production, and one of them shows cancelled. Start a manual run (Actions > deploy > Run workflow, branch main) only if that run ended without deploying because it was cancelled, or because its gate gave up waiting (\"Gave up after 40 minutes\"): then start it once the runs that gate was waiting for have finished (if it named E2E or security as not started, push a commit instead: a manual run cannot start them). If its gate failed for another reason, fix what it names instead. Re-running this job deploys nothing."
     } >> "$GITHUB_STEP_SUMMARY"
   fi
   echo "::error::Nothing deployed: $SHA is no longer the head of main ($head). The newest commit's own deploy run deploys main after its tests pass. Start a manual run only if that run ends cancelled or its gate gives up waiting."
@@ -341,32 +346,38 @@ files="$(gh api "repos/$REPO/contents/.github/workflows?ref=$sha" \
 # earlier in its history), the commits after BASE up to HEAD (cmp_commits), those whose message
 # holds a skip instruction (cmp_skips) and the merge commits among them (cmp_merges), and the
 # files changed between them (cmp_files, renamed files under both names; cmp_capped is true when
-# the list may not be whole: 300 files, or no list at all). Asked once per pair, every page. A
+# the list may not be whole: 300 files, or no list at all), and the commits from HEAD back along
+# their first parent to BASE (cmp_chain). Asked once per pair, every page. A
 # commit that no longer exists (404, after a force push) is "gone". Any other error fails the
 # gate. gh reads /dev/null: it is called inside loops that read their own lists from stdin.
-declare -A cmp_state=() cmp_commits=() cmp_skips=() cmp_merges=() cmp_files=() cmp_capped=()
+declare -A cmp_state=() cmp_commits=() cmp_skips=() cmp_merges=() cmp_files=() cmp_capped=() cmp_chain=()
 compare() {
   local key="$1...$2" pages facts
   [ -z "${cmp_state[$key]-}" ] || return 0
   if [ "$1" = "$2" ]; then
     cmp_state[$key]=identical cmp_commits[$key]='[]' cmp_skips[$key]='[]' cmp_merges[$key]='[]'
-    cmp_files[$key]='[]' cmp_capped[$key]=false
+    cmp_files[$key]='[]' cmp_capped[$key]=false cmp_chain[$key]='[]'
   elif pages="$(gh api --paginate "repos/$REPO/compare/$key?per_page=100" \
     --jq '{status, listed: ((.files | type) == "array"), nfiles: (.files // [] | length), files: [.files[]? | .filename, (.previous_filename // empty)],
-           commits: [.commits[]? | {sha, message: (.commit.message // ""), parents: (.parents // [] | length)}]}' \
+           commits: [.commits[]? | {sha, message: (.commit.message // ""), parents: [.parents[]?.sha]}]}' \
     < /dev/null 2> "$errors")"; then
-    facts="$(jq -rcs --arg re "$skip_re" --argjson max "$max_files" '
+    # Checked by hand: compare also runs inside conditions, where set -e does not apply.
+    facts="$(jq -rcs --arg re "$skip_re" --argjson max "$max_files" --arg head "$2" '
       (.[0].status // "unknown"),
       ([.[].commits[].sha] | tojson),
       ([.[].commits[] | select(.message | test($re; "i")) | .sha] | tojson),
-      ([.[].commits[] | select(.parents > 1) | .sha] | tojson),
+      ([.[].commits[] | select(.parents | length > 1) | .sha] | tojson),
       ([.[].files[]] | unique | tojson),
-      (([.[].nfiles] | max // 0) >= $max or (.[0].listed | not) and ([.[].commits[]] | length) > 0)' <<< "$pages")"
+      (([.[].nfiles] | max // 0) >= $max or (.[0].listed | not) and ([.[].commits[]] | length) > 0),
+      ((reduce .[].commits[] as $c ({}; .[$c.sha] = ($c.parents[0] // null))) as $first
+       | [$head | select($first | has($head)) | recurse($first[.] | select(. != null) | . as $s | select($first | has($s)))] | tojson)' \
+      <<< "$pages")" || { echo "::error::Could not read the compare of $1 with $2, so $sha is not deployed."; exit 1; }
     { read -r "cmp_state[$key]"; read -r "cmp_commits[$key]"; read -r "cmp_skips[$key]"
-      read -r "cmp_merges[$key]"; read -r "cmp_files[$key]"; read -r "cmp_capped[$key]"; } <<< "$facts"
+      read -r "cmp_merges[$key]"; read -r "cmp_files[$key]"; read -r "cmp_capped[$key]"
+      read -r "cmp_chain[$key]"; } <<< "$facts"
   elif grep -qF '(HTTP 404)' "$errors"; then
     cmp_state[$key]=gone cmp_commits[$key]='[]' cmp_skips[$key]='[]' cmp_merges[$key]='[]'
-    cmp_files[$key]='[]' cmp_capped[$key]=true
+    cmp_files[$key]='[]' cmp_capped[$key]=true cmp_chain[$key]='[]'
   else
     cat "$errors" >&2
     echo "::error::Could not compare $1 with $2, so $sha is not deployed."
@@ -401,9 +412,11 @@ complete() {
 }
 
 # changed_after BASE: sets changed to the files changed after BASE up to the tested commit (a JSON
-# list), or to "unknown". A compare lists at most 300 files; for a longer list, each commit after
-# BASE is read on its own (up to 3,000 files each; a commit with more, or with no list, is
-# "unknown").
+# list), or to "unknown". A compare lists at most 300 files; for a longer list, each commit from
+# the tested commit back to BASE along the first parent is read on its own (up to 3,000 files
+# each; a commit with more, or with no list, is "unknown"). A merge commit's own list is the
+# change against its first parent, so it holds what it merged; the commits of a merged branch,
+# whose own lists repeat changes main had already made, are left out.
 declare -A changed_cache=() commit_files=()
 changed_after() {
   local key="$1...$sha" list commit pages
@@ -412,7 +425,7 @@ changed_after() {
     list="${cmp_files[$key]}"
     if [ "${cmp_capped[$key]}" = true ]; then
       list='[]'
-      for commit in $(jq -r '.[]' <<< "${cmp_commits[$key]}"); do
+      for commit in $(jq -r '.[]' <<< "${cmp_chain[$key]}"); do
         if [ -z "${commit_files[$commit]-}" ]; then
           if ! pages="$(gh api --paginate "repos/$REPO/commits/$commit?per_page=100" \
             --jq '{listed: ((.files | type) == "array"), n: (.files // [] | length), files: [.files[]? | .filename, (.previous_filename // empty)]}' < /dev/null)"; then
@@ -444,16 +457,6 @@ trigger_of() {
     triggers[$1]="$(push_trigger <<< "$text")"
   fi
   trigger="${triggers[$1]}"
-}
-
-# head_parents: the number of parents of the tested commit, read once (2 or more: a merge).
-head_parents=""
-read_head_parents() {
-  [ -z "$head_parents" ] || return 0
-  if ! head_parents="$(gh api "repos/$REPO/commits/$sha" --jq '.parents | length' < /dev/null)"; then
-    echo "::error::Could not read the commit $sha, so it is not deployed."
-    exit 1
-  fi
 }
 
 # secrets_job RUN_ID ATTEMPT: sets job_result to the conclusion of that run's secrets job
@@ -503,7 +506,8 @@ find_full_scan() {
 # their first parent (gitleaks-action: --first-parent --no-merges), so a secret it found on an
 # earlier commit is not found again later. Sets secrets_problems to a line for each commit after
 # the oldest earlier security push run in the window (and for the tested commit) that no passed
-# secrets scan covers: an earlier push whose run's secrets job did not pass (failed, or cancelled
+# secrets scan covers (with no earlier security push run left in the window, the tested commit
+# itself, until a full scan on it): an earlier push whose run's secrets job did not pass (failed, or cancelled
 # or stopped before it scanned); the head of an earlier push with no security run (GitHub skipped
 # the push, or the run was deleted); and a merge commit, whose merged commits no push scan
 # reads. A full-history scan that passed covers what is in its history. Sets secrets_waiting for
@@ -519,13 +523,16 @@ secrets_gaps() {
     if in_history "$commit"; then base="$commit" && break; fi
   done
   if [ -z "$base" ]; then
-    read_head_parents
-    [ "$head_parents" -gt 1 ] || return 0
-    gaps="$sha"$'\t'"security: $sha is a merge commit, and no push scan reads the commits it merged"$'\n'
+    # Security runs on every push, so a window without an earlier one means its runs were
+    # deleted (or this is the first push): only a full-history scan on the commit can vouch.
+    gaps="$sha"$'\t'"security: no security push run on an earlier commit is left among the newest $window push runs (deleted, or this is the first push), so the gate cannot tell whether earlier pushes were scanned"$'\n'
   else
     key="$base...$sha"
     read_pushes
-    if complete "$base"; then reach=yes; fi
+    if complete "$base"; then reach=yes
+    elif [ "$pushes" != none ]; then
+      echo "::warning::The pushes read do not reach back to $base: every commit with a skip instruction and no push run counts as a push GitHub skipped."
+    fi
     # The heads of the pushes after base, when the pushes read reach back to it. Otherwise: a
     # commit with a skip instruction and no push run, or with an E2E run and no security run.
     gaps+="$(jq -nr --argjson range "${cmp_commits[$key]}" --argjson skips "${cmp_skips[$key]}" \
@@ -666,17 +673,19 @@ while true; do
   # Each workflow file in the commit (but deploy.yml) without a run on it: turned off, or a change
   # after its newest run (or, with none in the window, after the oldest commit there) touches its
   # push filters, so the run that should check that change is missing.
-  off="" missing="" unread="" late=""
+  off="" off_always="" missing="" unread="" late=""
   while IFS=$'\t' read -r path name state kind earlier; do
     [ -n "$path" ] || continue
     base="${earlier:-$oldest}"
-    range=no
+    # unknown: no push run on an earlier commit is left in the window to measure from.
+    range=unknown
     if [ -n "$base" ] && [ "$base" != "$sha" ]; then
+      range=no
       compare "$base" "$sha"
       [ "${cmp_commits[$base...$sha]}" = '[]' ] || range=yes
     fi
     if [ "$kind" = always ]; then
-      [ "$state" = active ] || off+="workflow $name: turned off ($state), and it did not run on this commit"$'\n'
+      [ "$state" = active ] || off_always+="workflow $name: turned off ($state), and it did not run on this commit"$'\n'
       continue
     fi
     if [ "$state" = active ] && [ "$range" = no ]; then continue; fi
@@ -690,6 +699,10 @@ while true; do
     esac
     if [ "$state" != active ]; then
       off+="workflow $name: turned off ($state), and it did not run on this commit"$'\n'
+      continue
+    fi
+    if [ "$range" = unknown ]; then
+      missing+="workflow $name: no run on this commit, and no push run on an earlier commit is left among the newest $window on main to vouch for it (deleted, or this is the first push)"$'\n'
       continue
     fi
     changed_after "$base"
@@ -716,12 +729,15 @@ while true; do
   secrets_gaps
 
   failed="$(problems "$ok")"
-  blocked="$(printf '%s\n%s\n%s\n%s\n' "$off" "$missing" "$unread" "$secrets_problems" | sed '/^$/d')"
+  blocked="$(printf '%s\n%s\n%s\n%s\n%s\n' "$off_always" "$off" "$missing" "$unread" "$secrets_problems" | sed '/^$/d')"
   if [ -n "$failed" ] || [ -n "$blocked" ]; then
     if [ -n "$failed" ]; then
       echo "::error::A check failed, so $sha is not deployed: $(join "$failed"$'\n'"$blocked")"
     else
       echo "::error::$sha is not deployed: $(join "$blocked")"
+    fi
+    if [ -n "$off_always" ]; then
+      echo "E2E or security turned off: turn it back on (Actions > the workflow > Enable workflow), then push a commit (any change starts both). A manual deploy run cannot: they count only as push runs on the commit itself."
     fi
     if [ -n "$off" ]; then
       echo "A workflow that is turned off: turn it back on (Actions > the workflow > Enable workflow), then start a manual deploy run. If the gate then says a change should have started it, it never ran on that change: push a commit that changes one of its paths so that it runs. Or deploy with skip_gate."
@@ -774,6 +790,9 @@ while true; do
   fi
   if [ "$SECONDS" -ge "$deadline" ]; then
     echo "::error::Gave up after $(( ${GATE_TIMEOUT_SECONDS:-2400} / 60 )) minutes. Still waiting for: $(join "$waiting")"
+    if grep -qE '^workflow (E2E|security): not started$' <<< "$waiting"; then
+      echo "E2E and security count only as push runs on the commit itself: push a commit to start them. A manual deploy run cannot."
+    fi
     exit 1
   fi
   echo "Waiting ($(( (deadline - SECONDS) / 60 )) min left) for: $(join "$waiting")"
