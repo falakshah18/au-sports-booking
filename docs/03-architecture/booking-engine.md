@@ -94,8 +94,10 @@ Empty slots are **never pre-stored in PostgreSQL**—they are computed determini
   | Onboarding upload, accepting the terms (`POST /me/terms`) | student `FOR NO KEY UPDATE` | — | — | — |
   | Google sign-in (find-or-create, `POST /auth/google`) | the user's row `FOR NO KEY UPDATE` (after `INSERT … ON CONFLICT (email) DO NOTHING`) | — | — | — |
   | Expiry sweep | each expiring student `FOR NO KEY UPDATE` (ascending `id`) | — | — | affected rows `FOR UPDATE` |
-  | Staff role change / removal | Super admin rows `FOR NO KEY UPDATE` (ascending `id`), then the target's row | — | — | removal: the removed member's rows `FOR UPDATE` (bookings they kept) |
+  | Staff role change / removal | Super admin rows `FOR NO KEY UPDATE` (ascending `id`), then the actor's and the target's rows (ascending `id`) | — | — | removal: the removed member's rows `FOR UPDATE` (bookings they kept) |
   | Self-cancel, staff `CANCEL` | — | — | — | the booking row `FOR UPDATE` |
+
+  A staff change locks the actor and the target in ascending `id` order and re-reads the actor under its lock. With a Super admin row present, the Super-admin lock already serializes the two; with none (the app only warns about that state, `warn_if_no_super_admin`), the ordered locks still make one of two mutual Admin changes wait, see the other's result and answer `403` instead of both succeeding.
 
   `PATCH /admin/settings` locks only the `system_settings` row (`FOR UPDATE`) and counts bookings without locking them; no other transaction locks that row (they read it without a lock), so it sits outside this order and cannot deadlock with it. A booking that read the old settings just before a save keeps its times like any other booking (business-rules.md Rule 1).
 
