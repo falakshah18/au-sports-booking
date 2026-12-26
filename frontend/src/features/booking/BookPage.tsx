@@ -105,6 +105,8 @@ export default function BookPage() {
 
   // Day on screen: today, the day of an Invite friends link (when the booking window allows), or
   // `?date=` ("Book another time" from My bookings) when it is inside the booking window.
+  const rawDateParam = searchParams.get('date');
+  const [checkedDateParam, setCheckedDateParam] = useState(false);
   const [viewDate, setViewDate] = useState<IsoDate | undefined>(() => {
     if (link) return link.date;
     const today = toIstDateString();
@@ -164,6 +166,7 @@ export default function BookPage() {
   // A double-click lands both clicks before the button re-renders as busy; these refs make the
   // second one a no-op so the student never sees the duplicate request's 409/400 (#86).
   const bookingInFlight = useRef(false);
+  const [bookingSending, setBookingSending] = useState(false);
   const undoInFlight = useRef(false);
   // 429: "Book the court" comes back after Retry-After seconds (default 5).
   const bookingCoolingDown = useRetryAfter(createBooking.error);
@@ -302,12 +305,31 @@ export default function BookPage() {
     }
   }
 
+  /* Non-link `?date=` was initially checked against the device clock so normal loads stay one
+     request. Once the server's clock arrives (or refuses an out-of-window date), re-check once
+     so a skewed device clock never drops a valid day or strands the page on an error. */
+  if (!link && !checkedDateParam && rawDateParam) {
+    if (viewDate && slotsQuery.isError && isApiError(slotsQuery.error, 'INVALID_WINDOW')) {
+      setCheckedDateParam(true);
+      setViewDate(undefined);
+    } else if (grid?.server_time && settings !== undefined && !gridIsPlaceholder) {
+      setCheckedDateParam(true);
+      const serverToday = toIstDateString(grid.server_time);
+      const serverDate = parseDateParam(searchParams, serverToday, settings.advance_booking_days);
+      if (serverDate === undefined) {
+        if (viewDate !== undefined) setViewDate(undefined);
+      } else if (serverDate !== serverToday && viewDate !== serverDate) {
+        setViewDate(serverDate);
+      }
+    }
+  }
+
   const selected = selection ? findSlot(grid, selection.venueId, selection.start) : null;
   const selectedKey = selected ? slotKey(selected.court.venue_id, selected.slot.start) : null;
 
   // The 15 s poll shows someone else booked the court in the open sheet: close it and say so
   // above the grid (the same words as a 409 SLOT_FULL), so the student picks again.
-  if (selected && selected.slot.state === 'full' && !createBooking.isPending) {
+  if (selected && selected.slot.state === 'full' && !createBooking.isPending && !bookingSending) {
     setSelection(null);
     setNotice(takenNotice(selected.court, selected.slot));
   }
@@ -341,6 +363,7 @@ export default function BookPage() {
   }
 
   function selectSport(id: number) {
+    if (!checkedDateParam) setCheckedDateParam(true);
     replaceParams({ sport: String(id) });
     setSelection(null);
     setNotice(null);
@@ -349,6 +372,7 @@ export default function BookPage() {
   }
 
   function selectDay(date: IsoDate) {
+    if (!checkedDateParam) setCheckedDateParam(true);
     setViewDate(date === today ? undefined : date);
     setSelection(null);
     setNotice(null);
@@ -360,6 +384,7 @@ export default function BookPage() {
   function pickSlot(court: CourtSlots, slot: Slot) {
     // As closeSheet and changeFromSheet: never reset a booking that is on its way.
     if (bookingInFlight.current) return;
+    if (!checkedDateParam) setCheckedDateParam(true);
     if (slot.state === 'mine') {
       void navigate('/my-bookings');
       return;
@@ -481,6 +506,7 @@ export default function BookPage() {
   function confirmBooking(companions: number) {
     if (!selected || bookingInFlight.current) return;
     bookingInFlight.current = true;
+    setBookingSending(true);
     const { court, slot } = selected;
     const remainingAfter = quota ? Math.max(0, quota.remaining - 1) : null;
     const limit = quota?.limit ?? null;
@@ -506,6 +532,7 @@ export default function BookPage() {
         },
         onSettled: () => {
           bookingInFlight.current = false;
+          setBookingSending(false);
         },
       },
     );
@@ -684,7 +711,7 @@ export default function BookPage() {
   // the court as "Yours" before the answer arrives: that is the booking going through, not a
   // court that can't be booked (raters, 22 Dec 2026). Say nothing until the answer comes.
   const unavailableText =
-    selected && !createBooking.isPending && !isBookable(selected.slot.state)
+    selected && !createBooking.isPending && !bookingSending && !isBookable(selected.slot.state)
       ? selected.slot.state === 'full'
         ? 'Someone just booked that court. Pick another time.'
         : "This time can't be booked any more. Pick another time."
@@ -765,7 +792,7 @@ export default function BookPage() {
             settings={settings}
             serverNow={serverNow}
             quota={quota}
-            submitting={createBooking.isPending}
+            submitting={createBooking.isPending || bookingSending}
             error={createBooking.error}
             unavailableText={unavailableText}
             coolingDown={bookingCoolingDown}

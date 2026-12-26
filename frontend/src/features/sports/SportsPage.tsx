@@ -229,8 +229,10 @@ function SportCard({
               leadingIcon={RotateCcw}
               disabled={update.isPending}
               onClick={() => {
+                if (sending.current || update.isPending) return;
                 keepFocusInCard();
                 setDraft(null);
+                update.reset();
               }}
               aria-label={`Undo the change to ${sport.name}`}
             >

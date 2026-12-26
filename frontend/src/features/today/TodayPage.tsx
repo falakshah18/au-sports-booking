@@ -124,8 +124,7 @@ export default function TodayPage() {
     );
   }
 
-  // `nowMs` takes `undefined` until the board arrives, so the loading screen can wait for it.
-  if (!board?.server_time) return <TodaySkeleton />;
+  if (!board) return <TodaySkeleton />;
 
   const sports = [...new Map(board.venues.map((v) => [v.sport_id, v.sport_name])).entries()];
   const courts = sport === 'all' ? board.venues : board.venues.filter((v) => v.sport_id === sport);
@@ -168,13 +167,17 @@ export default function TodayPage() {
   const noGames = board.venues.every((v) => v.slots.every((s) => s.players.length === 0));
   // A failed poll keeps the last data on screen and says so (design: "Couldn't refresh"); so does
   // a paused one while the device is offline.
+  const asOfTime =
+    board.server_time && Number.isFinite(Date.parse(board.server_time))
+      ? board.server_time
+      : new Date(dataUpdatedAt).toISOString();
   const staleBanner = offline ? (
     <Banner
       tone="gold"
       icon={WifiOff}
       className="mb-4"
       title="You're offline"
-      text={`Showing the games as of ${formatTime(new Date(dataUpdatedAt).toISOString())}. They update again when you're back online.`}
+      text={`Showing the games as of ${formatTime(asOfTime)}. They update again when you're back online.`}
     />
   ) : (
     isError && (

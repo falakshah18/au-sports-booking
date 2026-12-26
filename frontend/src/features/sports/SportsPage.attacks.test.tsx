@@ -631,3 +631,51 @@ describe('NameSheet — a change typed while the save is on its way', () => {
     expect(posts).toBe(1);
   });
 });
+
+describe('Sports — Undo after a failed court-count save (#26)', () => {
+  it('clears the stale error banner when Undo is clicked', async () => {
+    server.use(
+      http.patch(api('/admin/sports/:id'), ({ request }) => {
+        if (new URL(request.url).searchParams.get('preview') === 'true') return undefined;
+        return apiError(500, 'SERVER_ERROR', 'boom');
+      }),
+    );
+    const { user } = open();
+    const tt = await card('Table tennis');
+    await user.click(within(tt).getByRole('button', { name: 'Increase Courts for Table tennis' }));
+    await user.click(await within(tt).findByRole('button', { name: /^Save .*Table tennis/ }));
+    expect(
+      await within(tt).findByText('Something went wrong on our side. Please try again.'),
+    ).toBeVisible();
+
+    await user.click(within(tt).getByRole('button', { name: 'Undo the change to Table tennis' }));
+    expect(
+      within(tt).queryByText('Something went wrong on our side. Please try again.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('ignores Undo clicked in the same tick as Save so an in-flight save is never dropped', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch(api('/admin/sports/:id'), async ({ request }) => {
+        if (new URL(request.url).searchParams.get('preview') === 'true') return undefined;
+        await gate;
+        return undefined;
+      }),
+    );
+    const { user } = open();
+    const tt = await card('Table tennis');
+    await user.click(within(tt).getByRole('button', { name: 'Increase Courts for Table tennis' }));
+    const save = await within(tt).findByRole('button', { name: /^Save .*Table tennis/ });
+    const undo = within(tt).getByRole('button', { name: 'Undo the change to Table tennis' });
+
+    save.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    undo.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+
+    release();
+    expect(await screen.findByText(/Table tennis now has 3 courts\./)).toBeVisible();
+  });
+});
