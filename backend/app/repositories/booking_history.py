@@ -6,7 +6,7 @@ as the JSON ``total``.
 """
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, NamedTuple
@@ -161,12 +161,14 @@ async def list_page(
     return [HistoryRecord._make(row) for row in (await session.execute(stmt)).all()]
 
 
-async def stream_rows(session: AsyncSession, f: HistoryFilters) -> AsyncIterator[HistoryRecord]:
-    """Every matching row through a server-side cursor, ``STREAM_BATCH`` rows at a time."""
+async def stream_rows(
+    session: AsyncSession, f: HistoryFilters
+) -> AsyncGenerator[list[HistoryRecord]]:
+    """Every matching row through a server-side cursor, in batches of up to ``STREAM_BATCH``."""
     result = await session.stream(_rows_statement(f).execution_options(yield_per=STREAM_BATCH))
     try:
-        async for row in result:
-            yield HistoryRecord._make(row)
+        async for partition in result.partitions():
+            yield [HistoryRecord._make(row) for row in partition]
     finally:
         await result.close()
 

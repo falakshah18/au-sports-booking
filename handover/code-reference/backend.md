@@ -929,7 +929,7 @@ Reads behind booking History (#70): queries only, no commits.
 | `SummaryCounts` (class, NamedTuple) | Bookings, played and cancellations over a History filter. | - | - |
 | `count_rows` | Count the bookings that match a History filter. | - | services.booking_history |
 | `list_page` | One page of History rows, newest start first. | - | services.booking_history |
-| `stream_rows` | Every matching row through a server-side cursor, `STREAM_BATCH` rows at a time. | - | services.booking_history |
+| `stream_rows` | Every matching row through a server-side cursor, in batches of up to `STREAM_BATCH` rows. | - | services.booking_history |
 | `summarize` | Bookings, played and cancellations over the same filters. | - | services.booking_history |
 
 #### `repositories/bookings.py`
@@ -1410,7 +1410,7 @@ The Activity log as a spreadsheet: `GET /admin/audit-logs?format=csv|xlsx` (api-
 | `xlsx_values` | One Excel row: "When" as an IST wall-clock datetime, then the text as written, no guard apostrophe (cut to Excel's 32,767-character cell limit); `xlsx_file` stores each as a quote-prefixed text cell. | - | - |
 | `count_for_export` | The number of rows a download would hold; `422` above `MAX_EXPORT_ROWS`. | VALIDATION_ERROR | api.v1.admin_audit_logs |
 | `csv_chunks` | The CSV file (UTF-8 with a BOM): the header first, then one chunk per batch of rows. | - | api.v1.admin_audit_logs |
-| `xlsx_file` | The workbook (one "Activity" sheet, frozen header, auto-filter), rewound for reading. | - | api.v1.admin_audit_logs |
+| `xlsx_file` | The workbook (one "Activity" sheet, frozen header, auto-filter), rewound for reading. | ClientGoneError | api.v1.admin_audit_logs |
 | `log_export` | `activity.exported`: who, which filters, how many rows (no names, emails, search text or target id). | - | api.v1.admin_audit_logs |
 
 #### `services/activity_log.py`
@@ -1423,7 +1423,9 @@ The Activity log: who changed what, when, before and after (api-design.md; #71).
 | `court_label` | `Badminton Court 1`; `Table Tennis · Table 1` when the court name lacks the sport. | - | - |
 | `build_filters` | Validate and normalise the Activity log query (`422 VALIDATION_ERROR` when it is bad). | VALIDATION_ERROR | api.v1.admin_audit_logs |
 | `list_activity` | One page of the Activity log, newest first. | - | api.v1.admin_audit_logs |
-| `build_items` | The API items for some rows: labels looked up once for all of them, then each summary. | - | services.activity_export |
+| `build_items` | The API items for some rows: labels looked up once for all of them, then each summary. | - | - |
+| `resolve_rows` | The queries the items need, and the rows copied out of the ORM as plain data. | - | services.activity_export |
+| `items_from` | The API items for one resolved batch: CPU work only, so it runs in a worker thread. | - | services.activity_export |
 
 #### `services/admin_privacy.py`
 
@@ -1596,7 +1598,7 @@ Booking History for staff: list, filters and CSV / Excel export (#70, api-design
 | `status_words` | The "Status" cell in words: `Confirmed`, `Cancelled by student`, `Cancelled by office`, and `Cancelled by staff member` for a staff member's own booking they cancelled (ADR-017). | - | - |
 | `booked_by` | The "Booked by" cell: `Staff` or `Student`. | - | - |
 | `csv_chunks` | The CSV file (UTF-8 with a BOM) in chunks of up to ~500 rows, header first. | - | api.v1.admin_bookings |
-| `xlsx_file` | The workbook (bold frozen header, column widths, auto-filter, IST date and time cells, quote-prefixed text cells), rewound for reading. | - | api.v1.admin_bookings |
+| `xlsx_file` | The workbook (bold frozen header, column widths, auto-filter, IST date and time cells, quote-prefixed text cells), rewound for reading. | ClientGoneError | api.v1.admin_bookings |
 | `read_chunks` | Re-exported from `services.spreadsheets`. | - | api.v1.admin_bookings |
 | `log_export` | `history.exported`: who, which filters, how many rows. | - | api.v1.admin_bookings |
 
@@ -1950,6 +1952,10 @@ What the staff spreadsheet downloads share: History (#70) and the Activity log.
 | `export_filename` | `ahmedabad-university-sports-<kind>_<from>_<to>.<ext>`, or `from-<date>`, `until-<date>`, `all-dates` for an open range. | - | services.activity_export, services.booking_history |
 | `naive_ist` | IST wall-clock time without a zone: what an Excel date-time cell holds. | - | services.activity_export, services.booking_history |
 | `attachment` | The `Content-Disposition` value of a download. | - | api.v1.admin_audit_logs, api.v1.admin_bookings |
+| `off_the_loop` | `job(batch)` in a worker thread, one at a time; the batch is plain data, never the session or ORM objects. | - | services.activity_export, services.booking_history |
+| `stop_if_gone` | Gives up a file that is still being built once the client has disconnected. | ClientGoneError | services.activity_export, services.booking_history |
+| `discarded_on_error` | Removes a write-only workbook's temporary sheet files if it is given up before saving. | - | services.activity_export, services.booking_history |
+| `ClientGoneError` | The client left while its file was being built; the route answers with the unread status `499`. | - | api.v1.admin_audit_logs, api.v1.admin_bookings, services.activity_export, services.booking_history |
 | `saved_workbook` | A workbook saved to a spooled temporary file in a worker thread, rewound for reading. | - | services.activity_export, services.booking_history |
 | `read_chunks` | Stream a temporary file in 64 KiB pieces, then close it. | - | api.v1.admin_audit_logs, services.booking_history |
 
