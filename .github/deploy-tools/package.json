@@ -1,0 +1,8 @@
+{
+  "name": "deploy-tools",
+  "private": true,
+  "description": "The Firebase CLI for .github/workflows/deploy.yml, installed with npm ci --ignore-scripts before the job signs in to Google Cloud. Dependabot keeps it current. Not part of the app.",
+  "dependencies": {
+    "firebase-tools": "16.0.1"
+  }
+}

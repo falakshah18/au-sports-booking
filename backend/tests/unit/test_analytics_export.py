@@ -127,5 +127,16 @@ async def test_xlsx_has_the_summary_and_each_breakdown_sheet() -> None:
 
 def test_export_filename_is_stable_and_has_the_requested_extension() -> None:
     assert export_filename(date(2026, 1, 1), date(2026, 12, 31), "csv") == (
-        "au-sports-usage-stats_2026-01-01_2026-12-31.csv"
+        "ahmedabad-university-sports-usage-stats_2026-01-01_2026-12-31.csv"
     )
+    assert export_filename(date(2026, 1, 1), date(2026, 12, 31), "xlsx") == (
+        "ahmedabad-university-sports-usage-stats_2026-01-01_2026-12-31.xlsx"
+    )
+
+
+@pytest.mark.parametrize("extension", ["csv", "xlsx"])
+def test_export_filename_names_the_university_in_full(extension: str) -> None:
+    """Never "AU" alone (ADR-020; QA 25 Dec 2026, F-04): the same prefix as the other exports."""
+    name = export_filename(date(2026, 12, 1), date(2026, 12, 25), extension)
+    assert name.startswith("ahmedabad-university-sports-usage-stats_")
+    assert "au-sports" not in name.removeprefix("ahmedabad-university-sports")

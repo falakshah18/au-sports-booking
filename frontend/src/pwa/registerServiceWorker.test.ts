@@ -108,6 +108,16 @@ describe('registering', () => {
     expect(console.warn).toHaveBeenCalled();
   });
 
+  it('keeps the app working, with a warning, if registering resolves with no registration', async () => {
+    // Seen when automation blocks service workers: register() resolves with nothing instead of
+    // rejecting. The app must not throw on every page.
+    const { container, updater } = setup();
+    container.register.mockResolvedValueOnce(undefined as unknown as FakeRegistration);
+    await expect(updater.start()).resolves.toBeUndefined();
+    expect(updater.getSnapshot()).toBe(false);
+    expect(console.warn).toHaveBeenCalled();
+  });
+
   it('starts only once, however often it is called', async () => {
     const { container, updater } = setup();
     await updater.start();

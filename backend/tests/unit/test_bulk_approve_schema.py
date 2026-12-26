@@ -149,3 +149,14 @@ def test_any_offset_is_kept_as_the_same_instant() -> None:
     body = BulkApproveRequest.model_validate({"students": [_student(1, plus_14.isoformat())]})
 
     assert body.students[0].expected_id_card_uploaded_at == plus_14.astimezone(UTC)
+
+
+def test_the_docstring_states_the_range_the_code_enforces() -> None:
+    """H-09 (25 Dec 2026): the docstring said 10 years while the code allows 5 (60 months)."""
+    from app.services.verification import EXPIRY_OUT_OF_RANGE_MESSAGE, MAX_VERIFIED_UNTIL_MONTHS
+
+    doc = " ".join((BulkApproveRequest.__doc__ or "").split())
+    assert MAX_VERIFIED_UNTIL_MONTHS == 60
+    assert "today to 5 years ahead" in doc
+    assert "10 years" not in doc
+    assert "5 years ahead" in EXPIRY_OUT_OF_RANGE_MESSAGE

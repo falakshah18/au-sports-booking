@@ -19,6 +19,7 @@ from app.services import id_card_images
 from app.services.id_card_images import (
     MAX_FILE_BYTES,
     MAX_IMAGE_PIXELS,
+    MAX_LOSSLESS_PIXELS,
     MAX_SIDE_PIXELS,
     MIN_SHORT_SIDE_PIXELS,
     ProcessedImage,
@@ -267,12 +268,23 @@ def test_one_pixel_past_the_longest_side_is_refused(size: tuple[int, int]) -> No
 
 
 def test_exactly_the_pixel_limit_passes_the_header_check() -> None:
-    # 10000 x 5000 = MAX_IMAGE_PIXELS exactly: not "too many pixels"; it fails later only because
-    # this PNG has no real pixel data.
+    # 10000 x 5000 = MAX_IMAGE_PIXELS exactly, for a camera layout (a one-scan JPEG): not "too many
+    # pixels". Its 16 x 16 of scan data cannot cover that frame, so it is refused as unreadable
+    # instead of decoded grey at full size (IDPHOTO-12, 25 Dec 2026).
     assert MAX_IMAGE_PIXELS == 10_000 * 5_000
-    error = refused(imaging.png_declaring(10_000, 5_000))
+    error = refused(imaging.jpeg_declaring(10_000, 5_000))
     assert "too many pixels" not in error.message
     assert "could not be read" in error.message
+
+
+def test_exactly_the_lossless_pixel_limit_passes_the_header_check() -> None:
+    # 4000 x 4000 = MAX_LOSSLESS_PIXELS exactly, for a PNG: not "too many pixels"; it fails later
+    # only because this PNG has no real pixel data. One pixel more is too many (S-01).
+    assert MAX_LOSSLESS_PIXELS == 4000 * 4000
+    error = refused(imaging.png_declaring(4000, 4000))
+    assert "too many pixels" not in error.message
+    assert "could not be read" in error.message
+    assert "too many pixels" in refused(imaging.png_declaring(4000, 4001)).message
 
 
 def test_a_zero_width_header_is_refused() -> None:
@@ -361,8 +373,16 @@ def test_a_sixteen_bit_rgb_png_is_accepted() -> None:
 
 
 def test_a_cmyk_jpeg_with_a_broken_icc_profile_is_still_converted() -> None:
-    source = save(_with_mode("CMYK"), "JPEG", icc_profile=b"not really an ICC profile")
-    assert decoded(process_id_card(source, "front")).size == (480, 400)
+    # A real CMYK lookup-table profile littlecms will not open (OSError): it passes the cost
+    # checks, so the photo depends on that error being caught (round 5; 25 junk bytes used to
+    # stop at the length check and never reach littlecms).
+    broken = imaging.with_bad_signature(imaging.lookup_table_profile(9, b"CMYK"))
+    assert id_card_images._icc_profile_is_cheap(broken)
+    source = save(_with_mode("CMYK"), "JPEG", icc_profile=broken)
+    plain = save(_with_mode("CMYK"), "JPEG")
+    result = process_id_card(source, "front")
+    assert decoded(result).size == (480, 400)
+    assert result.webp == process_id_card(plain, "front").webp
 
 
 def test_an_srgb_profile_is_used_then_dropped() -> None:
