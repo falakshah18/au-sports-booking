@@ -137,12 +137,28 @@ describe('the staff phone bar at large text', () => {
     expect(tag.className).toContain('min-[360px]:@max-[18.75rem]:ml-auto');
   });
 
-  it('draws the mark at its own 32 px, so large text leaves the title more room', () => {
+  it('draws the mark at the compact size (2rem) inside the 2.75rem home link', () => {
     const { bar } = renderBar();
     const mark = within(bar).getByRole('img', { name: 'Ahmedabad University' });
-    expect(mark).toHaveClass('size-[32px]!');
-    // The link around it stays a 44 px target at least (#92).
+    // The mark's size changes nothing beside it: the link around it is 2.75rem whatever the mark
+    // (44 px at normal text, 88 px at 200%), so the title's room is set by the link (OWN_ROW).
+    expect(mark).toHaveClass('h-8', 'w-8');
+    expect(mark.className).not.toMatch(/size-\[32px\]/);
+    // The link stays a 44 px target at least (#92).
     expect(mark.closest('a')).toHaveClass('min-h-11', 'min-w-11');
+  });
+
+  it('hides the role tag where it cannot sit beside the mark (round 3: 200% text on a 360 to 374 px phone)', () => {
+    // Super admin: 1 + 2.75 + 0.75 + the tag (6.2 to 6.7rem) + 1 rem; Admin's tag is 4.5rem.
+    const superAdmin = within(renderBar('super_admin').bar)
+      .getByText('Super admin')
+      .closest('span')!;
+    expect(superAdmin).toHaveClass('@max-[11.75rem]:hidden', 'max-[359px]:hidden');
+  });
+
+  it("hides an Admin's role tag where it cannot sit beside the mark", () => {
+    const admin = within(renderBar('admin').bar).getByText('Admin').closest('span')!;
+    expect(admin).toHaveClass('@max-[10rem]:hidden', 'max-[359px]:hidden');
   });
 
   it('keeps the bar at least 56 px at normal text', () => {

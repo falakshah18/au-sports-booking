@@ -460,7 +460,11 @@ export default function HistoryPage() {
               <col className="w-[10%]" />
               <col className="w-[24%]" />
             </colgroup>
-            <thead className="max-md:sr-only">
+            {/* data-sticky-head: while these names stick under the bar the page's scroll padding
+                adds their row (index.css), so focus moved back up the list is never left under
+                them (QA 26 Dec 2026, round 3). Keep the row one line of text-sm, py-2.5 and a
+                1 px border above and below: 2.5rem + 2px, the height index.css counts on. */}
+            <thead data-sticky-head="" className="max-md:sr-only">
               <tr className="text-sm font-semibold text-charcoal">
                 {['When', 'Court', 'Student', 'People', 'What happened'].map((h, i) => (
                   <th

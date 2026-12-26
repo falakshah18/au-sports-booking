@@ -102,14 +102,14 @@ export function StaffLayout() {
           {/* Side padding grows to the safe area of a phone held sideways (the notch side). */}
           {/* At least 56px; taller with large text, so nothing sticks out of it (F-06). */}
           <div className="flex min-h-appbar flex-wrap items-center gap-x-3 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">
-            {/* At least a 44 px square (#92); only the mark is drawn next to the page title, at its
-                own 32 px (a picture: large text leaves the title the room instead). */}
+            {/* At least a 44 px square (#92): 2.75rem, so 88 px at 200% text, with only the mark
+                (2rem) in it. The link, not the mark, sets the room left for the title (OWN_ROW). */}
             <Link
               to="/admin"
               aria-label="Ahmedabad University Sports Booking home"
               className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-au"
             >
-              <Wordmark compact className="size-[32px]!" />
+              <Wordmark compact />
             </Link>
             {/* The title wraps instead of being cut off; with less than 8rem left beside the mark
                 and the role tag it takes a row of its own under them (200% text on a 393 px
@@ -118,11 +118,13 @@ export function StaffLayout() {
               {title ?? 'Sports Office'}
             </p>
             {/* Below 360 px the page title needs the room ("To…" at 130% text); the role shows
-                on More. */}
+                on More. So it does where the tag cannot sit beside the mark (ROLE_FITS: 200% text
+                on a 360 to 374 px phone put it on a row of its own and the title on a third,
+                QA 26 Dec 2026 round 3). */}
             <RoleTag
               role={role}
               variant="onDark"
-              className={cn('shrink-0 max-[359px]:hidden', ROLE_FIRST_ROW[role])}
+              className={cn('shrink-0 max-[359px]:hidden', ROLE_FITS[role], ROLE_FIRST_ROW[role])}
             />
           </div>
         </header>
@@ -246,14 +248,24 @@ function usePublishedHeight(ref: RefObject<HTMLElement | null>, name: string) {
 /*
  * The phone bar's title takes a row of its own, under the mark and the role tag, when less than
  * 8rem would be left for it: the side padding (1rem each), the 2.75rem home link, the gaps
- * (0.75rem) and the role tag ("Super admin" 6.7rem, "Admin" 4.5rem, measured) leave 8rem from
- * 21rem and 18.75rem. Under 360 px the role tag is hidden: 13.5rem. In rem, so large text counts.
+ * (0.75rem) and the role tag ("Super admin" 6.7rem, "Admin" 4.5rem, measured at normal text)
+ * leave 8rem from 21rem and 18.75rem. Under 360 px the role tag is hidden: 13.5rem. In rem, so
+ * large text counts.
  */
 const OWN_ROW: Record<StaffRole, string> = {
   super_admin:
     '@max-[13.5rem]:order-last @max-[13.5rem]:basis-full @max-[13.5rem]:pb-2 min-[360px]:@max-[21rem]:order-last min-[360px]:@max-[21rem]:basis-full min-[360px]:@max-[21rem]:pb-2',
   admin:
     '@max-[13.5rem]:order-last @max-[13.5rem]:basis-full @max-[13.5rem]:pb-2 min-[360px]:@max-[18.75rem]:order-last min-[360px]:@max-[18.75rem]:basis-full min-[360px]:@max-[18.75rem]:pb-2',
+};
+/**
+ * The role tag is hidden where even the first row cannot hold it beside the mark: the side padding,
+ * the home link, one gap and the tag ("Super admin" 6.2rem at 200% text to 6.7rem at normal text,
+ * its icon is a fixed 14 px; "Admin" about 4.5rem) need 11.75rem and 10rem.
+ */
+const ROLE_FITS: Record<StaffRole, string> = {
+  super_admin: '@max-[11.75rem]:hidden',
+  admin: '@max-[10rem]:hidden',
 };
 /** ...and the role tag then ends the first row. */
 const ROLE_FIRST_ROW: Record<StaffRole, string> = {

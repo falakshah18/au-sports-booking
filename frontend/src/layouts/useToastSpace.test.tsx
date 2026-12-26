@@ -187,16 +187,23 @@ const squash = (value: string) => value.replace(/\s+/g, '');
 function liftIn(query: string | null): string | undefined {
   let text: string;
   if (query) {
-    const at = css.indexOf(`@media ${query}`);
-    if (at < 0) return undefined;
-    let depth = 0;
-    let end = css.indexOf('{', at);
-    const start = end + 1;
-    for (; end < css.length; end += 1) {
-      if (css[end] === '{') depth += 1;
-      else if (css[end] === '}' && --depth === 0) break;
+    // Every block for that query (the stylesheet keeps rules by topic, so there can be several).
+    text = '';
+    for (
+      let at = css.indexOf(`@media ${query} {`);
+      at >= 0;
+      at = css.indexOf(`@media ${query} {`, at + 1)
+    ) {
+      let depth = 0;
+      let end = css.indexOf('{', at);
+      const start = end + 1;
+      for (; end < css.length; end += 1) {
+        if (css[end] === '{') depth += 1;
+        else if (css[end] === '}' && --depth === 0) break;
+      }
+      text += `${css.slice(start, end)}\n`;
     }
-    text = css.slice(start, end);
+    if (!text) return undefined;
   } else {
     // Drop every @media block: what is left applies at every size.
     text = css.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');

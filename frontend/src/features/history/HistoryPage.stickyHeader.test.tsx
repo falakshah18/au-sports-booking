@@ -41,3 +41,25 @@ describe("History's sticky column names", () => {
     }
   });
 });
+
+/*
+ * QA 26 Dec 2026, round 3: keyboard focus moved back up the list was scrolled to the page's scroll
+ * padding, 1rem under the bar, where the opaque column names (2.5rem + 2px) covered it. The page's
+ * scroll padding adds their height while they are on the page (index.css, `data-sticky-head`); the
+ * value there is this row's height, so the row must stay one line of text-sm with py-2.5 and a
+ * 1 px border above and below.
+ */
+describe("History's sticky column names and the page's scroll padding", () => {
+  it('mark their row for the scroll padding, and keep the height it counts on', async () => {
+    renderApp('/admin/history', { persona: 'admin' });
+    const table = await screen.findByRole('table', {
+      name: /^Bookings (today|this week|this month|in )/,
+    });
+    const head = table.querySelector('thead')!;
+    expect(head).toHaveAttribute('data-sticky-head');
+    expect(head.querySelector('tr')).toHaveClass('text-sm');
+    for (const th of within(table).getAllByRole('columnheader')) {
+      expect(th).toHaveClass('py-2.5', 'border-y', 'whitespace-nowrap');
+    }
+  });
+});

@@ -602,8 +602,10 @@ describe('LoginPage layout (rater fixes)', () => {
     );
     // px padding and corners (not rem): at 200% text the words grow inside the card instead of
     // the padding eating the width until the headline's longest word no longer fits.
-    // Short desktop windows (1024x600): the vertical padding shrinks with the height, so the
-    // footer below still fits without scrolling; on a tall screen it is the full 32px.
+    // Short desktop windows (1024x600): the vertical padding shrinks with the height (and the
+    // space above the logo, LoginPage.toastRoom.test.tsx), so the footer below still fits without
+    // scrolling, "Install the app" showing too; on a tall screen it is the full 32px. Measured in
+    // a browser by e2e/layout-toast-room.spec.ts ("a 1024 x 600 window").
     expect(card.className).toMatch(/lg:py-\[clamp\(20px,3\.5dvh,32px\)\]/);
     // Below lg the text sits straight on the photo's scrim: nothing of the card may leak there.
     for (const bare of ['bg-white', 'rounded-[16px]', 'border-line', 'px-[36px]']) {

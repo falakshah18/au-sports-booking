@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 
 /*
  * F-10 (cross-browser run, 25 Dec 2026): on a desktop the toast "A new version of the app is ready
@@ -23,6 +23,17 @@ import { expect, test, type Page } from '@playwright/test';
  *   size (bottom tabs or a decision bar mounting) went unnoticed: signed in from /login with a toast
  *   up, Book a court's last row could not be scrolled above it (64 px short), nor a staff page's
  *   when an ID check's decision bar appeared under an error toast (77 px short).
+ *
+ * Round 3 (26 Dec 2026), the desktop sign-in page again:
+ * - classic scrollbars (Chrome and Edge on Windows) take room. On a short window the toast's room
+ *   made the column scroll, its scrollbar came and took 15 px of the column's width, and Google's
+ *   button, drawn to that width, was drawn again as the toast came and again as it went;
+ * - a column scrolled while a toast was up was pulled back when the toast went, so the button
+ *   jumped under the pointer (42 px at 1024 x 640, more with two toasts);
+ * - at 1024 x 600 with "Install the app" showing the column scrolled (16 px): #360 promised that
+ *   window fits without scrolling.
+ * Playwright's headless Chromium hides scrollbars (--hide-scrollbars) and phone emulation draws
+ * overlay ones, so the scrollbar checks launch a desktop Chrome of their own without that switch.
  */
 const MOCKS = process.env.E2E_MOCKS === '1';
 
@@ -39,6 +50,8 @@ interface PageElement {
   scrollTop: number;
   scrollHeight: number;
   clientHeight: number;
+  clientWidth: number;
+  offsetWidth: number;
   parentElement: PageElement | null;
   closest: (selector: string) => PageElement | null;
   contains: (other: PageElement | null) => boolean;
@@ -422,4 +435,308 @@ test("an ID check's decision bar appears under an error toast: the page still en
     .toBeLessThan(onHistory.toastTop - 70);
   const end = await endOfPage(page);
   expect(end.contentBottom, 'the page ends above the toast').toBeLessThanOrEqual(end.toastTop);
+});
+
+/* Round 3 (26 Dec 2026): the desktop sign-in page, scrolled, with classic scrollbars, at 1024 x 600. */
+
+/** The sign-in column (the box that scrolls from lg) and what is in it, as now drawn. */
+const columnState = (page: Page) =>
+  page.evaluate(() => {
+    const doc = (globalThis as unknown as PageWindow).document;
+    const main = doc.querySelector('main#main')!;
+    const button = Array.from(doc.querySelectorAll('button')).find((b) =>
+      /Continue with Google/.test(b.textContent ?? ''),
+    )!;
+    const box = button.getBoundingClientRect();
+    return {
+      scrollTop: main.scrollTop,
+      overflow: main.scrollHeight - main.clientHeight,
+      width: main.clientWidth,
+      button: { x: box.left, y: box.top, width: box.width },
+      footerTop: doc.querySelector('main footer')!.getBoundingClientRect().top,
+    };
+  });
+
+/** Scrolls the sign-in column as far down as it goes (a wheel or a trackpad would). */
+const scrollColumnToEnd = (page: Page) =>
+  page.evaluate(() => {
+    const main = (globalThis as unknown as PageWindow).document.querySelector('main#main')!;
+    main.scrollTop = main.scrollHeight;
+  });
+
+/**
+ * The pointer goes onto the Google button (not onto the toast) and the session toast's countdown,
+ * held so far (signInPageWithToast), runs out: the toast goes by itself, as in the field.
+ */
+async function sessionToastTimesOut(page: Page) {
+  const button = await page.getByRole('button', { name: /Continue with Google/ }).boundingBox();
+  // A plain move: hover() would scroll the button into view first.
+  if (button) await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+  await page.evaluate((text) => {
+    const doc = (globalThis as unknown as PageWindow).document;
+    const body = doc.querySelector('body');
+    for (const card of Array.from(doc.querySelectorAll('[aria-live] > div'))) {
+      if (!(card.textContent ?? '').includes(text)) continue;
+      // The pointer leaves the toast (React's mouseleave comes from mouseout).
+      const MouseEventType = (
+        globalThis as unknown as {
+          MouseEvent: new (
+            type: string,
+            init: { bubbles: boolean; relatedTarget: unknown },
+          ) => object;
+        }
+      ).MouseEvent;
+      (card as unknown as { dispatchEvent: (e: object) => boolean }).dispatchEvent(
+        new MouseEventType('mouseout', { bubbles: true, relatedTarget: body }),
+      );
+    }
+  }, SESSION_ENDED);
+  await expect(page.getByText(SESSION_ENDED)).toBeHidden({ timeout: 10_000 });
+  // GoogleSignInButton waits 200 ms after a resize before it draws the button again.
+  await page.waitForTimeout(400);
+}
+
+/** A second toast that stays: "Install the app" asked for while the card's code cannot load. */
+async function addInstallErrorToast(page: Page) {
+  await inPage(
+    page,
+    `
+    const { worker } = await appModule('/src/mocks/browser.ts');
+    const { http, HttpResponse } = await appModule('/node_modules/.vite/deps/msw.js');
+    worker.use(http.get('*/src/features/install/InstallSheetPanel.tsx', () => HttpResponse.error()));
+    const install = await appModule('/src/features/install/installPrompt.ts');
+    window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt: () => Promise.resolve(),
+      userChoice: new Promise(() => {}),
+    }));
+    install.requestInstallSheet();
+  `,
+  );
+  await expect(page.getByText(COULD_NOT_LOAD)).toBeVisible({ timeout: 20_000 });
+}
+
+/** Does a scrollbar take room in this browser (classic), or float over the page (overlay)? */
+const scrollbarsTakeRoom = (page: Page) =>
+  page.evaluate(() => {
+    const doc = (
+      globalThis as unknown as {
+        document: {
+          createElement: (t: string) => {
+            style: { cssText: string };
+            offsetWidth: number;
+            clientWidth: number;
+          };
+          body: { append: (e: unknown) => void; removeChild: (e: unknown) => void };
+        };
+      }
+    ).document;
+    const probe = doc.createElement('div');
+    probe.style.cssText = 'position:absolute;width:100px;height:50px;overflow-y:scroll';
+    doc.body.append(probe);
+    const room = probe.offsetWidth - probe.clientWidth;
+    doc.body.removeChild(probe);
+    return room;
+  });
+
+/** A desktop Chrome of its own that draws classic scrollbars, as on Windows. */
+async function classicScrollbarsChrome(
+  launch: () => Promise<Browser>,
+  baseURL: string | undefined,
+  viewport: { width: number; height: number },
+) {
+  const browser = await launch();
+  // Not a phone: Playwright gives a context made in a test the project's device (Pixel 7, with
+  // overlay scrollbars) unless told otherwise.
+  const context = await browser.newContext({
+    baseURL,
+    viewport,
+    isMobile: false,
+    hasTouch: false,
+    deviceScaleFactor: 1,
+    userAgent: undefined,
+    serviceWorkers: 'allow',
+    timezoneId: 'Asia/Kolkata',
+    locale: 'en-IN',
+  });
+  const page = await context.newPage();
+  return { browser, page };
+}
+
+for (const viewport of [
+  { width: 1024, height: 640 },
+  { width: 1200, height: 700 },
+]) {
+  test(`classic scrollbars: the column keeps its width and the Google button its place as a toast comes and goes (${viewport.width} x ${viewport.height})`, async ({
+    playwright,
+    browserName,
+    channel,
+    baseURL,
+  }) => {
+    test.skip(!MOCKS, 'Needs a signed-in mock student');
+    test.skip(browserName !== 'chromium', 'Classic scrollbars: Chrome and Edge on Windows');
+    const { browser, page } = await classicScrollbarsChrome(
+      () => playwright.chromium.launch({ channel, ignoreDefaultArgs: ['--hide-scrollbars'] }),
+      baseURL,
+      viewport,
+    );
+    try {
+      await page.goto('/');
+      expect(
+        await scrollbarsTakeRoom(page),
+        'this Chrome draws classic scrollbars',
+      ).toBeGreaterThan(0);
+      await signInPageWithToast(page);
+      const withToast = await columnState(page);
+      await sessionToastTimesOut(page);
+      await expect.poll(() => toastSpace(page)).toBe('');
+      const without = await columnState(page);
+      // Google draws its button to the column's width: a new width is a new button (a new
+      // iframe from accounts.google.com, blank until it loads).
+      expect(without.width, "the column's width").toBe(withToast.width);
+      expect(without.button.width, "the button's width").toBeCloseTo(withToast.button.width, 0);
+      expect(Math.abs(without.button.y - withToast.button.y), 'how far it moved').toBeLessThan(1);
+      expect(Math.abs(without.button.x - withToast.button.x)).toBeLessThan(1);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+for (const toasts of [1, 2]) {
+  test.describe(`a short laptop (1024 x 640), ${toasts === 1 ? 'one toast' : 'two toasts'}`, () => {
+    test.use({ viewport: { width: 1024, height: 640 }, isMobile: false, hasTouch: false });
+
+    test('the column scrolled while the toast is up: the Google button stays when it goes', async ({
+      page,
+    }) => {
+      test.skip(!MOCKS, 'Needs a signed-in mock student');
+      await page.addInitScript(ROOMY_TIMING);
+      await signInPageWithToast(page);
+      if (toasts === 2) await addInstallErrorToast(page);
+      const before = await columnState(page);
+      expect(before.overflow, 'the room makes the column scroll').toBeGreaterThan(0);
+      await scrollColumnToEnd(page);
+      const scrolled = await columnState(page);
+      expect(scrolled.scrollTop, 'scrolled to the end').toBeGreaterThan(0);
+      await sessionToastTimesOut(page);
+      const after = await columnState(page);
+      expect(after.scrollTop, 'the column was not pulled back').toBeCloseTo(scrolled.scrollTop, 0);
+      expect(Math.abs(after.button.y - scrolled.button.y), 'how far the button moved').toBeLessThan(
+        1,
+      );
+      // (The footer goes back down by what it rose to clear the toast: that is the room.)
+      // Scrolled back up, the column is as it was without a toast: no room is kept for nothing.
+      await page.evaluate(() => {
+        (globalThis as unknown as PageWindow).document.querySelector('main#main')!.scrollTop = 0;
+      });
+      if (toasts === 1) {
+        await expect.poll(async () => (await columnState(page)).overflow).toBe(0);
+        expect((await columnState(page)).button.y).toBeCloseTo(before.button.y, 0);
+      }
+    });
+  });
+}
+
+// Larger text with the desktop layout (lg is 64rem: 1536 px at 150%): the column is taller than
+// the screen without any toast, and the reader has scrolled to its end.
+test.describe('150% text on a desktop (1600 x 520), the column scrolled to its end', () => {
+  test.use({ viewport: { width: 1600, height: 520 }, isMobile: false, hasTouch: false });
+
+  test('nothing moves when the toast goes', async ({ page }) => {
+    test.skip(!MOCKS, 'Needs a signed-in mock student');
+    // On <html> once it is there (WebKit runs this before it exists).
+    await page.addInitScript(`
+      const larger = () => { document.documentElement.style.fontSize = '150%'; };
+      if (document.documentElement) larger();
+      else document.addEventListener('DOMContentLoaded', larger, { once: true });
+    `);
+    await signInPageWithToast(page);
+    expect(
+      await page.evaluate(
+        () =>
+          (
+            globalThis as unknown as {
+              getComputedStyle: (e: unknown) => { fontSize: string };
+              document: { documentElement: unknown };
+            }
+          ).getComputedStyle(
+            (globalThis as unknown as { document: { documentElement: unknown } }).document
+              .documentElement,
+          ).fontSize,
+      ),
+      '150% text',
+    ).toBe('24px');
+    expect(await matches(page, '(width >= 64rem)'), 'the desktop layout').toBe(true);
+    // Taller than the screen without the toast's room (the room's own box spills out in full).
+    const ownOverflow = await page.evaluate(() => {
+      const doc = (globalThis as unknown as PageWindow).document;
+      const main = doc.querySelector('main#main')!;
+      const room = doc.querySelector('[data-toast-room] > div') as unknown as {
+        offsetHeight: number;
+      };
+      return main.scrollHeight - room.offsetHeight - main.clientHeight;
+    });
+    expect(ownOverflow, 'taller than the screen without a toast').toBeGreaterThan(0);
+    await scrollColumnToEnd(page);
+    const scrolled = await columnState(page);
+    await sessionToastTimesOut(page);
+    const after = await columnState(page);
+    expect(after.scrollTop, 'the column was not pulled back').toBeCloseTo(scrolled.scrollTop, 0);
+    expect(Math.abs(after.footerTop - scrolled.footerTop), 'how far the footer moved').toBeLessThan(
+      1,
+    );
+  });
+});
+
+/** The sign-in page signed out, with a Chrome-like install offer: "Install the app" shows. */
+async function signInPageWithInstallLink(page: Page) {
+  await page.addInitScript(`
+    localStorage.setItem('au-mock-persona', 'signed_out');
+    sessionStorage.setItem('install-prompt-shown-this-session', '1');
+  `);
+  await page.goto('/login');
+  await expect(page.locator('main h1').first()).toBeVisible({ timeout: 120_000 });
+  await page.evaluate(() => {
+    const win = globalThis as unknown as PageWindow & {
+      dispatchEvent: (e: object) => boolean;
+    };
+    win.dispatchEvent(
+      Object.assign(new win.Event('beforeinstallprompt'), {
+        prompt: () => Promise.resolve(),
+        userChoice: new Promise(() => {}),
+      }),
+    );
+  });
+  await expect(page.getByRole('button', { name: 'Install the app' })).toBeVisible();
+}
+
+test.describe('a 1024 x 600 window', () => {
+  test.use({ viewport: { width: 1024, height: 600 }, isMobile: false, hasTouch: false });
+
+  test('the logo, the card and the footer fit without scrolling, "Install the app" too', async ({
+    page,
+  }) => {
+    test.skip(!MOCKS, 'Needs the mock backend');
+    await signInPageWithInstallLink(page);
+    expect((await columnState(page)).overflow, 'how far the column scrolls').toBeLessThanOrEqual(0);
+  });
+
+  test('with classic scrollbars too', async ({ playwright, browserName, channel, baseURL }) => {
+    test.skip(!MOCKS, 'Needs the mock backend');
+    test.skip(browserName !== 'chromium', 'Classic scrollbars: Chrome and Edge on Windows');
+    const { browser, page } = await classicScrollbarsChrome(
+      () => playwright.chromium.launch({ channel, ignoreDefaultArgs: ['--hide-scrollbars'] }),
+      baseURL,
+      { width: 1024, height: 600 },
+    );
+    try {
+      await signInPageWithInstallLink(page);
+      expect(await scrollbarsTakeRoom(page)).toBeGreaterThan(0);
+      expect((await columnState(page)).overflow, 'how far the column scrolls').toBeLessThanOrEqual(
+        0,
+      );
+    } finally {
+      await browser.close();
+    }
+  });
 });

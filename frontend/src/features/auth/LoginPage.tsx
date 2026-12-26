@@ -90,6 +90,35 @@ function useSignInThemeColor() {
 }
 
 /**
+ * From lg the sign-in column is the box that scrolls. When what it holds gets shorter while it is
+ * scrolled (a toast goes, and the room kept for it with it), the browser pulls the column back to
+ * its new end, so everything on it, the Google button too, moves under the pointer (QA 26 Dec 2026,
+ * round 3: 42 px at 1024 x 640 when the session toast timed out, more with two toasts). A 1 px
+ * marker, out of the flow, keeps its bottom at the bottom of what is on screen: the column is never
+ * shorter than where it is scrolled to, and the marker follows the reader back up.
+ */
+function useColumnHeldWhereScrolled() {
+  const column = useRef<HTMLElement>(null);
+  const marker = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = column.current;
+    const end = marker.current;
+    if (!box || !end) return;
+    const hold = () => {
+      end.style.top = `${box.scrollTop + box.clientHeight - 1}px`;
+    };
+    hold();
+    box.addEventListener('scroll', hold, { passive: true });
+    window.addEventListener('resize', hold);
+    return () => {
+      box.removeEventListener('scroll', hold);
+      window.removeEventListener('resize', hold);
+    };
+  }, []);
+  return { column, marker };
+}
+
+/**
  * S01 — Sign in. A dark, full-bleed page: on phones and tablets the University Centre photo fills
  * the top at its own proportions (so it stays sharp) and fades into the page; the title, one line,
  * the one action (Google, AU accounts only) and the help footer sit below it, in thumb reach. From
@@ -107,6 +136,7 @@ export default function LoginPage() {
     preload(GOOGLE_SCRIPT_URL, { as: 'script', nonce: cspNonce() });
   }
   const privacyLink = useRef<HTMLAnchorElement>(null);
+  const { column, marker: columnEnd } = useColumnHeldWhereScrolled();
   // The photo's file is set only once the <img> is inside <picture>: React sets attributes before
   // it attaches the element, and WebKit starts loading a `src` at once, so portrait phones
   // downloaded the landscape photo as well as their own (raters, 22 Dec 2026).
@@ -172,9 +202,15 @@ export default function LoginPage() {
       {/* At least the screen's height, and as tall as its content when that is taller (shrink-0:
           a landscape phone, 200% text), so the install card's spacer below always adds room. */}
       <main
+        ref={column}
         id="main"
         // lg scroll padding: a focused footer link is scrolled clear of a toast (WCAG 2.4.11).
-        className="relative flex min-h-full shrink-0 grow flex-col lg:col-start-1 lg:row-start-1 lg:h-dvh lg:min-h-0 lg:scroll-pb-[var(--toast-space,0px)] lg:overflow-y-auto lg:px-[clamp(2.5rem,4.5vw,4.5rem)] lg:pt-10"
+        // lg scrollbar gutter: a classic scrollbar (Chrome and Edge on Windows) takes 15 px, and
+        // one that came with a toast's room narrowed the column, so Google drew its button again,
+        // as the toast came and as it went (QA 26 Dec 2026, round 3); the gutter is always kept.
+        // lg top padding: 40 px, less on a window under 624 px tall (16 px at 600), so 1024 x 600
+        // fits the logo, the card and the footer without scrolling, "Install the app" too.
+        className="relative flex min-h-full shrink-0 grow flex-col lg:col-start-1 lg:row-start-1 lg:h-dvh lg:min-h-0 lg:scroll-pb-[var(--toast-space,0px)] lg:overflow-y-auto lg:px-[clamp(2.5rem,4.5vw,4.5rem)] lg:pt-[clamp(1rem,calc(100dvh_-_36.5rem),2.5rem)] lg:[scrollbar-gutter:stable]"
       >
         {/* One column for everything, at most 400px: Google draws its button at most 400px
             wide, so the button, the text and the footer share both edges at every width. Phones
@@ -217,8 +253,10 @@ export default function LoginPage() {
               (free - 2 x extra) / 2 + extra = free / 2 (the growing spacers leave the column's
               auto margins nothing). Short of space (free < 2 x extra) it and the room shrink
               alike, so the column still stays, and the room's inner box, which never shrinks,
-              makes the column scroll by the rest (a 1024 x 640 laptop: 30 px). The block's
-              lg:min-h-0 keeps it the screen's height, never its spacers' base sizes. */}
+              makes the column scroll by the rest (a 1024 x 640 laptop: about 40 px). The block's
+              lg:min-h-0 keeps it the screen's height, never its spacers' base sizes. That scroll
+              changes nothing else: the column keeps its scrollbar's gutter, and is held where it
+              was scrolled when the toast goes (main, above). */}
           <div
             aria-hidden="true"
             className="hidden lg:block lg:grow lg:basis-[max(0px,calc(var(--toast-space,0px)_-_max(2rem,env(safe-area-inset-bottom))))]"
@@ -442,6 +480,13 @@ export default function LoginPage() {
             </div>
           </footer>
         </div>
+        {/* Keeps the column from being pulled back as it gets shorter (useColumnHeldWhereScrolled). */}
+        <div
+          ref={columnEnd}
+          aria-hidden="true"
+          data-scroll-keeper=""
+          className="pointer-events-none invisible absolute left-0 hidden h-px w-px lg:block"
+        />
       </main>
 
       {/* While the install card or a toast shows (features/install, layouts/useToastSpace), the

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderRoutes } from '@/test/utils';
 import LoginPage from './LoginPage';
@@ -13,6 +13,15 @@ import LoginPage from './LoginPage';
  *   about 32 px when a toast came or went. A spacer at the top of the same flex column now grows by
  *   the same extra amount, so the button stays put; short of space it and the room give alike, and
  *   the column scrolls by the rest instead of the button moving.
+ * Round 3 (26 Dec 2026):
+ * - classic scrollbars (Chrome and Edge on Windows): the room made the column scroll on a short
+ *   window, the scrollbar took 15 px of its width and Google drew its button again. The column now
+ *   keeps the scrollbar's gutter at lg, so its width never changes;
+ * - a column scrolled while a toast was up was pulled back when the toast went (the page got
+ *   shorter under it), so the button jumped under the pointer. A 1 px marker at the bottom of what
+ *   is on screen now keeps the column at least that tall until the reader scrolls back up;
+ * - 1024 x 600 with "Install the app" showing scrolled by 16 px: the space above the logo now
+ *   shrinks on windows that short.
  * jsdom has no layout: e2e/layout-toast-room.spec.ts measures both in Chromium and WebKit.
  */
 vi.mock('@/lib/env', () => ({
@@ -111,5 +120,42 @@ describe('the desktop sign-in page under a toast', () => {
       'h-[max(var(--install-card-space,0px),var(--toast-space,0px))]',
     );
     expect(end).toHaveClass('lg:hidden');
+  });
+});
+
+describe('the desktop sign-in column, round 3', () => {
+  it('keeps the scrollbar gutter from lg, so a scrollbar coming or going never narrows it', () => {
+    renderLogin();
+    expect(screen.getByRole('main')).toHaveClass('lg:[scrollbar-gutter:stable]');
+  });
+
+  it('is never pulled back as what is under the screen gets shorter: a marker holds the end', () => {
+    renderLogin();
+    const main = screen.getByRole('main');
+    const keeper = main.querySelector<HTMLElement>(':scope > [data-scroll-keeper]');
+    expect(keeper).not.toBeNull();
+    expect(keeper).toHaveAttribute('aria-hidden', 'true');
+    // Out of the flow (it moves nothing), drawn only where the column scrolls (lg).
+    expect(keeper).toHaveClass('absolute', 'hidden', 'lg:block', 'invisible', 'h-px');
+    // jsdom has no layout: give the column a size and a scroll position, then scroll.
+    Object.defineProperty(main, 'clientHeight', { configurable: true, value: 600 });
+    main.scrollTop = 42;
+    fireEvent.scroll(main);
+    // Its bottom at the bottom of what is on screen: the column stays at least that tall.
+    expect(keeper!.style.top).toBe('641px');
+    main.scrollTop = 0;
+    fireEvent.scroll(main);
+    expect(keeper!.style.top).toBe('599px');
+    Object.defineProperty(main, 'clientHeight', { configurable: true, value: 700 });
+    fireEvent(window, new Event('resize'));
+    expect(keeper!.style.top).toBe('699px');
+  });
+
+  it('1024 x 600 and shorter: less space above the logo, so the card and the footer fit', () => {
+    renderLogin();
+    const main = screen.getByRole('main');
+    // 40 px from 624 px tall, 16 px at 600 px and shorter (36.5rem = 584 px).
+    expect(main).toHaveClass('lg:pt-[clamp(1rem,calc(100dvh_-_36.5rem),2.5rem)]');
+    expect(main).not.toHaveClass('lg:pt-10');
   });
 });

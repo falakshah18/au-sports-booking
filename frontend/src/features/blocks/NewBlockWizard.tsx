@@ -99,8 +99,11 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose, store }: Ne
       className="fixed inset-0 z-40 flex flex-col bg-canvas"
     >
       {/* Safe areas: an iPhone held sideways puts the notch over the edges (raters, SA-IPH-01). */}
+      {/* At least 56 px, taller with large text, like the other app bars (F-06): at 200% text
+          "New block" takes two lines and the back button 88 px, which spilled over the top of
+          the screen and over the progress bar (QA 26 Dec 2026, round 3). */}
       <header className="on-dark shrink-0 bg-au-red pt-[env(safe-area-inset-top)] text-white">
-        <div className="flex h-appbar items-center gap-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))]">
+        <div className="flex min-h-appbar items-center gap-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))]">
           <IconButton
             icon={ArrowLeft}
             label={step === 1 ? 'Close new block' : 'Back'}

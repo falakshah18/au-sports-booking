@@ -12,6 +12,16 @@ import { expect, test, type Page } from '@playwright/test';
  *   56 px from the top, under the bar. They now stick under its real height.
  * - f-4: the "Right now" tiles one under another sat border on border. They now have a gap
  *   between them, and each tile's own rows stay as tight as before (a subgrid).
+ *
+ * Round 3 (26 Dec 2026):
+ * - keyboard focus moved back up History's list landed under the sticky column names (the page
+ *   kept 1rem under the bar, the names are 2.5rem tall), from md and at lg;
+ * - at lg the bar's height was taken as 56 px, but the desktop bars are 4rem: with larger text a
+ *   focused field went under the AU Red bar;
+ * - a Super admin's bar took three rows at 200% text on a 360 to 374 px phone (the role tag did not
+ *   fit beside the mark, so it went on a row of its own and the title on a third);
+ * - the New block wizard's bar stayed 56 px at 200% text: "New block" spilled over the top of the
+ *   screen and over the progress bar.
  * Page scripts are functions with the few browser members they use typed locally: the e2e project
  * has no DOM types.
  */
@@ -27,6 +37,8 @@ interface Rect {
 }
 interface PageElement {
   textContent: string | null;
+  tagName: string;
+  focus: (options?: { preventScroll?: boolean }) => void;
   scrollWidth: number;
   clientWidth: number;
   scrollHeight: number;
@@ -49,6 +61,7 @@ interface PageWindow {
     querySelector: (selector: string) => PageElement | null;
     querySelectorAll: (selector: string) => ArrayLike<PageElement>;
     elementFromPoint: (x: number, y: number) => PageElement | null;
+    activeElement: PageElement | null;
   };
 }
 
@@ -271,4 +284,181 @@ test.describe('"Right now" tiles', () => {
       }
     });
   }
+});
+
+/*
+ * Round 3: where keyboard focus lands when it moves back up to something above the screen. The
+ * browser scrolls it to the page's scroll padding: that must clear the app bar and, on History, the
+ * sticky column names under it.
+ */
+
+/**
+ * Puts a focusable half under what covers the top of the page (the app bar, or History's stuck
+ * column names), focuses the next one without scrolling and presses Shift+Tab: focus goes back to
+ * the half-hidden one and the browser scrolls it into view, to the page's scroll padding. (A
+ * control wholly off screen is centred by Chromium; one partly on screen goes to the padding's
+ * edge, as in Firefox and Safari whichever it is.)
+ */
+async function focusBackUp(page: Page, selector: string) {
+  const placed = await page.evaluate((selector) => {
+    const win = globalThis as unknown as PageWindow & {
+      scrollY: number;
+      scrollBy: (x: number, y: number) => void;
+    };
+    const doc = win.document;
+    const all = Array.from(doc.querySelectorAll(selector)).filter(
+      (el) => el.getBoundingClientRect().height > 0,
+    );
+    // One about two thirds down the list, so there is page above and below it.
+    const index = Math.max(1, Math.floor((all.length * 2) / 3));
+    const target = all[index - 1];
+    const from = all[index];
+    if (!target || !from) return false;
+    // First near the top, so whatever sticks is stuck; then half under it.
+    win.scrollTo(0, win.scrollY + target.getBoundingClientRect().top - 300);
+    const bar = Array.from(doc.querySelectorAll('header')).find(
+      (h) => h.getBoundingClientRect().height > 0 && !h.closest('main'),
+    )!;
+    const th = doc.querySelector('main thead th');
+    const cover = Math.max(
+      bar.getBoundingClientRect().bottom,
+      th ? th.getBoundingClientRect().bottom : 0,
+    );
+    const box = target.getBoundingClientRect();
+    win.scrollBy(0, box.top - (cover - box.height / 2));
+    from.focus({ preventScroll: true });
+    return doc.activeElement === from;
+  }, selector);
+  expect(placed, 'focus placed below the target').toBe(true);
+  await page.keyboard.press('Shift+Tab');
+  // The browser scrolls the newly focused element into view.
+  await page.waitForTimeout(200);
+  return page.evaluate(() => {
+    const win = globalThis as unknown as PageWindow;
+    const doc = win.document;
+    const focused = doc.activeElement!;
+    // The fixed or sticky bar at the top that is drawn now (the phone one or the desktop one).
+    const bar = Array.from(doc.querySelectorAll('header')).find(
+      (h) => h.getBoundingClientRect().height > 0 && !h.closest('main'),
+    )!;
+    const th = doc.querySelector('main thead th');
+    return {
+      tag: focused.tagName,
+      focused: focused.getBoundingClientRect(),
+      barBottom: bar.getBoundingClientRect().bottom,
+      headBottom: th ? th.getBoundingClientRect().bottom : null,
+      innerHeight: win.innerHeight,
+    };
+  });
+}
+
+const HISTORY_FOCUS = [
+  { name: 'a tablet (md), normal text', viewport: { width: 900, height: 1000 }, percent: 100 },
+  { name: 'a tablet (md), 200% text', viewport: { width: 900, height: 1000 }, percent: 200 },
+  { name: 'a desktop (lg), normal text', viewport: { width: 1280, height: 800 }, percent: 100 },
+  // lg is 64rem: 1536 px at 150% text.
+  { name: 'a desktop (lg), 150% text', viewport: { width: 1600, height: 900 }, percent: 150 },
+];
+
+test.describe('History: keyboard focus never lands under the bar or the sticky column names', () => {
+  for (const visit of HISTORY_FOCUS) {
+    test(visit.name, async ({ page }) => {
+      test.skip(!MOCKS, 'Needs a mock staff persona');
+      await page.setViewportSize(visit.viewport);
+      await open(page, 'admin', '/admin/history');
+      await expect(page.getByRole('table', { name: /^Bookings / }).first()).toBeVisible();
+      await textAt(page, visit.percent);
+      const at = await focusBackUp(page, 'main table tbody button');
+      expect(at.tag).toBe('BUTTON');
+      expect(at.headBottom, 'the column names stick').not.toBeNull();
+      expect(at.headBottom!, 'under the bar').toBeGreaterThanOrEqual(at.barBottom - 1);
+      expect(at.focused.top, 'the focused name is below the column names').toBeGreaterThanOrEqual(
+        at.headBottom! - 0.5,
+      );
+      expect(at.focused.bottom).toBeLessThanOrEqual(at.innerHeight);
+    });
+  }
+});
+
+test.describe('a desktop (lg) at 150% text: keyboard focus never lands under the 4rem bar', () => {
+  test.use({ viewport: { width: 1600, height: 900 } });
+
+  test("Booking rules' fields", async ({ page }) => {
+    test.skip(!MOCKS, 'Needs a mock staff persona');
+    await open(page, 'super_admin', '/admin/settings');
+    await textAt(page, 150);
+    const selector = 'main input:not([type="hidden"]), main textarea, main select, main button';
+    const at = await focusBackUp(page, selector);
+    expect(at.headBottom).toBeNull();
+    // The desktop bar is 4rem (96 px here), not 56 px.
+    expect(at.barBottom).toBeGreaterThanOrEqual(95.5);
+    expect(at.focused.top, 'the focused field is below the bar').toBeGreaterThanOrEqual(
+      at.barBottom - 0.5,
+    );
+  });
+});
+
+test.describe("200% text on a 360 to 374 px phone: a Super admin's bar is two rows", () => {
+  for (const width of [360, 374]) {
+    test(`${width} px`, async ({ page }) => {
+      test.skip(!MOCKS, 'Needs a mock staff persona');
+      await page.setViewportSize({ width, height: 780 });
+      await open(page, 'super_admin', '/admin/rules');
+      await textAt(page, 200);
+      const bar = await phoneBar(page);
+      expect(bar.cut, 'the title is cut off').toBe(false);
+      // Row 1: the mark (and the role tag when it fits beside it); row 2: the title.
+      expect(bar.title.top, 'the title under the mark').toBeGreaterThanOrEqual(bar.link.bottom - 1);
+      if (bar.tag && bar.tag.height > 0) {
+        expect(bar.tag.bottom, 'the role tag on the first row').toBeLessThanOrEqual(
+          bar.link.bottom + 1,
+        );
+      }
+      // Nothing else: the bar ends with the title's row (and its 0.5rem padding).
+      expect(bar.bar.bottom - bar.title.bottom, 'under the title, px').toBeLessThanOrEqual(
+        0.5 * bar.rem + 1,
+      );
+    });
+  }
+});
+
+test.describe("the New block wizard's bar at 200% text (a phone)", () => {
+  test('grows with the title, inside the screen and above the progress bar', async ({ page }) => {
+    test.skip(!MOCKS, 'Needs a mock staff persona');
+    await open(page, 'admin', '/admin/blocks');
+    await textAt(page, 200);
+    await page.getByRole('button', { name: 'New block' }).click();
+    const wizard = page.getByRole('dialog', { name: 'New block' });
+    await expect(wizard).toBeVisible();
+    const result = await page.evaluate(() => {
+      const doc = (globalThis as unknown as PageWindow).document;
+      const dialog = doc.querySelector('[role="dialog"][aria-label="New block"]')!;
+      const header = dialog.querySelector('header')!;
+      const row = header.querySelector('div')!;
+      const title = Array.from(row.querySelectorAll('p')).find(
+        (p) => (p.textContent ?? '').trim() === 'New block',
+      )!;
+      const back = row.querySelector('button')!;
+      const progress = header.querySelector('[role="progressbar"]');
+      return {
+        row: row.getBoundingClientRect(),
+        title: title.getBoundingClientRect(),
+        back: back.getBoundingClientRect(),
+        progressTop: progress ? progress.getBoundingClientRect().top : null,
+      };
+    });
+    expect(result.title.top, 'the title starts on the screen').toBeGreaterThanOrEqual(0);
+    expect(result.back.top, 'the back button starts on the screen').toBeGreaterThanOrEqual(0);
+    for (const [name, box] of [
+      ['the title', result.title],
+      ['the back button', result.back],
+    ] as const) {
+      expect(box.top, `${name} inside the bar`).toBeGreaterThanOrEqual(result.row.top - 0.5);
+      expect(box.bottom, `${name} inside the bar`).toBeLessThanOrEqual(result.row.bottom + 0.5);
+    }
+    expect(result.progressTop, 'the progress bar').not.toBeNull();
+    expect(result.title.bottom, 'the title above the progress bar').toBeLessThanOrEqual(
+      result.progressTop! + 0.5,
+    );
+  });
 });
