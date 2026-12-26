@@ -1,5 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import { http } from 'msw';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
@@ -116,5 +116,69 @@ describe('Add staff member — a change typed while the save is on its way', () 
     expect(await screen.findByText(/Added meera.coach@ahduni.edu.in as Admin/)).toBeVisible();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent).toBe(1);
+  });
+
+  it('keeps the add-staff sheet open on Cancel and Escape while saving', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(api('/admin/staff'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'ALREADY_STAFF', message: 'already' },
+          { status: 409 },
+        );
+      }),
+    );
+    const { user, dialog, email } = await openAdd();
+    await user.type(email, 'meera.coach@ahduni.edu.in');
+    const submit = within(dialog).getByRole('button', { name: 'Add as Admin' });
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    act(() => {
+      submit.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      cancel.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await user.keyboard('{Escape}');
+    expect(dialog).toBeVisible();
+    release();
+    expect(
+      await within(dialog).findByText('This person is already on the staff list.'),
+    ).toBeVisible();
+  });
+
+  it('keeps SuperAdminConfirm open on Go back / Escape while adding a Super admin', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(api('/admin/staff'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'ALREADY_STAFF', message: 'already' },
+          { status: 409 },
+        );
+      }),
+    );
+    const { user, dialog, email } = await openAdd();
+    await user.click(within(dialog).getByRole('radio', { name: /^Super admin/ }));
+    await user.type(email, 'meera.boss@ahduni.edu.in');
+    await user.click(within(dialog).getByRole('button', { name: 'Add as Super admin' }));
+    const confirm = await screen.findByRole('alertdialog');
+    const yes = within(confirm).getByRole('button', { name: 'Yes, add as Super admin' });
+    const back = within(confirm).getByRole('button', { name: 'Go back' });
+
+    act(() => {
+      yes.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      back.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await user.keyboard('{Escape}');
+    expect(confirm).toBeVisible();
+    release();
+    expect(
+      await within(dialog).findByText('This person is already on the staff list.'),
+    ).toBeVisible();
   });
 });

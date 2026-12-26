@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { addDays, istDateTime } from '@/lib/time';
@@ -677,5 +677,47 @@ describe('Sports — Undo after a failed court-count save (#26)', () => {
 
     release();
     expect(await screen.findByText(/Table tennis now has 3 courts\./)).toBeVisible();
+  });
+});
+
+describe('NameSheet — cannot close while saving', () => {
+  it('keeps the sheet open on Cancel and Escape (even same tick as Save)', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(api('/admin/sports'), async () => {
+        await gate;
+        return apiError(500, 'SERVER_ERROR', 'boom');
+      }),
+    );
+    const { user } = open();
+    await user.click(await screen.findByRole('button', { name: 'Add a sport' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a sport' });
+    await user.type(within(dialog).getByRole('textbox', { name: /Sport name/ }), 'Squash');
+    const save = within(dialog).getByRole('button', { name: 'Add sport' });
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+
+    act(() => {
+      save.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      cancel.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await user.keyboard('{Escape}');
+    expect(dialog).toBeVisible();
+    release();
+    expect(
+      await within(dialog).findByText('Something went wrong on our side. Please try again.'),
+    ).toBeVisible();
+  });
+
+  it('still closes cleanly after a successful save', async () => {
+    const { user } = open();
+    await user.click(await screen.findByRole('button', { name: 'Add a sport' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a sport' });
+    await user.type(within(dialog).getByRole('textbox', { name: /Sport name/ }), 'Fencing');
+    await user.click(within(dialog).getByRole('button', { name: 'Add sport' }));
+    expect(await screen.findByText('Fencing added with 4 courts.')).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

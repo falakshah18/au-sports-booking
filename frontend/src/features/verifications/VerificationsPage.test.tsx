@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BulkApproveInput } from '@/lib/api/types';
 import { addDays, formatShortDate } from '@/lib/time';
@@ -713,6 +713,44 @@ describe('ID checks — other statuses', () => {
     expect(findUser('u-student-expired')!.terms_accepted_at).toBe(agreed);
     // The student left the expired queue, so focus moves to the page, not <body>.
     await waitFor(() => expect(screen.getByRole('heading', { name: 'ID checks' })).toHaveFocus());
+  });
+
+  it('keeps the inline end-date editor open if Cancel is clicked while saving (even same tick)', async () => {
+    setViewport(1440);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch(api('/admin/users/:id/verification'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'SERVER_ERROR', message: 'boom', request_id: 'r-date' },
+          { status: 500 },
+        );
+      }),
+    );
+    const user = renderIdChecks('admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: /^Expired/ }));
+    expect(await reviewHeading('Vikram Nair')).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: /^(Extend access|Change end date|Set end date)$/ }),
+    );
+    const dateInput = screen.getByLabelText('Last day this student can book');
+    fireEvent.change(dateInput, { target: { value: addDays(mockToday(), 90) } });
+    const save = screen.getByRole('button', { name: 'Save date' });
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+
+    act(() => {
+      save.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      cancel.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(screen.getByLabelText('Last day this student can book')).toBeVisible();
+    release();
+    expect(
+      await screen.findByText(/Something went wrong on our side\. Please try again\./),
+    ).toBeVisible();
   });
 
   it('Extend access is refused while the expired student has no agreement on file', async () => {

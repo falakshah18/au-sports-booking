@@ -423,3 +423,64 @@ async def test_a_burst_of_uploads_lets_the_slots_in_and_turns_the_rest_away_unre
             assert pieces_read[i] == 0
     assert len(stored_files(storage)) == 2 * SLOTS
     assert me._UPLOAD_SLOTS.value == SLOTS
+
+
+async def test_503_when_every_slot_is_taken_does_not_burn_onboarding_rate_limit(
+    committed_db: CommittedDb, migrated_engine: AsyncEngine, storage: Path
+) -> None:
+    """With RATE_LIMIT_ENABLED=True, a server-busy 503 refunds the student's hit so they keep
+    their full 10 uploads/hour budget, while a subsequent 400 bad upload stays counted."""
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.models.rate_limit_counter import RateLimitCounter
+
+    rate_config = make_test_config(ID_CARD_STORAGE_DIR=storage, RATE_LIMIT_ENABLED=True)
+    *senders, late = await new_students(committed_db, SLOTS + 1)
+
+    async def count_for(student_id: uuid.UUID) -> int:
+        async with AsyncSession(migrated_engine) as session:
+            return (
+                await session.scalar(
+                    select(RateLimitCounter.count).where(
+                        RateLimitCounter.key == f"onboarding_upload:{student_id}"
+                    )
+                )
+                or 0
+            )
+
+    async with pooled_app(rate_config, migrated_engine) as (app, _engine):
+        async with (
+            uploads_in_progress(app, rate_config, senders),
+            signed_in(app, rate_config, late) as late_client,
+        ):
+            refused, pieces_read, _ = await counted_upload(late_client)
+        assert_told_to_try_again(refused)
+        assert pieces_read == 0
+        assert await count_for(late) == 0
+
+        # A real client error (400 missing consent) must stay counted.
+        async with signed_in(app, rate_config, late) as late_client:
+            bad = await late_client.post(PATH, data={"consent": "false"}, files=photos())
+        assert bad.status_code == 400, bad.text
+        assert await count_for(late) == 1
+
+        # A decode-slot 503 must also refund the hit, leaving the count at 1.
+        async def busy_decode(*_args: object, **_kwargs: object) -> None:
+            from app.core.errors import ApiError, ErrorCode
+
+            raise ApiError(503, ErrorCode.SERVICE_UNAVAILABLE, id_card_images.DECODE_BUSY_MESSAGE)
+
+        orig_process = me.submit_onboarding
+
+        async def _busy_submit(*args: Any, **kwargs: Any) -> Any:
+            await busy_decode()
+
+        me.submit_onboarding = _busy_submit  # type: ignore[assignment]
+        try:
+            async with signed_in(app, rate_config, late) as late_client:
+                decode_503 = await late_client.post(PATH, data={"consent": "true"}, files=photos())
+        finally:
+            me.submit_onboarding = orig_process
+        assert_told_to_try_again(decode_503)
+        assert await count_for(late) == 1
