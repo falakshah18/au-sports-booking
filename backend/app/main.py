@@ -155,8 +155,12 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         expose_headers=["X-Request-ID"],
         max_age=600,
     )
-    application.add_middleware(SecurityHeadersMiddleware, docs_path=docs_url)
-    application.add_middleware(AccessLogMiddleware)
+    application.add_middleware(
+        SecurityHeadersMiddleware, docs_path=docs_url, hsts=resolved_config.COOKIE_SECURE
+    )
+    application.add_middleware(
+        AccessLogMiddleware, trusted_proxy_hops=resolved_config.TRUSTED_PROXY_HOPS
+    )
     application.add_middleware(RequestIdMiddleware)
 
     application.include_router(api_router, prefix="/api/v1")

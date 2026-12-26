@@ -375,7 +375,9 @@ describe('Staff Home — "Right now" tiles line up', () => {
     renderHome('super_admin');
     await screen.findByText('Courts in use');
     const list = screen.getByText('Courts in use').closest('ul')!;
-    expect(list).toHaveClass('grid-cols-2', 'sm:grid-cols-4');
+    // By the room the list has in rem (a size container, QA 25 Dec 2026): 37.5rem is a 640 px
+    // screen less its padding, 17rem fits a 320 px phone at normal text; less, one per row.
+    expect(list).toHaveClass('@min-[17rem]:grid-cols-2', '@min-[37.5rem]:grid-cols-4');
     expect(screen.getByText('People booked today').closest('li')).toBeInTheDocument();
   });
 

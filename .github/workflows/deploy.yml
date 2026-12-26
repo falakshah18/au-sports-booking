@@ -4,35 +4,49 @@ name: deploy
 # What it does, the one-time setup and how to roll back: docs/07-operations/ci-cd.md.
 #
 # Trigger: the E2E workflow finished on a push to main. E2E and security have no `paths` filter,
-# so they run for every push; backend, Frontend and backend-soak do (a docs-only push skips them).
-# The `gate` job therefore does not trust the trigger alone: it waits until every workflow that
-# exists for the commit has finished and requires each one to have passed. One failed test, scan
-# or build means no deploy.
+# so they run for every push; backend, Frontend, backend-soak and deploy-tools do (a docs-only
+# push skips them, and its code is what they last tested on an earlier commit). The `gate` job
+# therefore does not trust the trigger alone: for every workflow that runs on pushes to main, it
+# waits for the newest run on the commit, or on the nearest earlier commit for a workflow that
+# skipped it (only if no change since should have started it: a run deleted, or missed while the
+# workflow was turned off, blocks), and requires it to have passed. One failed test, scan or build
+# means no deploy, nor does a push that no secrets scan covered. Only the head of main is ever
+# deployed. The logic is in .github/scripts/deploy-gate.sh (tests:
+# test-deploy-gate.sh).
 #
 # The deploy runs deploy/gcp/deploy.sh, the same script a person runs by hand. It signs in to
 # Google Cloud with Workload Identity Federation (no stored key) and takes its non-secret settings
 # from repository variables. Real secrets stay in Secret Manager.
 
 on:
-  workflow_run:
+  # zizmor flags every workflow_run trigger. This one is safe: it acts only on a successful E2E run
+  # of a push, re-checks that the commit is the head of main, checks it out without credentials
+  # and downloads no artifacts, so a pull request (fork or not) cannot reach the deploy job.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [E2E]
     types: [completed]
     branches: [main]
   # A manual run (Actions tab > deploy > Run workflow) deploys the head of main, after the same
-  # gate unless `skip_gate` is ticked.
+  # gate unless `skip_gate` is ticked. Skipping is for the repository owner and the logins in
+  # .github/scripts/skip-gate-users.txt, needs a reason, and is logged on the run
+  # (.github/scripts/check-skip-gate.sh).
   workflow_dispatch:
     inputs:
       skip_gate:
-        description: "Skip the wait for tests (emergency only: the commit may not have been tested)"
+        description: "Skip the wait for tests (emergency only: the commit may not have been tested). Repository owner or .github/scripts/skip-gate-users.txt only; needs a reason below"
         type: boolean
         default: false
+      skip_gate_reason:
+        description: "Why the tests cannot wait (required with skip_gate: 15 to 200 characters, shown on the run)"
+        type: string
+        required: false
+        default: ""
 
-# Two deploys never overlap and a running deploy is never cancelled: a half-finished deploy
-# (image built, migrations run, api not yet updated) is worse than a late one. A run waiting
-# behind it is replaced by a newer waiting run, which is right: only the newest commit matters.
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
+# No workflow-level concurrency. Each job sets its own: gates of different runs wait side by side
+# (they only read the API), and only the deploy job joins the deploy-production group. So a manual
+# run whose skip request is refused, or a run for a commit that is no longer the head, stops in
+# its gate and never cancels another run's waiting deploy; and a skip run waits only for a deploy
+# that is running, not for another run's gate.
 
 permissions:
   contents: read
@@ -50,15 +64,41 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    # A group of its own per run: gates never wait for, replace or cancel each other.
+    concurrency:
+      group: deploy-gate-${{ github.run_id }}
+      cancel-in-progress: false
     permissions:
-      contents: read
-      actions: read
-      checks: read
-      statuses: read
+      contents: read # the head of main, the commits and pushes before it, the workflow files in it, and the gate scripts
+      actions: read # the push runs on main and their jobs, security's full scans, and the list of workflows
+      checks: read # the check runs of the commit
+      statuses: read # the combined commit status
     outputs:
       deploy: ${{ steps.wait.outputs.deploy }}
       sha: ${{ steps.wait.outputs.sha }}
+      gate_skipped: ${{ steps.wait.outputs.gate_skipped }}
     steps:
+      # The gate scripts and the skip list, from this run's own commit on main (not the tested one).
+      - name: Check out the gate scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # Only for a manual run with skip_gate ticked: who may skip, and the typed reason, are
+      # checked before anything else. A refused request fails the gate, so the deploy job is
+      # skipped and never joins the deploy-production group: it cannot cancel a waiting deploy.
+      - name: Check who asked to skip the gate, and why
+        if: github.event_name == 'workflow_dispatch' && inputs.skip_gate
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          # The person who started (or re-ran) this run, not the one who first started it.
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          SKIP_GATE_REASON: ${{ inputs.skip_gate_reason }}
+        run: bash .github/scripts/check-skip-gate.sh
+
       - name: Wait for every check on the commit to pass
         id: wait
         env:
@@ -69,81 +109,7 @@ jobs:
           SKIP_GATE: ${{ inputs.skip_gate }}
           # For a workflow_run, the commit that was tested; for a manual run, the head of main.
           TESTED_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-        run: |
-          set -euo pipefail
-          sha="$TESTED_SHA"
-
-          if [ "$EVENT" = "workflow_dispatch" ] && [ "$REF" != "refs/heads/main" ]; then
-            echo "::error::Run this workflow from main, not from $REF."
-            exit 1
-          fi
-
-          # Only the newest commit on main is deployed. If main has moved on, that commit's own
-          # run deploys it; deploying this older one would put an older version live.
-          head="$(gh api "repos/$REPO/commits/main" --jq .sha)"
-          if [ "$head" != "$sha" ]; then
-            echo "::notice::$sha is no longer the head of main ($head). Not deploying it."
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-
-          if [ "$SKIP_GATE" = "true" ]; then
-            echo "::warning::Gate skipped by the person who started this run."
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Workflows that run on every push to main. A missing one is not "nothing to check":
-          # it means the commit has not been tested, so the gate keeps waiting and then fails.
-          always_run='["E2E","security"]'
-          ok='["success","skipped","neutral"]'
-          deadline=$((SECONDS + 2400)) # 40 minutes
-          while true; do
-            runs="$(gh api --paginate "repos/$REPO/actions/runs?head_sha=$sha&event=push&per_page=100" \
-              | jq -s '[.[].workflow_runs[] | select(.path != ".github/workflows/deploy.yml")]
-                       | group_by(.name) | map(sort_by(.created_at) | last
-                       | {name, status, conclusion: (.conclusion // "none")})')"
-            checks="$(gh api --paginate "repos/$REPO/commits/$sha/check-runs?per_page=100" \
-              | jq -s '[.[].check_runs[] | select(.name != "gate" and .name != "deploy")
-                       | {name, status, conclusion: (.conclusion // "none")}]')"
-            status_state="$(gh api "repos/$REPO/commits/$sha/status" \
-              --jq 'if .total_count == 0 then "none" else .state end')"
-
-            missing="$(jq -r --argjson need "$always_run" \
-              '($need - map(.name))[]' <<< "$runs")"
-            failed="$(
-              {
-                jq -r --argjson ok "$ok" '.[] | select(.status == "completed" and ((.conclusion as $c | $ok | index($c)) == null)) | "workflow \(.name): \(.conclusion)"' <<< "$runs"
-                jq -r --argjson ok "$ok" '.[] | select(.status == "completed" and ((.conclusion as $c | $ok | index($c)) == null)) | "check \(.name): \(.conclusion)"' <<< "$checks"
-              }
-            )"
-            pending="$(
-              {
-                jq -r '.[] | select(.status != "completed") | "workflow \(.name): \(.status)"' <<< "$runs"
-                jq -r '.[] | select(.status != "completed") | "check \(.name): \(.status)"' <<< "$checks"
-              }
-            )"
-
-            if [ -n "$failed" ] || [ "$status_state" = "failure" ] || [ "$status_state" = "error" ]; then
-              echo "::error::A check failed, so $sha is not deployed:"
-              echo "$failed"
-              echo "commit status: $status_state"
-              exit 1
-            fi
-            if [ -z "$pending" ] && [ -z "$missing" ] && [ "$status_state" != "pending" ]; then
-              echo "Every workflow and check for $sha passed:"
-              jq -r '.[] | "  \(.name): \(.conclusion)"' <<< "$runs"
-              echo "deploy=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::Gave up after 40 minutes. Still waiting for: $pending $missing (commit status: $status_state)"
-              exit 1
-            fi
-            echo "Waiting ($(( (deadline - SECONDS) / 60 )) min left). Pending: ${pending:-none}. Not started: ${missing:-none}."
-            sleep 30
-          done
+        run: bash .github/scripts/deploy-gate.sh wait
 
   deploy:
     name: deploy
@@ -151,13 +117,25 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    # "production" is a GitHub environment: add required reviewers to it in the repository
-    # settings to make every deploy wait for a person's approval.
+    # Two deploys never overlap and a running deploy is never cancelled: a half-finished deploy
+    # (image built, migrations run, api not yet updated) is worse than a late one. GitHub keeps
+    # one waiting job per group, so a newer waiting deploy replaces an older one. Only a gate that
+    # found its commit at the head of main gets here, so the newer one is for the same or a newer
+    # commit. The exception is re-running only this job of an old run: it deploys nothing (and
+    # fails) and can replace the newest commit's waiting deploy (ci-cd.md, Limits: start a
+    # manual run).
+    # The second branch of the group is only a guard: a deploy job that is skipped (gate refused
+    # or stood down) gets a group of its own, so it can never touch deploy-production.
+    concurrency:
+      group: ${{ needs.gate.outputs.deploy == 'true' && 'deploy-production' || format('deploy-not-run-{0}', github.run_id) }}
+      cancel-in-progress: false
+    # "production" is a GitHub environment. Required reviewers on it, with "Prevent self-review"
+    # ticked, make every deploy wait for a second person (docs/07-operations/ci-cd.md, step 2).
     environment:
       name: production
       url: https://sportsbooking-ahduni.web.app
     permissions:
-      contents: read
+      contents: read # the commit, and the head of main
       id-token: write # the Workload Identity Federation token request
     env:
       GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
@@ -179,8 +157,35 @@ jobs:
           ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
 
+      # This job may have waited in deploy-production behind another deploy or for approval, or be
+      # a late "Re-run failed jobs" with the gate's old answer. If main has moved on, it deploys
+      # nothing and fails: a green job here would make GitHub record a successful production
+      # deployment of a commit that was never deployed. The newer commit's own run deploys that
+      # one. It never deploys a commit other than the one its gate checked, so an approval always
+      # covers the commit it shows. Every later step runs only when this says current=true.
+      - name: Check the commit is still the head of main
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: bash .github/scripts/deploy-gate.sh current
+
+      # A skipped gate is checked again for the person who started or re-ran this job (the
+      # reason is the one typed for the run).
+      - name: Check the gate skip again
+        if: steps.head.outputs.current == 'true' && needs.gate.outputs.gate_skipped == 'true'
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          SKIP_GATE_REASON: ${{ inputs.skip_gate_reason }}
+        run: bash .github/scripts/check-skip-gate.sh
+
       # Fail with a clear message instead of a half-empty production.env.
       - name: Check the repository variables are set
+        if: steps.head.outputs.current == 'true'
         run: |
           missing=()
           for name in GOOGLE_CLIENT_ID SUPER_ADMIN_EMAILS SMTP_USERNAME SMTP_FROM \
@@ -195,6 +200,7 @@ jobs:
       # deploy/gcp/production.env is git-ignored; deploy.sh sources it. %q quotes each value so a
       # sender such as AU Sports Booking <address> survives being sourced.
       - name: Write deploy/gcp/production.env from the variables
+        if: steps.head.outputs.current == 'true'
         run: |
           {
             for name in GOOGLE_CLIENT_ID SUPER_ADMIN_EMAILS SUPER_ADMIN_PERSONAL_DOMAINS \
@@ -204,40 +210,57 @@ jobs:
             done
           } > deploy/gcp/production.env
 
+      - if: steps.head.outputs.current == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+
+      - if: steps.head.outputs.current == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # The version and every dependency come from .github/deploy-tools/package-lock.json
+      # (Dependabot keeps it current): npm ci --ignore-scripts, before the sign-in step, so no
+      # install script runs and the credential file does not exist yet. That is not isolation:
+      # this job has id-token: write, so code in any step could request a token, and deploy.sh
+      # runs this CLI (`firebase deploy`) and the frontend's pnpm install and build after the
+      # sign-in. The protection is pinned, lockfile-verified, reviewed code (ci-cd.md, Safeguards).
+      - name: Install the Firebase CLI from the lockfile (install scripts off)
+        if: steps.head.outputs.current == 'true'
+        run: bash .github/scripts/install-deploy-tools.sh
+
       - name: Sign in to Google Cloud (Workload Identity Federation, no key)
+        if: steps.head.outputs.current == 'true'
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ env.WIF_PROVIDER }}
           service_account: ${{ env.DEPLOY_SA }}
 
       # beta: deploy.sh asks `gcloud beta run worker-pools` whether the old worker pool is gone.
-      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - if: steps.head.outputs.current == 'true'
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
           install_components: beta
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: frontend/package.json
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-
-      # Not tracked by Dependabot: raise the version here by hand now and then.
-      - name: Install the Firebase CLI
-        run: npm install --global firebase-tools@16.0.1
-
       - name: Deploy (image, migrations, api, scheduler job, hosting, smoke test)
+        if: steps.head.outputs.current == 'true'
         env:
           CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
         run: ./deploy/gcp/deploy.sh
 
       - name: Summary
+        if: steps.head.outputs.current == 'true'
         env:
           DEPLOYED_SHA: ${{ needs.gate.outputs.sha }}
+          GATE_SKIPPED: ${{ needs.gate.outputs.gate_skipped }}
         run: |
           {
             echo "Deployed $DEPLOYED_SHA to https://sportsbooking-ahduni.web.app"
             echo
+            if [ "$GATE_SKIPPED" = "true" ]; then
+              echo "**The test gate was skipped for this deploy.** Who and why: the gate job's summary."
+              echo
+            fi
             echo "Roll back: docs/07-operations/ci-cd.md#roll-back"
           } >> "$GITHUB_STEP_SUMMARY"

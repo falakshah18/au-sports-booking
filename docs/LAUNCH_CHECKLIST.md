@@ -138,7 +138,7 @@ bash deploy/gcp/deploy.sh
 - [x] Open https://sportsbooking-ahduni.web.app and check that sign-in works.
 - [ ] Send a test email and check that it arrives (not yet confirmed). `deploy.sh` does not do this. Run `python -m app.cli send-test-email <address>` as a one-off Cloud Run job, using the api image, settings and secrets (see `deploy/gcp/README.md`).
 - [ ] Add `PRIVACY_CONTACT_EMAIL` to `deploy/gcp/production.env` before the next deploy (#103, added after the first deploy): `deploy.sh` now stops without it, and the api refuses to start in production without it. *Since 21 Dec 2026 `/privacy` no longer shows it (the notice names the University's own contacts, ADR-019), but the setting is still required.*
-- [x] Run `bash deploy/gcp/deploy.sh --print-forwarded-for` and check that `client_ip` in the api log is your own public IP. If it is not, change `TRUSTED_PROXY_HOPS` in `deploy/gcp/config.env` and deploy again. The rate limiter relies on it.
+- [ ] Run `bash deploy/gcp/deploy.sh --print-forwarded-for` and check that `client_ip` is your own public IP and `edge_ip` a Google address. If `client_ip` is a Google address and `edge_ip` is empty, change `TRUSTED_PROXY_HOPS` in `deploy/gcp/config.env` to the number of `X-Forwarded-For` entries and deploy again. The rate limiter relies on it. *Unticked on 25 Dec 2026: until then the command could not show `client_ip` at all (it asked for `/api/v1/health`, which production does not log), so run it again.*
 
 ## 7. After launch
 

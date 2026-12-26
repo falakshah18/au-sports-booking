@@ -37,12 +37,30 @@ fail() {
 }
 
 if [[ "${1:-}" == "--print-forwarded-for" ]]; then
-  # Reads the api's own access log line for a request sent through Hosting.
-  curl -sS -o /dev/null "${PUBLIC_ORIGIN}/api/v1/health" || true
-  gcloud logging read --project "$PROJECT_ID" --limit 5 --freshness 5m \
-    "resource.type=cloud_run_revision AND resource.labels.service_name=${API_SERVICE} AND httpRequest.requestUrl:\"/api/v1/health\"" \
-    --format 'value(httpRequest.remoteIp, jsonPayload.client_ip)'
-  exit 0
+  # Sends one request through Hosting with its own request ID and prints the api's access log
+  # line for it (BACKEND-8, 25 Dec 2026). GET /api/v1/me without a session is a cheap 401 logged at
+  # INFO; /api/v1/health is logged at DEBUG, which production (LOG_LEVEL=INFO) never writes.
+  # Expected: client_ip is your own public address and edge_ip a Google one (Hosting's). If
+  # client_ip is a Google address and edge_ip is empty, X-Forwarded-For no longer has the two
+  # entries TRUSTED_PROXY_HOPS=2 expects.
+  rid="forwarded-for-check-$(date +%s)-${RANDOM}"
+  # The api echoes the request ID it used; keep ours if Hosting did not pass it on.
+  echoed="$(curl -sS -o /dev/null -D - -H "X-Request-ID: ${rid}" "${PUBLIC_ORIGIN}/api/v1/me" |
+    tr -d '\r' | sed -n 's/^[Xx]-[Rr]equest-[Ii][Dd]: *//p' | head -n 1)" || true
+  [[ "$echoed" =~ ^[A-Za-z0-9._-]{8,64}$ ]] && rid="$echoed"
+  filter="resource.type=cloud_run_revision AND resource.labels.service_name=${API_SERVICE}"
+  filter+=" AND jsonPayload.logger=\"app.access\" AND jsonPayload.request_id=\"${rid}\""
+  printf 'route\tstatus\tclient_ip\tedge_ip\n'
+  for _ in $(seq 1 12); do # Cloud Logging takes a few seconds to show a new line
+    line="$(gcloud logging read --project "$PROJECT_ID" --limit 1 --freshness 10m "$filter" \
+      --format 'value(jsonPayload.route, jsonPayload.status, jsonPayload.client_ip, jsonPayload.edge_ip)')"
+    if [[ -n "$line" ]]; then
+      printf '%s\n' "$line"
+      exit 0
+    fi
+    sleep 5
+  done
+  fail "no api access log line for request ${rid} within a minute"
 fi
 
 ENV_FILE="$HERE/production.env"

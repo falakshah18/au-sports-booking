@@ -23,6 +23,8 @@ ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TZ=Asia/Kolkata
+# Two glibc malloc arenas, not 8 per CPU: repeated photo uploads held 369 MiB, 275 MiB with 2.
+ENV MALLOC_ARENA_MAX=2
 WORKDIR /app
 
 # Debian security fixes published since the base image was built, and no system pip: the app runs
@@ -48,6 +50,9 @@ COPY --chown=app:app alembic.ini ./
 # (docker-compose.yml) as the owner role, before `api` and `worker` start.
 USER app
 EXPOSE 8000
-# --forwarded-allow-ips "*" is acceptable only because the api port is never
-# published in the base compose file: only nginx can reach it.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log"]
+# Safe by default (H-05, 25 Dec 2026): no --forwarded-allow-ips, so Uvicorn trusts proxy headers
+# only from $FORWARDED_ALLOW_IPS, else loopback. Anyone who runs this image directly therefore
+# gets the real socket peer as the client, never an X-Forwarded-For a caller wrote. A deployment
+# behind its own proxy names that proxy (Compose: docker-compose.yml's api command); Cloud Run
+# sets its own command without --proxy-headers (deploy/gcp/deploy.sh).
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--no-access-log"]

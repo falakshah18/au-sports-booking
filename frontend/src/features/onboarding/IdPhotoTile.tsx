@@ -133,8 +133,12 @@ export function IdPhotoTile({
     </p>
   );
 
-  /** Both tiles' caption rows are 44px, so "Front" and "Back" line up in every state. */
-  const captionRow = 'mt-2 flex min-h-11 items-center justify-between gap-2';
+  /**
+   * Both tiles' caption rows are 44px, so "Front" and "Back" line up in every state. They wrap: at
+   * 200% text on a 320 px phone "Back" and "Barcode side" are wider than a half-width tile, and the
+   * page scrolled sideways (QA 25 Dec 2026).
+   */
+  const captionRow = 'mt-2 flex min-h-11 flex-wrap items-center justify-between gap-x-2';
   const caption = (
     <p className={captionRow}>
       <span className="font-semibold text-ink">{SideWord}</span>
