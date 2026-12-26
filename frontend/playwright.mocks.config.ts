@@ -7,7 +7,9 @@ import { defineConfig, devices } from '@playwright/test';
  * (a spec matched by no project never runs; e2e/mocksConfig.test.ts checks):
  * - install-*: the install card on an Android phone (Chromium) and an iPhone (WebKit).
  * - history-*: History's table at tablet widths, Book a court after History, a session that ends.
- * - layout-*: 200% text on 393 and 320 px phones, the room pages keep under toasts.
+ * - layout-*: 200% text on 393 and 320 px phones, the staff phone bar and History's column names
+ *   (also 900 and 1280 px), the room pages keep under toasts (the desktop sign-in page from 1024
+ *   to 1600 px, with classic scrollbars in a desktop Chrome the spec launches itself).
  * - super-admin-native-fields: the browser's own date and time fields; 200% text in WebKit (iPhone
  *   Safari draws them widest), the focus ring on every part in desktop Chromium (a keyboard check:
  *   it skips phone projects).
