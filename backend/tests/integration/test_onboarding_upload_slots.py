@@ -426,7 +426,10 @@ async def test_a_burst_of_uploads_lets_the_slots_in_and_turns_the_rest_away_unre
 
 
 async def test_503_when_every_slot_is_taken_does_not_burn_onboarding_rate_limit(
-    committed_db: CommittedDb, migrated_engine: AsyncEngine, storage: Path
+    committed_db: CommittedDb,
+    migrated_engine: AsyncEngine,
+    storage: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """With RATE_LIMIT_ENABLED=True, a server-busy 503 refunds the student's hit so they keep
     their full 10 uploads/hour budget, while a subsequent 400 bad upload stays counted."""
@@ -466,21 +469,13 @@ async def test_503_when_every_slot_is_taken_does_not_burn_onboarding_rate_limit(
         assert await count_for(late) == 1
 
         # A decode-slot 503 must also refund the hit, leaving the count at 1.
-        async def busy_decode(*_args: object, **_kwargs: object) -> None:
+        async def _busy_submit(*args: Any, **kwargs: Any) -> Any:
             from app.core.errors import ApiError, ErrorCode
 
             raise ApiError(503, ErrorCode.SERVICE_UNAVAILABLE, id_card_images.DECODE_BUSY_MESSAGE)
 
-        orig_process = me.submit_onboarding
-
-        async def _busy_submit(*args: Any, **kwargs: Any) -> Any:
-            await busy_decode()
-
-        me.submit_onboarding = _busy_submit  # type: ignore[assignment]
-        try:
-            async with signed_in(app, rate_config, late) as late_client:
-                decode_503 = await late_client.post(PATH, data={"consent": "true"}, files=photos())
-        finally:
-            me.submit_onboarding = orig_process
+        monkeypatch.setattr(me, "submit_onboarding", _busy_submit)
+        async with signed_in(app, rate_config, late) as late_client:
+            decode_503 = await late_client.post(PATH, data={"consent": "true"}, files=photos())
         assert_told_to_try_again(decode_503)
         assert await count_for(late) == 1
