@@ -39,6 +39,8 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
             name="status",
         ),
         CheckConstraint("start_time < end_time", name="time_order"),
+        # One slot inside one day's opening hours; the overlap queries look back one day only.
+        CheckConstraint("end_time - start_time <= interval '24 hours'", name="at_most_a_day"),
         CheckConstraint(
             "status <> 'CANCELLED_BY_ADMIN' OR cancellation_reason IS NOT NULL",
             name="admin_cancel_has_reason",
@@ -82,6 +84,8 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
         ),
         # Today board and staff roster.
         Index("idx_bookings_venue_date", "venue_id", "booking_date", "status"),
+        # Staff Home numbers: two days, not every booking.
+        Index("idx_bookings_date", "booking_date"),
         # "N students told" per block, and the SET NULL when a block is deleted.
         Index(
             "idx_bookings_cancelled_by_block",
@@ -125,3 +129,7 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
     user: Mapped[User] = relationship()
     venue: Mapped[Venue] = relationship()
     sport: Mapped[Sport] = relationship()
+
+
+# My bookings, newest first. Declared here because it orders by mapped columns.
+Index("idx_bookings_user_start", Booking.user_id, Booking.start_time.desc(), Booking.id.desc())

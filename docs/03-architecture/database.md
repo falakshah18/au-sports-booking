@@ -85,6 +85,9 @@ Writes go through two repository functions that **flush but never commit**, so t
 - `idx_bookings_user_date_sport` on `(user_id, booking_date, sport_id)` where `status = 'CONFIRMED'` — daily quota checks (only `CONFIRMED` bookings count since migration 0025)
 - `idx_bookings_venue_date` on `(venue_id, booking_date, status)` — Today board and roster queries (`CONFIRMED` bookings per court and day)
 - `idx_bookings_cancelled_by_block` on `(cancelled_by_block_id)` where `cancelled_by_block_id IS NOT NULL` — "N students told" per block (block list, staff Home) and the `SET NULL` when a block is deleted
+- `idx_bookings_user_start` on `(user_id, start_time DESC, id DESC)` — a student's own past bookings, newest first (migration `0030`)
+- `idx_bookings_date` on `(booking_date)` — the staff Home numbers, which read two days (migration `0030`)
+- `ck_bookings_at_most_a_day`: `end_time - start_time <= interval '24 hours'` — a booking is one slot inside one day's opening hours. The overlap checks rely on it and look back 24 hours instead of through the court's whole history (migration `0030`). A migration runs while the app serves: `0030` commits each step on its own and builds its indexes `CONCURRENTLY`, so it cannot deadlock with a booking or staff work and a failed run can be repeated
 - The two partial unique indexes above (`CONFIRMED` rows only, leading columns `(venue_id, start_time)`) can also serve the slot grid and the capacity count. Both count the `CONFIRMED` bookings on a court that **overlap** the slot (`start_time < :end AND end_time > :start`, [ADR-008](../05-decisions/ADR-008-shared-capacity-courts.md)), not only those with the same `start_time`, so bookings kept from before a mid-day change of hours or slot length still count
 - `uq_venues_sport_id_name` — `UNIQUE (sport_id, name)` on `venues`: no two courts of one sport share a name (the same name under two sports is fine)
 - `idx_users_status_verified_until` on `(verification_status, verified_until)` — for the daily expiry jobs and the "IDs waiting" count
@@ -93,8 +96,11 @@ Writes go through two repository functions that **flush but never commit**, so t
 - `idx_blocks_recurrence_group` on `(recurrence_group_id)` where `recurrence_group_id IS NOT NULL` — editing or deleting a whole series
 - `idx_audit_logs_created` on `(created_at DESC)` — Activity log, newest first
 - `idx_audit_logs_actor_action` on `(actor_id, action_type)` — Activity log filtered by staff member and action. The Activity log's `q` search uses case-insensitive substring matches over names and stored labels, including labels on another row for the same target; review query plans and add suitable indexes if audit volume makes those searches slow.
+- `idx_audit_logs_target` on `(target_type, target_id)` — the Activity log's target filter and the identity purge (migration `0030`)
+- `idx_audit_logs_details_with_at` on `(id)` where `strpos(details::text, '@') > 0` — the rows that could quote an email, so the identity purge does not read every audit row for every student (migration `0030`)
 - `idx_email_outbox_pending` on `(next_attempt_at)` where `status = 'PENDING'` — the worker's claim query
 - `idx_email_outbox_sent_at` on `(sent_at)` where `status = 'SENT'` — the worker's send-budget counts (sent in the last minute / 24 hours; migration `0010`, #74)
+- `idx_email_outbox_created` on `(created_at DESC, id)` — the email list, newest first (migration `0030`)
 - `email_outbox` CHECKs: `ck_email_outbox_template` (the four templates), `ck_email_outbox_status` (`PENDING` / `SENT` / `FAILED`), `ck_email_outbox_attempts_non_negative` (`attempts >= 0`) and `ck_email_outbox_to_email_lowercase` (`to_email = lower(to_email)`). `audit_logs` has no `CHECK` on `action_type` / `target_type` (see above).
 
 ## Seed Data

@@ -28,6 +28,14 @@ class AuditLog(UUIDPrimaryKey, CreatedAt, Base):
     __table_args__ = (
         # Activity log filtered by staff member and action.
         Index("idx_audit_logs_actor_action", "actor_id", "action_type"),
+        # The Activity log's target filter, and the identity purge's search (migration 0030).
+        Index("idx_audit_logs_target", "target_type", "target_id"),
+        # Only a row with an "@" can quote a student's email (the identity purge).
+        Index(
+            "idx_audit_logs_details_with_at",
+            "id",
+            postgresql_where=text("strpos(details::text, '@') > 0"),
+        ),
         # ck_audit_logs_actor_role_needs_actor (migration 0022): a system action has no role.
         CheckConstraint(
             "actor_role IS NULL OR actor_id IS NOT NULL", name="actor_role_needs_actor"

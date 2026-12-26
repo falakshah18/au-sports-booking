@@ -32,6 +32,7 @@ def test_check_constraint_names() -> None:
         "ck_bookings_player_count_min",
         "ck_bookings_status",
         "ck_bookings_time_order",
+        "ck_bookings_at_most_a_day",
         "ck_bookings_admin_cancel_has_reason",
         "ck_bookings_block_cancel_is_admin_cancel",
         "ck_bookings_cancelled_at_only_when_cancelled",
@@ -67,6 +68,10 @@ def test_indexes() -> None:
         "idx_bookings_venue_date": (
             "CREATE INDEX idx_bookings_venue_date ON bookings (venue_id, booking_date, status)"
         ),
+        "idx_bookings_user_start": (
+            "CREATE INDEX idx_bookings_user_start ON bookings (user_id, start_time DESC, id DESC)"
+        ),
+        "idx_bookings_date": "CREATE INDEX idx_bookings_date ON bookings (booking_date)",
         "idx_bookings_cancelled_by_block": (
             "CREATE INDEX idx_bookings_cancelled_by_block ON bookings (cancelled_by_block_id) "
             "WHERE cancelled_by_block_id IS NOT NULL"
