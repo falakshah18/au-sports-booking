@@ -145,7 +145,7 @@ def test_hostile_or_odd_names_never_crash(sport: str, court: str) -> None:
 def test_pictures_are_kept_in_memory() -> None:
     card = _card("Squash", "Court 2")
     assert render_invite_jpeg(card) is render_invite_jpeg(card)
-    assert render_invite_jpeg.cache_info().maxsize == 64
+    assert render_invite_jpeg.maxsize == 64
 
 
 @pytest.mark.parametrize(
