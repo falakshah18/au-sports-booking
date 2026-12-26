@@ -221,8 +221,14 @@ describe('a guard redirect while the confirm sheet is open', () => {
     await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.me }));
 
     await waitFor(() => expect(window.location.pathname).toBe('/terms'));
-    expect(await screen.findByRole('heading', { level: 1 })).toBeVisible();
+    // Wait for the rules page's own heading: right after the redirect the Book page's heading can
+    // still be on screen and is removed a moment later (a findByRole that grabbed it failed on CI,
+    // 26 Dec 2026).
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Terms and conditions' })).toBeVisible(),
+    );
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(window.location.pathname).toBe('/terms');
+    expect(screen.getByRole('heading', { level: 1, name: 'Terms and conditions' })).toBeVisible();
   });
 });
