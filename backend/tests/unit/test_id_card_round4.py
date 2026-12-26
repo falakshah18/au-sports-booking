@@ -224,11 +224,20 @@ def test_an_srgb_profile_is_used_and_changes_nothing() -> None:
 
 
 def test_a_profile_for_another_colour_space_or_broken_is_ignored() -> None:
+    """Each passes ``_icc_profile_is_cheap`` and then fails in littlecms, each its own way: the
+    photo is read as sRGB, never refused (round 5: the broken one used to stop at the D2B0 rule
+    and never reach littlecms)."""
     plain = process_id_card(_png(), "front").webp
     grey = imaging.icc_profile([(b"wtpt", b"XYZ \0\0\0\0" + b"\0" * 12)], space=b"GRAY")
-    broken = imaging.multi_process_profile(1)[:200]  # its tag table points past the end
-    for profile in (grey, broken):
+    p3 = imaging.display_p3_profile()
+    unsigned = imaging.with_bad_signature(p3)  # will not open: OSError, not PyCMSError
+    red_entry = 132 + 12 * 1 + 4  # rXYZ's offset in the tag table
+    red_past_the_end = p3[:red_entry] + (len(p3) + 64).to_bytes(4, "big") + p3[red_entry + 4 :]
+    for profile in (grey, unsigned, red_past_the_end):
+        assert id_card_images._icc_profile_is_cheap(profile)
         assert process_id_card(_png(profile), "front").webp == plain
+        expected = process_id_card(_jpeg(), "front").webp
+        assert process_id_card(_jpeg(profile), "front").webp == expected
 
 
 def _segment(marker: int, body: bytes) -> bytes:

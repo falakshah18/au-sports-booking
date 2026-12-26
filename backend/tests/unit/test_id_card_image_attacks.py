@@ -373,8 +373,16 @@ def test_a_sixteen_bit_rgb_png_is_accepted() -> None:
 
 
 def test_a_cmyk_jpeg_with_a_broken_icc_profile_is_still_converted() -> None:
-    source = save(_with_mode("CMYK"), "JPEG", icc_profile=b"not really an ICC profile")
-    assert decoded(process_id_card(source, "front")).size == (480, 400)
+    # A real CMYK lookup-table profile littlecms will not open (OSError): it passes the cost
+    # checks, so the photo depends on that error being caught (round 5; 25 junk bytes used to
+    # stop at the length check and never reach littlecms).
+    broken = imaging.with_bad_signature(imaging.lookup_table_profile(9, b"CMYK"))
+    assert id_card_images._icc_profile_is_cheap(broken)
+    source = save(_with_mode("CMYK"), "JPEG", icc_profile=broken)
+    plain = save(_with_mode("CMYK"), "JPEG")
+    result = process_id_card(source, "front")
+    assert decoded(result).size == (480, 400)
+    assert result.webp == process_id_card(plain, "front").webp
 
 
 def test_an_srgb_profile_is_used_then_dropped() -> None:

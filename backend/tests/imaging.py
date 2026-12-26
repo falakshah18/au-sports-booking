@@ -397,6 +397,38 @@ def lookup_table_profile(grid: int, space: bytes = b"RGB ") -> bytes:
     )
 
 
+def lut_a_to_b_profile(
+    grid: int, space: bytes = b"CMYK", *, declared: int | None = None, precision: int = 2
+) -> bytes:
+    """A version 4 profile whose A2B0 is a ``lutAtoBType`` (``mAB ``): identity curves around a
+    lookup table of ``grid`` points a side, Lab output, as v4 print profiles carry one. With
+    ``declared`` the table's header claims that many points a side while the data stays ``grid``
+    sized (round 5: littlecms allocates what the header claims before it reads)."""
+    channels = 4 if space == b"CMYK" else 3
+    points = declared if declared is not None else grid
+    identity = b"curv\0\0\0\0\0\0\0\0"  # a curve of no entries: identity
+    clut = bytes([points] * channels + [0] * (16 - channels)) + bytes([precision, 0, 0, 0])
+    grey = struct.pack(">HHH", 0x8080, 0x8080, 0x8080) if precision == 2 else b"\x80\x80\x80"
+    clut += grey * grid**channels  # every colour to mid grey (v4 Lab: a and b 0 at 0x8080)
+    clut += b"\0" * (-len(clut) % 4)
+    b_curves, a_curves = identity * 3, identity * channels
+    clut_at = 32 + len(b_curves)
+    offsets = (32, 0, 0, clut_at, clut_at + len(clut))  # B curves, matrix, M curves, CLUT, A curves
+    table = b"mAB \0\0\0\0" + bytes([channels, 3, 0, 0]) + struct.pack(">IIIII", *offsets)
+    table += b_curves + clut + a_curves
+    return icc_profile(
+        [(b"A2B0", table), (b"wtpt", _xyz(0.9642, 1.0, 0.8249))],
+        device_class=b"prtr" if space == b"CMYK" else b"scnr",
+        space=space,
+        pcs=b"Lab ",
+    )
+
+
+def with_bad_signature(profile: bytes) -> bytes:
+    """``profile`` with its ``acsp`` file signature spoiled: littlecms will not open it."""
+    return profile[:36] + b"xxxx" + profile[40:]
+
+
 def png_with_empty_chunks(
     data: bytes, kind: bytes, count: int, *, before_pixels: bool = True
 ) -> bytes:

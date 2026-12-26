@@ -4,8 +4,9 @@ Nothing here touches the database or the disk. ``process_id_card`` takes the byt
 and returns a clean WebP made from the decoded **pixels only**: the original bytes, EXIF/GPS, XMP
 and ICC profiles are never carried over, so a malformed or malicious file is neutralised and no
 location data is stored. An embedded colour profile is used to convert the colours to sRGB only
-when it is small and holds no unbounded pipeline (``_icc_profile_is_cheap``, round 4); any other
-is ignored and the photo read as sRGB.
+when it is small, holds no unbounded pipeline and declares no more than it holds
+(``_icc_profile_is_cheap``, rounds 4 and 5); any other, and a PNG profile Pillow cannot read
+(``_png_without_unusable_profile``), is ignored and the photo read as sRGB.
 
 The checks, in order, each failing with ``400 INVALID_ID_CARD_FILE``, a message naming the side and
 ``details={"side": side}`` (so the page marks only that photo):
@@ -104,7 +105,7 @@ from typing import Final, Literal
 import anyio
 import anyio.to_thread
 import pillow_heif
-from PIL import ExifTags, Image, ImageCms, features
+from PIL import ExifTags, Image, ImageCms, PngImagePlugin, features
 
 from app.core.errors import ApiError, ErrorCode
 
@@ -156,7 +157,9 @@ MAX_PNG_ICC_PROFILES: Final = 1
 # The biggest embedded colour profile that is used (26 Dec 2026, round 4); a bigger one is ignored
 # and the photo read as sRGB. Phones and cameras embed matrix profiles of a few KB; print and
 # scanner software writes lookup-table ones, mostly a few hundred KB. A 2 MB lookup-table profile
-# took littlecms no longer than a small one (about 0.2 s on a busy test runner).
+# took littlecms no longer than a small one (about 0.2 s on a busy test runner). A PNG's profile
+# stops at 1 MiB, where Pillow stops inflating it (``PngImagePlugin.MAX_TEXT_CHUNK``): a bigger
+# one is taken out before Pillow reads the PNG (``_png_without_unusable_profile``, round 5).
 MAX_ICC_PROFILE_BYTES: Final = 2 * 1024 * 1024
 # Tags whose profile is ignored (round 4): a v4 float pipeline (``D2Bx`` device to PCS, ``B2Dx``
 # back) holds multiProcessElements, as many stages as the profile likes, and littlecms runs them
@@ -165,8 +168,10 @@ MAX_ICC_PROFILE_BYTES: Final = 2 * 1024 * 1024
 _ICC_COSTLY_TAGS: Final = frozenset(
     {b"D2B0", b"D2B1", b"D2B2", b"D2B3", b"B2D0", b"B2D1", b"B2D2", b"B2D3"}
 )
-# littlecms refuses a profile with more tags than this (its ``MAX_TABLE_TAG``).
+# littlecms refuses a profile with more tags than this (its ``MAX_TABLE_TAG``), and a lookup table
+# with more inputs or outputs than this (``MAX_INPUT_DIMENSIONS``).
 _ICC_MAX_TAGS: Final = 100
+_ICC_MAX_CHANNELS: Final = 15
 # Top-level boxes of a HEIC up to its ``meta`` and ``mdat`` (b-5): walked in Python, 1.7 s for
 # 650,000 empty ones. A phone writes three (``ftyp``, ``meta``, ``mdat``).
 MAX_HEIF_BOXES: Final = 1000
@@ -637,6 +642,41 @@ def _png_is_complete(data: bytes) -> bool:
     return False
 
 
+def _png_profile_pillow_reads(body: bytes) -> bool:
+    """Whether Pillow's PNG reader takes this ``iCCP`` chunk body rather than refusing the whole
+    PNG for it, read exactly as its ``chunk_iCCP`` reads it: compression method 0 after the
+    name, and a profile that inflates to at most ``PngImagePlugin.MAX_TEXT_CHUNK`` (1 MiB). Data
+    that does not inflate is fine: Pillow drops that profile itself."""
+    name_end = body.find(b"\0")
+    if name_end + 1 >= len(body) or body[name_end + 1] != 0:
+        return False
+    inflater = zlib.decompressobj()
+    try:
+        inflater.decompress(body[name_end + 2 :], PngImagePlugin.MAX_TEXT_CHUNK)
+    except zlib.error:
+        return True
+    return not inflater.unconsumed_tail
+
+
+def _png_without_unusable_profile(data: bytes) -> bytes:
+    """``data`` (a PNG ``_png_is_complete`` passed) without its colour profile chunk when Pillow
+    would refuse the whole photo for it (``_png_profile_pillow_reads``; round 5, 26 Dec 2026: a
+    scanner's 1.1 MB profile made the photo unreadable). The profile is then ignored and the
+    photo read as sRGB, like any profile ``_icc_profile_is_cheap`` does not pass; ``data``
+    itself otherwise."""
+    pos = 8
+    while pos + 12 <= len(data):
+        end = pos + 12 + int.from_bytes(data[pos : pos + 4], "big")
+        kind = data[pos + 4 : pos + 8]
+        if kind == b"iCCP" and not _png_profile_pillow_reads(data[pos + 8 : end - 4]):
+            logger.info("Ignored a PNG colour profile Pillow cannot read")
+            return data[:pos] + data[end:]
+        if kind in (b"iCCP", b"IEND"):  # at most one profile (``MAX_PNG_ICC_PROFILES``)
+            return data
+        pos = end
+    return data
+
+
 def _heif_is_complete(data: bytes) -> bool:
     """True when the top-level ISO-BMFF boxes up to ``meta`` and ``mdat`` all fit in the file.
 
@@ -690,12 +730,55 @@ def _structure_is_sound(kind: str, data: bytes, jpeg: _JpegLayout | None) -> boo
     return check is None or check(data)
 
 
+def _icc_tag_holds_what_it_declares(data: bytes) -> bool:
+    """Whether a tag's data (as far as the tag table's size for it) holds every entry its header
+    declares, for the types whose size littlecms takes from the header: a lookup table (``mft1``,
+    ``mft2``, ``mAB ``, ``mBA ``), a curve (``curv``) or a named-colour list (``ncl2``). littlecms
+    allocates and zero-fills that size before it reads the data (round 5, 26 Dec 2026: a 376-byte
+    profile declaring a 97^4-point table cost 513 MiB, over the 400 MiB decode budget, and the
+    photo was accepted). Other types are read within their data. Curves inside an ``mAB `` or
+    ``mBA `` are left to littlecms, which refuses one of over 65,530 entries (128 KB)."""
+    kind = data[:4]
+    inputs, outputs = data[8] if len(data) > 9 else 0, data[9] if len(data) > 9 else 0
+    if kind in (b"mft1", b"mft2", b"mAB ", b"mBA ") and not (
+        0 < inputs <= _ICC_MAX_CHANNELS and 0 < outputs <= _ICC_MAX_CHANNELS
+    ):
+        return False
+    declared: int  # bytes the header says follow (``int ** int`` is typed Any)
+    if kind == b"mft1":
+        grid = data[10] if len(data) > 10 else 0
+        declared = 48 + 256 * inputs + grid**inputs * outputs + 256 * outputs
+    elif kind == b"mft2":
+        grid = data[10] if len(data) > 10 else 0
+        input_entries = int.from_bytes(data[48:50], "big")
+        output_entries = int.from_bytes(data[50:52], "big")
+        declared = 52 + 2 * (input_entries * inputs + grid**inputs * outputs)
+        declared += 2 * output_entries * outputs
+    elif kind in (b"mAB ", b"mBA "):
+        table = int.from_bytes(data[24:28], "big")
+        declared = 32
+        if table:
+            points = math.prod(data[table : table + inputs])  # the points a side multiplied
+            precision = data[table + 16] if len(data) > table + 16 else 0
+            declared = table + 20 + points * outputs * precision
+    elif kind == b"curv":
+        declared = 12 + 2 * int.from_bytes(data[8:12], "big")
+    elif kind == b"ncl2":
+        colours = int.from_bytes(data[12:16], "big")
+        declared = 84 + colours * (38 + 2 * int.from_bytes(data[16:20], "big"))
+    else:
+        return True
+    return declared <= len(data)
+
+
 def _icc_profile_is_cheap(icc: bytes) -> bool:
-    """Whether littlecms may build a transform from this embedded profile in bounded time: at most
-    ``MAX_ICC_PROFILE_BYTES``, a tag table littlecms can read, and no tag of ``_ICC_COSTLY_TAGS``
-    and no multiProcessElements (``mpet``) data under any tag. littlecms reads only the tags this
-    table lists, so every pipeline it can then build has a fixed number of stages, each a matrix,
-    curves or a lookup table no bigger than the profile; a profile that fails is ignored."""
+    """Whether littlecms may build a transform from this embedded profile in bounded time and
+    memory: at most ``MAX_ICC_PROFILE_BYTES``, a tag table littlecms can read, no tag of
+    ``_ICC_COSTLY_TAGS``, no multiProcessElements (``mpet``) data under any tag, and every tag
+    holding the entries its header declares (``_icc_tag_holds_what_it_declares``, round 5).
+    littlecms reads only the tags this table lists, so every pipeline it can then build has a
+    fixed number of stages, each a matrix, curves or a lookup table no bigger than the profile,
+    and allocates little more than the profile's size; a profile that fails is ignored."""
     if not 132 <= len(icc) <= MAX_ICC_PROFILE_BYTES:
         return False
     count = int.from_bytes(icc[128:132], "big")
@@ -703,7 +786,13 @@ def _icc_profile_is_cheap(icc: bytes) -> bool:
         return False
     for start in range(132, 132 + 12 * count, 12):
         offset = int.from_bytes(icc[start + 4 : start + 8], "big")
-        if icc[start : start + 4] in _ICC_COSTLY_TAGS or icc[offset : offset + 4] == b"mpet":
+        size = int.from_bytes(icc[start + 8 : start + 12], "big")
+        data = icc[offset : offset + size]
+        if (
+            icc[start : start + 4] in _ICC_COSTLY_TAGS
+            or data[:4] == b"mpet"
+            or not _icc_tag_holds_what_it_declares(data)
+        ):
             return False
     return True
 
@@ -839,6 +928,9 @@ def process_id_card(data: bytes, side: Side) -> ProcessedImage:
     jpeg = _jpeg_layout(data) if kind == "jpeg" else None
     if not _structure_is_sound(kind, data, jpeg):
         raise _unreadable(side)
+    received = len(data)
+    if kind == "png":
+        data = _png_without_unusable_profile(data)
     image = _open(data, kind, side, jpeg)
     try:
         if jpeg is not None and not jpeg.readable:  # a scan cut short, or too much scan work
@@ -869,7 +961,7 @@ def process_id_card(data: bytes, side: Side) -> ProcessedImage:
         width=clean.width,
         height=clean.height,
         source_format=kind,
-        input_bytes=len(data),
+        input_bytes=received,
     )
 
 
