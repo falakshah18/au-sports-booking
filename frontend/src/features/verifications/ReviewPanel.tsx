@@ -8,6 +8,7 @@ import type { AdminStudent, IdCardSide, RejectionCode } from '@/lib/api/types';
 import { ExpiryLine } from './ExpiryLine';
 import { focusWasLost } from './focus';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
+import { useSeenPhotos } from './photos';
 import { PreviousRejectionNote } from './PreviousRejectionNote';
 import { useUpdateUserStatus } from './queries';
 import { RejectSheet } from './RejectSheet';
@@ -109,6 +110,9 @@ export function ReviewPanel({
   const desktop = layout === 'desktop';
   const name = studentName(student);
   const first = firstName(name);
+  // The images show the photos on file now; Approve and Reject are about the ones first shown.
+  const photosSeen = useSeenPhotos([student]);
+  const seenAt = photosSeen.at(student.id);
 
   /** 409: another approver got there first. Tell the user and open the next student. */
   function handleStale() {
@@ -138,6 +142,7 @@ export function ReviewPanel({
     } else {
       // Stay on this student: the list refetches, so the new photos show here.
       toast.show({ message: getErrorMessage(error), tone: 'danger' });
+      photosSeen.refuse([student.id]);
       if (moveOn) onKeep();
     }
   }
@@ -174,7 +179,7 @@ export function ReviewPanel({
       expected_status: 'PENDING',
       ...(expiry ? { verified_until: expiry } : {}),
       // Photos the student replaced after they were opened come back as 409 too.
-      expected_id_card_uploaded_at: student.id_card_uploaded_at,
+      expected_id_card_uploaded_at: seenAt,
     } as const;
     // Before any await: the mutation starts its request a few microtasks later.
     const sent = keepalive ? updateUserStatus(student.id, input, { keepalive: true }) : undefined;
@@ -315,6 +320,7 @@ export function ReviewPanel({
           reason: message,
           expected_status: 'PENDING',
           allow_reupload: allowReupload,
+          expected_id_card_uploaded_at: seenAt,
         },
       });
       setRejectOpen(false);
@@ -323,6 +329,10 @@ export function ReviewPanel({
     } catch (error) {
       if (isApiError(error, 'INVALID_STATUS_TRANSITION')) {
         handleStale();
+      } else if (isApiError(error, 'ID_PHOTOS_CHANGED')) {
+        // The sheet covers the photos: close it so the new ones can be looked at.
+        setRejectOpen(false);
+        await handlePhotosChanged(error, true);
       } else {
         showError(error);
       }
@@ -390,6 +400,7 @@ export function ReviewPanel({
       {zoomSide && (
         <IdZoomSheet
           userId={student.id}
+          version={student.id_card_uploaded_at}
           name={name}
           detail={student.email}
           initialSide={zoomSide}
@@ -449,6 +460,7 @@ export function ReviewPanel({
             <IdPhoto
               key={side}
               userId={student.id}
+              version={student.id_card_uploaded_at}
               name={name}
               side={side}
               zoomHint="Zoom"
@@ -545,6 +557,7 @@ export function ReviewPanel({
           <IdPhoto
             key={side}
             userId={student.id}
+            version={student.id_card_uploaded_at}
             name={name}
             side={side}
             zoomHint="Zoom"

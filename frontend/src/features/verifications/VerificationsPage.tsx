@@ -115,7 +115,16 @@ export default function VerificationsPage() {
     setPage(Math.max(1, Math.ceil(listQuery.data.total / PAGE_SIZE)));
   }
 
-  const selected = students?.find((s) => s.id === selectedId) ?? students?.[0] ?? null;
+  // A student shown without being picked (the first one) also stays on screen: new photos move
+  // them back in the queue, and the next student slid under the reviewer's pointer.
+  const view = `${filter}:${page}`;
+  const [shown, setShown] = useState<{ id: string; view: string } | null>(null);
+  const stillShown = shown?.view === view ? students?.find((s) => s.id === shown.id) : undefined;
+  const selected =
+    students?.find((s) => s.id === selectedId) ?? stillShown ?? students?.[0] ?? null;
+  if (selected && (shown?.id !== selected.id || shown.view !== view)) {
+    setShown({ id: selected.id, view });
+  }
   const selectedIndex = selected && students ? students.indexOf(selected) : -1;
   const isWaitingView = filter === 'waiting';
 
@@ -126,7 +135,8 @@ export default function VerificationsPage() {
   }
 
   // Only the next student's photos are fetched ahead of time, never the whole queue.
-  usePreloadPhotos(isWaitingView ? students?.[selectedIndex + 1]?.id : null);
+  const upNext = isWaitingView ? students?.[selectedIndex + 1] : undefined;
+  usePreloadPhotos(upNext?.id, upNext?.id_card_uploaded_at);
 
   // A saved end date reorders or removes the student, so the date button that had focus can go.
   // Child effects run first: when that button comes back, it has already taken focus again.
@@ -144,7 +154,6 @@ export default function VerificationsPage() {
   const toast = useToast();
   const ownDecisions = useRef(new Set<string>());
   const notified = useRef<string | null>(null);
-  const view = `${filter}:${page}`;
   const onScreen = useRef<{ id: string; view: string } | null>(null);
   const selectedStudentId = selected?.id ?? null;
   useEffect(() => {

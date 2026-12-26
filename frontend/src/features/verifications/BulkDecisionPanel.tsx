@@ -7,6 +7,7 @@ import { cn } from '@/lib/cn';
 import { formatShortDate } from '@/lib/time';
 import { focusWasLost } from './focus';
 import { IdThumb, IdZoomSheet } from './IdPhoto';
+import { useSeenPhotos } from './photos';
 import { useBulkApprove } from './queries';
 import { studentName, renewalLabel } from './verificationModel';
 
@@ -45,6 +46,8 @@ export function BulkDecisionPanel({
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [problem, setProblem] = useState<string | null>(null);
   const [preview, setPreview] = useState<AdminStudent | null>(null);
+  // What each row showed first, or at the last preview: a tick says "I looked at these".
+  const photosSeen = useSeenPhotos(students);
 
   const chosen = students.filter((s) => selected.has(s.id));
   const count = chosen.length;
@@ -63,11 +66,10 @@ export function BulkDecisionPanel({
 
   // The waiting queue only lists students whose photos are on file, so each has the time of the
   // photos the approver looked at (required by #41).
-  const checkedPhotos = chosen.flatMap((s) =>
-    s.id_card_uploaded_at
-      ? [{ user_id: s.id, expected_id_card_uploaded_at: s.id_card_uploaded_at }]
-      : [],
-  );
+  const checkedPhotos = chosen.flatMap((s) => {
+    const at = photosSeen.at(s.id);
+    return at ? [{ user_id: s.id, expected_id_card_uploaded_at: at }] : [];
+  });
 
   /**
    * Students left out for a reason the approver can act on stay ticked, with a sentence each: new
@@ -94,6 +96,7 @@ export function BulkDecisionPanel({
     }
     setProblem(sentences.join(' '));
     setSelected(new Set([...changed, ...owing]));
+    photosSeen.refuse(changed);
     return true;
   }
 
@@ -182,10 +185,13 @@ export function BulkDecisionPanel({
                 />
                 <span className="sr-only">Select {studentName(student)}</span>
               </label>
-              <IdThumb userId={student.id} />
+              <IdThumb userId={student.id} version={student.id_card_uploaded_at} />
               <button
                 type="button"
-                onClick={() => setPreview(student)}
+                onClick={() => {
+                  photosSeen.look(student);
+                  setPreview(student);
+                }}
                 className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-au px-2 text-left hover:bg-black/5"
               >
                 <span className="min-w-0 flex-1">
@@ -256,6 +262,8 @@ export function BulkDecisionPanel({
       {preview && (
         <IdZoomSheet
           userId={preview.id}
+          // As the list has them now, so photos sent since the preview opened show in it.
+          version={(students.find((s) => s.id === preview.id) ?? preview).id_card_uploaded_at}
           name={studentName(preview)}
           detail={preview.email}
           initialSide="front"

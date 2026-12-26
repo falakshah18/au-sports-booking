@@ -442,14 +442,17 @@ async def reject_locked_student(
     reason_code: RejectionCode | None,
     reason: str | None,
     allow_reupload: bool | None = None,
+    expected_uploaded_at: datetime | None = None,
 ) -> None:
     """Reject a ``PENDING`` student, or stop an ``APPROVED`` / ``EXPIRED`` one's access (#40, #42).
 
     ``student`` must already be locked ``FOR NO KEY UPDATE`` (and re-read). Anyone ``REVOKED`` is
-    refused (``409 INVALID_STATUS_TRANSITION``). A ``PENDING`` student is rejected only once they
-    have sent their details and both photos (``400 INVALID_ONBOARDING``, as approve). The stored
-    message is ``reason`` (already cleaned by the request schema), compulsory for every code and
-    for stopping access alike (decision R1), else ``422 VALIDATION_ERROR``. ``allow_reupload``
+    refused (``409 INVALID_STATUS_TRANSITION``), and when ``expected_uploaded_at`` is given, photos
+    other than the ones the reviewer saw are too (``409 ID_PHOTOS_CHANGED``, as on approve), so
+    none are rejected unseen. A ``PENDING`` student is rejected only once they have sent their
+    details and both photos (``400 INVALID_ONBOARDING``, as approve). The stored message is
+    ``reason`` (already cleaned by the request schema), compulsory for every code and for stopping
+    access alike (decision R1), else ``422 VALIDATION_ERROR``. ``allow_reupload``
     (decision H16) is stored as given, or ``True`` for a rejection and ``False`` for stopping
     access when ``None``. All checks come before any write. Sets the status and the rejection
     columns (photos are kept) and queues the ``VERIFICATION_REVOKED`` email (kind
@@ -468,6 +471,8 @@ async def reject_locked_student(
     message = reason
     current = effective_status(student, today)
     assert_transition(current, VerificationStatus.REVOKED)
+    if expected_uploaded_at is not None and student.id_card_uploaded_at != expected_uploaded_at:
+        raise ApiError(409, ErrorCode.ID_PHOTOS_CHANGED, PHOTOS_CHANGED_MESSAGE)
     revoking = current != VerificationStatus.PENDING
     if not revoking and not student.onboarding_complete:
         # Not in the queue yet: there are no photos to reject (decision of 13 Dec 2026).
@@ -522,6 +527,7 @@ async def reject_student(
     reason: str | None = None,
     expected_status: VerificationStatus | None = None,
     allow_reupload: bool | None = None,
+    expected_id_card_uploaded_at: datetime | None = None,
 ) -> AdminStudent:
     """Reject one waiting student, or revoke an approved one, in one transaction (#40, #42).
 
@@ -544,6 +550,7 @@ async def reject_student(
         reason_code=reason_code,
         reason=reason,
         allow_reupload=allow_reupload,
+        expected_uploaded_at=expected_id_card_uploaded_at,
     )
     try:
         await session.commit()

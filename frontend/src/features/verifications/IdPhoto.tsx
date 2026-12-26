@@ -1,7 +1,6 @@
 import { IdCard, ImageOff, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Button, Segmented, Sheet } from '@/components/ui';
-import { idCardImageUrl } from '@/lib/api/endpoints';
 import type { IdCardSide } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { focusWasLost } from './focus';
@@ -17,6 +16,8 @@ interface IdImageProps {
   userId: string;
   name: string;
   side: IdCardSide;
+  /** The student's `id_card_uploaded_at`, where known: new photos get a new URL and element. */
+  version?: string | null;
   imgClassName: string;
   /** Classes for the skeleton / error box (it must hold the image's place). */
   boxClassName?: string;
@@ -25,7 +26,15 @@ interface IdImageProps {
 }
 
 /** One ID photo: skeleton while loading, "Photo couldn't load. Try again." with a retry button. */
-function IdImage({ userId, name, side, imgClassName, boxClassName, onShape }: IdImageProps) {
+function IdImage({
+  userId,
+  name,
+  side,
+  version,
+  imgClassName,
+  boxClassName,
+  onShape,
+}: IdImageProps) {
   const [state, setState] = useState<{ attempt: number; status: 'loading' | 'loaded' | 'failed' }>({
     attempt: 0,
     status: 'loading',
@@ -81,7 +90,7 @@ function IdImage({ userId, name, side, imgClassName, boxClassName, onShape }: Id
             }}
             // Focusable from code only, for the move above.
             tabIndex={state.attempt > 0 ? -1 : undefined}
-            src={photoSrc(userId, side, state.attempt)}
+            src={photoSrc(userId, side, state.attempt, version)}
             alt={altText(side, name)}
             onLoad={(event) => {
               const { naturalWidth, naturalHeight } = event.currentTarget;
@@ -106,6 +115,8 @@ export interface IdPhotoProps {
   userId: string;
   name: string;
   side: IdCardSide;
+  /** See `photoSrc`. */
+  version?: string | null;
   /** The small button's word ("Zoom"); the side and the name follow it for screen readers. */
   zoomHint: string;
   onZoom: () => void;
@@ -122,12 +133,13 @@ export function IdPhoto({
   userId,
   name,
   side,
+  version,
   zoomHint,
   onZoom,
   caption = true,
   className,
 }: IdPhotoProps) {
-  const photoKey = `${userId}:${side}`;
+  const photoKey = `${userId}:${side}:${version ?? ''}`;
   // Keyed by the photo, so a panel reused for the next student (Today) starts portrait again.
   const [shape, setShape] = useState<{ key: string; landscape: boolean } | null>(null);
   const landscape = shape?.key === photoKey && shape.landscape;
@@ -141,13 +153,15 @@ export function IdPhoto({
           landscape ? 'aspect-[85.6/54]' : 'aspect-[54/85.6]',
         )}
       >
-        {/* Keyed by student and side: a panel that stays open while staff move to the next
-            booker (Today) must never show, or report as failed, the previous student's photo. */}
+        {/* Keyed by student, side and upload: a panel that stays open while staff move to the
+            next booker (Today), or while a student sends new photos, must never show, or report as
+            failed, the previous photo. */}
         <IdImage
           key={photoKey}
           userId={userId}
           name={name}
           side={side}
+          version={version}
           imgClassName="h-full w-full object-contain"
           onShape={(isLandscape) => setShape({ key: photoKey, landscape: isLandscape })}
         />
@@ -173,6 +187,8 @@ export function IdPhoto({
 export interface IdZoomSheetProps {
   userId: string;
   name: string;
+  /** See `photoSrc`. */
+  version?: string | null;
   /** Extra line under the title (for example the email). */
   detail?: string;
   initialSide: IdCardSide;
@@ -180,7 +196,14 @@ export interface IdZoomSheetProps {
 }
 
 /** Big view of both sides with a 2× zoom (pinch-zoom also works on phones). */
-export function IdZoomSheet({ userId, name, detail, initialSide, onClose }: IdZoomSheetProps) {
+export function IdZoomSheet({
+  userId,
+  name,
+  version,
+  detail,
+  initialSide,
+  onClose,
+}: IdZoomSheetProps) {
   const [side, setSide] = useState<IdCardSide>(initialSide);
   const [zoomed, setZoomed] = useState(false);
   return (
@@ -215,10 +238,11 @@ export function IdZoomSheet({ userId, name, detail, initialSide, onClose }: IdZo
           )}
         >
           <IdImage
-            key={`${userId}:${side}`}
+            key={`${userId}:${side}:${version ?? ''}`}
             userId={userId}
             name={name}
             side={side}
+            version={version}
             boxClassName={cn('py-16', !zoomed && 'm-auto')}
             imgClassName={cn('block h-auto max-w-none', zoomed ? 'w-[200%]' : 'm-auto w-full')}
           />
@@ -229,17 +253,21 @@ export function IdZoomSheet({ userId, name, detail, initialSide, onClose }: IdZo
 }
 
 /** Small decorative thumbnail of the card front (bulk approve rows); an icon if it can't load. */
-export function IdThumb({ userId }: { userId: string }) {
-  const [failed, setFailed] = useState(false);
+export function IdThumb({ userId, version }: { userId: string; version?: string | null }) {
+  const src = photoSrc(userId, 'front', 0, version);
+  // Which URL failed: new photos are tried afresh.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const failed = failedSrc === src;
   return (
     <span className="flex h-14 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-line bg-booked text-slate">
       {failed ? (
         <IdCard aria-hidden="true" size={22} strokeWidth={2} />
       ) : (
         <img
-          src={idCardImageUrl(userId, 'front')}
+          key={src}
+          src={src}
           alt=""
-          onError={() => setFailed(true)}
+          onError={() => setFailedSrc(src)}
           // contain: a landscape photo shows whole, not as an unreadable cropped strip.
           className="h-full w-full object-contain"
         />

@@ -240,6 +240,7 @@ export function ManagePanel({ student, today, layout, onDateSaved }: ManagePanel
             <IdPhoto
               key={side}
               userId={student.id}
+              version={student.id_card_uploaded_at}
               name={name}
               side={side}
               zoomHint="Zoom"
@@ -330,6 +331,7 @@ export function ManagePanel({ student, today, layout, onDateSaved }: ManagePanel
       {zoomSide && (
         <IdZoomSheet
           userId={student.id}
+          version={student.id_card_uploaded_at}
           name={name}
           detail={student.email}
           initialSide={zoomSide}

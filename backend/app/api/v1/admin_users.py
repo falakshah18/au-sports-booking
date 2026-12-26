@@ -110,9 +110,10 @@ async def change_student_status(
     photos since ``expected_id_card_uploaded_at``), ``400 INVALID_ONBOARDING`` (details or photos
     missing), ``400 VERIFICATION_EXPIRY_REQUIRED`` (a typed ``verified_until`` before today or
     more than 5 years (60 months) ahead; with no date, today + the renewal period is always used).
-    Reject / stop access: ``422 VALIDATION_ERROR`` (missing or badly sized ``reason``; stopping
-    access always needs one), ``allow_reupload`` (default ``true`` for a rejection, ``false`` for
-    stopping access) decides whether the student may send new photos.
+    Reject / stop access: ``409 ID_PHOTOS_CHANGED`` (as approve), ``422 VALIDATION_ERROR``
+    (missing or badly sized ``reason``; stopping access always needs one), ``allow_reupload``
+    (default ``true`` for a rejection, ``false`` for stopping access) decides whether the student
+    may send new photos.
     """
     response.headers["Cache-Control"] = NO_STORE
     if isinstance(body, ApproveStudentRequest):
@@ -132,6 +133,7 @@ async def change_student_status(
         reason=body.reason,
         expected_status=body.expected_status,
         allow_reupload=body.allow_reupload,
+        expected_id_card_uploaded_at=body.expected_id_card_uploaded_at,
     )
 
 

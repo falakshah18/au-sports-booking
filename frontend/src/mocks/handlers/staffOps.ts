@@ -714,6 +714,14 @@ export const staffOpsHandlers = [
         return invalid('allow_reupload must be true, false or null.');
       }
       if (current === 'REVOKED') return stale();
+      // As on approve: photos re-sent since the reviewer looked are never rejected unseen.
+      if (photosChanged(student, body.expected_id_card_uploaded_at)) {
+        return apiError(
+          409,
+          'ID_PHOTOS_CHANGED',
+          'This student has sent new photos since you opened them. Please look again.',
+        );
+      }
       // Decision of 13 Dec 2026: like approve, reject needs a student who has sent everything.
       if (current === 'PENDING' && !student.onboarding_complete) {
         return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent their photos yet.");

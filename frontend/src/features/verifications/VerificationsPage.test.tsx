@@ -8,7 +8,7 @@ import { mockNow, mockToday } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
-import { addMonths, findUser, toMe } from '@/mocks/rules';
+import { addMonths, findUser, toAdminStudent, toMe } from '@/mocks/rules';
 import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
 import { LATCH_MS } from '@/components/ui/Button';
@@ -264,6 +264,8 @@ describe('ID checks — approve with and without a date', () => {
       expected_status: 'PENDING',
       // H16: ticked by default, so the student may send new photos.
       allow_reupload: true,
+      // The photos the reviewer was shown: new ones since are refused, not rejected.
+      expected_id_card_uploaded_at: toAdminStudent(findUser('u-riya')!).id_card_uploaded_at,
     });
   });
 });

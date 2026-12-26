@@ -112,7 +112,7 @@ column; a rendered card stays under 300 KB and is cached by the Hosting CDN for 
 |---|---|---|---|---|
 | GET | `/admin/users` | `REVIEW_IDS` | `admin_users.list_students` | Students by status, with the waiting-queue numbers. |
 | GET | `/admin/users/{user_id}` | `REVIEW_IDS` | `admin_users.get_student` | One student's record. `404` for staff and unknown ids. |
-| PATCH | `/admin/users/{user_id}/status` | `REVIEW_IDS` | `admin_users.change_student_status` | Approve, reject or revoke a student. Approval names the photos the approver saw. |
+| PATCH | `/admin/users/{user_id}/status` | `REVIEW_IDS` | `admin_users.change_student_status` | Approve, reject or revoke a student. Approval and rejection name the photos the reviewer saw. |
 | PATCH | `/admin/users/{user_id}/verification` | `REVIEW_IDS` | `admin_users.update_verification` | Set or move `verified_until`. |
 | POST | `/admin/users/bulk-approve` | `REVIEW_IDS` | `admin_users.bulk_approve` | Approve several waiting students; each one that fails a check is skipped and reported. |
 | GET | `/admin/users/{user_id}/id-card/{side}` | `REVIEW_IDS` | `admin_id_photos.get_id_card_photo` | Stream one stored photo (`front` or `back`). The view is logged. Every miss is `404`. |
@@ -1470,7 +1470,7 @@ ID checks: the student queue and one student's record (#38), approve (#39), reje
 | `approve_locked_student` | Approve `student`, who must already be locked `FOR NO KEY UPDATE` (and re-read). | ID_PHOTOS_CHANGED, INVALID_ONBOARDING, INVALID_STATUS_TRANSITION | - |
 | `approve_student` | Approve one student in one transaction and return the updated item (#39). | INVALID_STATUS_TRANSITION, NOT_FOUND, mapped | api.v1.admin_users |
 | `bulk_approve_students` | Approve several waiting students in one transaction ("Approve several at once", #41). | mapped | api.v1.admin_users |
-| `reject_locked_student` | Reject a `PENDING` student, or stop an `APPROVED` / `EXPIRED` one's access (#40, #42). | INVALID_ONBOARDING, VALIDATION_ERROR | - |
+| `reject_locked_student` | Reject a `PENDING` student, or stop an `APPROVED` / `EXPIRED` one's access (#40, #42). | ID_PHOTOS_CHANGED, INVALID_ONBOARDING, VALIDATION_ERROR | - |
 | `reject_student` | Reject one waiting student, or revoke an approved one, in one transaction (#40, #42). | INVALID_STATUS_TRANSITION, NOT_FOUND, mapped | api.v1.admin_users |
 | `update_verification` | Set or move `verified_until` (#42). | INVALID_ONBOARDING, INVALID_STATUS_TRANSITION, NOT_FOUND, mapped | api.v1.admin_users |
 
