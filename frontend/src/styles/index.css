@@ -92,18 +92,23 @@
 }
 
 @layer base {
-  /* The app bar at the top of the page: the staff phone bar's real height while it is drawn (it
-     grows with the text, 88 px or more at 200%: StaffLayout's --staff-appbar-height, QA 25 Dec 2026
-     round 2), else 56 px, and from lg the desktop bars, 4rem and the student bar's 1 px rule (it was
-     56 px there too, so with larger text a focused field went under the bar: round 3). In em, not
-     rem: it is used on <html>, where WebKit counts rem at the browser's 16 px whatever the page's
-     text size, and em is that text size. */
+  /* The app bar at the top of the page: its real height while it is drawn, as the layout publishes
+     it (it grows with the text, 88 px or more at 200%): StaffLayout's phone bar,
+     --staff-appbar-height (QA 25 Dec 2026, round 2), or StudentLayout's bar, also on staff
+     booking pages, --student-appbar-height (round 4); one layout is drawn at a time. Else 56 px,
+     and from lg the desktop bars, 4rem and the student bar's 1 px rule (it was 56 px there too, so
+     with larger text a focused field went under the bar: round 3). In em, not rem: it is used on
+     <html>, where WebKit counts rem at the browser's 16 px whatever the page's text size, and em
+     is that text size. */
   :root {
-    --top-bar-height: var(--staff-appbar-height, var(--spacing-appbar));
+    --top-bar-height: var(
+      --staff-appbar-height,
+      var(--student-appbar-height, var(--spacing-appbar))
+    );
   }
   @media (width >= 64rem) {
     :root {
-      --top-bar-height: var(--staff-appbar-height, calc(4em + 1px));
+      --top-bar-height: var(--staff-appbar-height, var(--student-appbar-height, calc(4em + 1px)));
     }
   }
   /* History's column names stick under the bar from md (HistoryPage, data-sticky-head), 2.5rem

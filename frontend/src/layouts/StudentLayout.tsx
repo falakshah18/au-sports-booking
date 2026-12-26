@@ -1,4 +1,5 @@
 import '@fontsource/playfair-display/latin-400.css';
+import { useRef } from 'react';
 import { Link, NavLink, Outlet } from 'react-router';
 import { useSession } from '@/auth/useSession';
 import { Wordmark } from '@/components/brand/Wordmark';
@@ -13,6 +14,7 @@ import {
   STUDENT_DESKTOP_LINKS,
   STUDENT_TABS,
 } from './studentNav';
+import { usePublishedHeight } from './usePublishedHeight';
 
 /**
  * Approved-student shell, also used by staff booking a court for themselves (ADR-017).
@@ -25,6 +27,8 @@ import {
  * never see a link to the staff pages.
  */
 export function StudentLayout() {
+  const barRef = useRef<HTMLElement>(null);
+  usePublishedHeight(barRef, STUDENT_APPBAR_HEIGHT);
   const { me } = useSession();
   const staff = isStaffRole(me?.role);
   const desktopLinks = staff ? STAFF_BOOKING_DESKTOP_LINKS : STUDENT_DESKTOP_LINKS;
@@ -32,7 +36,9 @@ export function StudentLayout() {
   return (
     <SurfaceContext.Provider value="native">
       <div className="student-shell flex min-h-dvh flex-col">
+        {/* Its height is published for the page's scroll padding (STUDENT_APPBAR_HEIGHT). */}
         <header
+          ref={barRef}
           className={cn(
             'sticky top-0 z-30 border-b border-line bg-paper pt-[env(safe-area-inset-top)]',
             // Students on phones: the page itself carries the title (AU Native); staff keep the
@@ -110,3 +116,11 @@ export function StudentLayout() {
     </SurfaceContext.Provider>
   );
 }
+
+/**
+ * The bar's real height, on <html> while it is drawn (staff on every width, students from lg):
+ * taller than 56 px with large text (F-06: 89 px at 200% on a 390 px phone). index.css keeps the
+ * page's scroll padding under it, so keyboard focus never lands under the bar (QA 26 Dec 2026,
+ * round 4: the padding assumed 56 px and a focused control's ring sat under the 89 px bar).
+ */
+export const STUDENT_APPBAR_HEIGHT = '--student-appbar-height';

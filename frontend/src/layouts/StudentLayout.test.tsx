@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeMe, makeSession, renderRoutes } from '@/test/utils';
-import { StudentLayout } from './StudentLayout';
+import { STUDENT_APPBAR_HEIGHT, StudentLayout } from './StudentLayout';
 
 function renderLayout() {
   renderRoutes(
@@ -101,5 +101,42 @@ describe('StudentLayout: room at the bottom (raters, 22 Dec 2026)', () => {
       'pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px),var(--toast-space,0px))]',
     );
     expect(main.className).toContain('lg:pb-[max(4rem,var(--toast-space,0px))]');
+  });
+});
+
+/*
+ * QA 26 Dec 2026, round 4: the bar grows with the text (staff booking a court have it on phones
+ * too: 89 px at 200% text on a 390 px phone), but the page's scroll padding assumed 56 px, so a
+ * control focused just under it was scrolled to 88 px, its focus ring under the bar. The bar now
+ * publishes its real height, as StaffLayout's phone bar does (usePublishedHeight).
+ */
+describe("StudentLayout's bar publishes its height", () => {
+  it('as --student-appbar-height on <html>, and removes it when the layout goes', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return this.tagName === 'HEADER' ? new DOMRect(0, 0, 390, 89) : new DOMRect();
+    });
+    const view = renderRoutes(
+      [
+        {
+          path: '/book',
+          element: <StudentLayout />,
+          children: [{ index: true, element: <p>Book page</p> }],
+        },
+      ],
+      {
+        initialPath: '/book',
+        session: makeSession(
+          makeMe({ role: 'admin', full_name: 'Ravi Kumar', verified_until: null }),
+        ),
+      },
+    );
+    const value = () => document.documentElement.style.getPropertyValue(STUDENT_APPBAR_HEIGHT);
+    expect(STUDENT_APPBAR_HEIGHT).toBe('--student-appbar-height');
+    expect(value()).toBe('89px');
+    view.unmount();
+    expect(value()).toBe('');
+    vi.restoreAllMocks();
   });
 });

@@ -22,6 +22,9 @@ import { expect, test, type Page } from '@playwright/test';
  *   fit beside the mark, so it went on a row of its own and the title on a third);
  * - the New block wizard's bar stayed 56 px at 200% text: "New block" spilled over the top of the
  *   screen and over the progress bar.
+ * Round 4: StudentLayout's bar (staff booking a court have it on phones too) grows with the text
+ * but published no height, so the scroll padding kept 56 px and focus just under the bar left its
+ * ring under it (89 px bar, 88 px padding at 200% text on a 390 px phone).
  * Page scripts are functions with the few browser members they use typed locally: the e2e project
  * has no DOM types.
  */
@@ -55,7 +58,11 @@ interface PageWindow {
   innerHeight: number;
   scrollTo: (x: number, y: number) => void;
   requestAnimationFrame: (callback: () => void) => number;
-  getComputedStyle: (element: unknown) => { fontSize: string; scrollPaddingTop: string };
+  getComputedStyle: (element: unknown) => {
+    fontSize: string;
+    scrollPaddingTop: string;
+    position: string;
+  };
   document: {
     documentElement: PageElement & { style: { fontSize: string } };
     querySelector: (selector: string) => PageElement | null;
@@ -306,8 +313,13 @@ async function focusBackUp(page: Page, selector: string) {
       scrollBy: (x: number, y: number) => void;
     };
     const doc = win.document;
+    // In the tab order only (a grid's cells other than its one tabbable cell are not, nor are
+    // disabled buttons), so Shift+Tab goes from one to the one before it.
     const all = Array.from(doc.querySelectorAll(selector)).filter(
-      (el) => el.getBoundingClientRect().height > 0,
+      (el) =>
+        el.getBoundingClientRect().height > 0 &&
+        (el as unknown as { tabIndex: number }).tabIndex >= 0 &&
+        !(el as unknown as { matches: (s: string) => boolean }).matches(':disabled'),
     );
     // One about two thirds down the list, so there is page above and below it.
     const index = Math.max(1, Math.floor((all.length * 2) / 3));
@@ -319,11 +331,15 @@ async function focusBackUp(page: Page, selector: string) {
     const bar = Array.from(doc.querySelectorAll('header')).find(
       (h) => h.getBoundingClientRect().height > 0 && !h.closest('main'),
     )!;
-    const th = doc.querySelector('main thead th');
-    const cover = Math.max(
-      bar.getBoundingClientRect().bottom,
-      th ? th.getBoundingClientRect().bottom : 0,
-    );
+    // Column names count only while they are stuck under the bar (History's, here; Book a
+    // court's board has its own, further down).
+    const barBottom = bar.getBoundingClientRect().bottom;
+    const head = doc.querySelector('main thead th');
+    const stuck =
+      head &&
+      win.getComputedStyle(head).position === 'sticky' &&
+      Math.abs(head.getBoundingClientRect().top - barBottom) < 2;
+    const cover = stuck ? head.getBoundingClientRect().bottom : barBottom;
     const box = target.getBoundingClientRect();
     win.scrollBy(0, box.top - (cover - box.height / 2));
     from.focus({ preventScroll: true });
@@ -341,12 +357,17 @@ async function focusBackUp(page: Page, selector: string) {
     const bar = Array.from(doc.querySelectorAll('header')).find(
       (h) => h.getBoundingClientRect().height > 0 && !h.closest('main'),
     )!;
-    const th = doc.querySelector('main thead th');
+    const barBottom = bar.getBoundingClientRect().bottom;
+    const head = doc.querySelector('main thead th');
+    const stuck =
+      head &&
+      win.getComputedStyle(head).position === 'sticky' &&
+      Math.abs(head.getBoundingClientRect().top - barBottom) < 2;
     return {
       tag: focused.tagName,
       focused: focused.getBoundingClientRect(),
-      barBottom: bar.getBoundingClientRect().bottom,
-      headBottom: th ? th.getBoundingClientRect().bottom : null,
+      barBottom,
+      headBottom: stuck ? head.getBoundingClientRect().bottom : null,
       innerHeight: win.innerHeight,
     };
   });
@@ -461,4 +482,111 @@ test.describe("the New block wizard's bar at 200% text (a phone)", () => {
       result.progressTop! + 0.5,
     );
   });
+});
+
+/* Round 4: StudentLayout's bar, on every page of the student shell. */
+const STUDENT_SHELL_FOCUS = [
+  // Staff booking a court for themselves keep the bar on phones (it holds their account menu).
+  { name: 'staff booking a court, 200% text on a phone', persona: 'admin', percent: 200 },
+  // Students have it from lg (64rem: 1280 px at 125%).
+  {
+    name: 'a student on a desktop (lg), 125% text',
+    persona: 'student_approved',
+    percent: 125,
+    viewport: { width: 1366, height: 768 },
+  },
+];
+
+test.describe("StudentLayout's bar: keyboard focus, its ring too, never lands under it", () => {
+  for (const visit of STUDENT_SHELL_FOCUS) {
+    test(visit.name, async ({ page }) => {
+      test.skip(!MOCKS, 'Needs a mock persona');
+      if (visit.viewport) await page.setViewportSize(visit.viewport);
+      await open(page, visit.persona, '/book');
+      await expect(page.getByRole('table', { name: /courts and times/ })).toBeVisible({
+        timeout: 60_000,
+      });
+      await textAt(page, visit.percent);
+      const bar = await page.evaluate(() => {
+        const win = globalThis as unknown as PageWindow;
+        const doc = win.document;
+        const header = Array.from(doc.querySelectorAll('header')).find(
+          (h) => h.getBoundingClientRect().height > 0 && !h.closest('main'),
+        )!;
+        const style = win.getComputedStyle(doc.documentElement);
+        return {
+          height: header.getBoundingClientRect().height,
+          rem: parseFloat(style.fontSize),
+          scrollPaddingTop: parseFloat(style.scrollPaddingTop),
+          published: (
+            doc.documentElement as unknown as {
+              style: { getPropertyValue: (n: string) => string };
+            }
+          ).style.getPropertyValue('--student-appbar-height'),
+        };
+      });
+      const at = await focusBackUp(page, 'main button, main a[href]');
+      // The 3 px ring sits 2 px out (index.css): its top is 5 px above the control's.
+      expect(at.focused.top - 5, "the focus ring's top is below the bar").toBeGreaterThanOrEqual(
+        at.barBottom - 0.5,
+      );
+      expect(at.focused.bottom).toBeLessThanOrEqual(at.innerHeight);
+      // The bar's real height, published for the page's scroll padding.
+      expect(parseFloat(bar.published), '--student-appbar-height').toBeCloseTo(bar.height, 0);
+      expect(bar.scrollPaddingTop).toBeGreaterThanOrEqual(bar.height + 0.5 * bar.rem);
+    });
+  }
+});
+
+test("StudentLayout's bar: one bar's height at a time, across layouts and a turned phone", async ({
+  page,
+}) => {
+  test.skip(!MOCKS, 'Needs a mock persona');
+  await open(page, 'admin', '/book');
+  await expect(page.getByRole('table', { name: /courts and times/ })).toBeVisible({
+    timeout: 60_000,
+  });
+  await textAt(page, 200);
+  const heights = () =>
+    page.evaluate(() => {
+      const doc = (globalThis as unknown as PageWindow).document;
+      const style = (
+        doc.documentElement as unknown as { style: { getPropertyValue: (n: string) => string } }
+      ).style;
+      const header = Array.from(doc.querySelectorAll('header')).find(
+        (h) => h.getBoundingClientRect().height > 0 && !h.closest('main'),
+      );
+      return {
+        bar: header ? header.getBoundingClientRect().height : 0,
+        student: parseFloat(style.getPropertyValue('--student-appbar-height')) || 0,
+        staff: parseFloat(style.getPropertyValue('--staff-appbar-height')) || 0,
+      };
+    });
+  let now = await heights();
+  expect(now.student).toBeCloseTo(now.bar, 0);
+  expect(now.staff).toBe(0);
+  // Into the staff shell (its own phone bar) and back, without a page load.
+  await page.getByRole('link', { name: 'Sports office' }).last().click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect.poll(async () => (await heights()).staff).toBeGreaterThan(0);
+  now = await heights();
+  expect(now.staff).toBeCloseTo(now.bar, 0);
+  expect(now.student, 'the student bar took its height with it').toBe(0);
+  // More, then Book a court (its "Your bookings" card).
+  await page.getByRole('link', { name: 'More' }).click();
+  await expect(page).toHaveURL(/\/admin\/more$/);
+  await page.locator('main a[href="/book"]').first().click();
+  await expect(page).toHaveURL(/\/book/);
+  await expect.poll(async () => (await heights()).student).toBeGreaterThan(0);
+  now = await heights();
+  expect(now.student).toBeCloseTo(now.bar, 0);
+  expect(now.staff, 'the staff bar took its height with it').toBe(0);
+  // A turned phone: the bar is as tall, wider; what is published follows it.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect
+    .poll(async () => {
+      const turned = await heights();
+      return Math.abs(turned.student - turned.bar);
+    })
+    .toBeLessThan(0.5);
 });

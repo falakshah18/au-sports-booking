@@ -1,6 +1,6 @@
 import '@fontsource/playfair-display/latin-400.css';
 import { LogOut } from 'lucide-react';
-import { useEffect, useRef, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { can } from '@/auth/permissions';
 import { useSession } from '@/auth/useSession';
@@ -13,6 +13,7 @@ import { cn } from '@/lib/cn';
 import { BottomTabs } from './components/BottomTabs';
 import { UserMenu } from './components/UserMenu';
 import { useRouteHandle } from './routeHandle';
+import { usePublishedHeight } from './usePublishedHeight';
 import {
   BOOKING_NAV,
   MOBILE_TABS,
@@ -220,30 +221,6 @@ export function StaffLayout() {
  * (QA 25 Dec 2026, round 2: the 88 px bar at 200% text covered History's column names).
  */
 export const STAFF_APPBAR_HEIGHT = '--staff-appbar-height';
-
-/** Keeps `name` on <html> at the element's height while it is drawn; removed otherwise. */
-function usePublishedHeight(ref: RefObject<HTMLElement | null>, name: string) {
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const root = document.documentElement;
-    const publish = () => {
-      const height = element.getBoundingClientRect().height;
-      if (height > 0) root.style.setProperty(name, `${height}px`);
-      else root.style.removeProperty(name);
-    };
-    publish();
-    const resizes = typeof ResizeObserver === 'function' ? new ResizeObserver(publish) : null;
-    resizes?.observe(element);
-    // Across lg the bar is hidden or shown (no size of its own to report while hidden).
-    window.addEventListener('resize', publish);
-    return () => {
-      resizes?.disconnect();
-      window.removeEventListener('resize', publish);
-      root.style.removeProperty(name);
-    };
-  }, [ref, name]);
-}
 
 /*
  * The phone bar's title takes a row of its own, under the mark and the role tag, when less than

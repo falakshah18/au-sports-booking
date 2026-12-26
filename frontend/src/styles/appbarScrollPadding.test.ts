@@ -15,7 +15,9 @@ const { readFileSync } = (await import('node:fs')) as {
 const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
 const css = readFileSync(`${cwd}/src/styles/index.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
-const squash = (value: string | undefined) => value?.replace(/\s+/g, ' ').trim();
+// One space between words, none inside brackets (Prettier wraps a long var() over lines).
+const squash = (value: string | undefined) =>
+  value?.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').trim();
 
 /** The text inside `@media <query> { ... }` (null: everything outside any @media block). */
 function inMedia(query: string | null): string {
@@ -52,12 +54,13 @@ function valueOf(text: string, selector: string, property: string): string | und
 }
 
 describe('scroll padding under the app bar', () => {
-  it("follows the staff phone bar's real height, and 56 px where there is none", () => {
+  it("follows the staff phone bar's or the student bar's real height, else 56 px", () => {
     expect(valueOf(inMedia(null), 'html', 'scroll-padding-top')).toBe(
       'calc(var(--top-bar-height) + 1em)',
     );
+    // Round 4: StudentLayout's bar publishes its height too (only one layout is drawn at a time).
     expect(valueOf(inMedia(null), ':root', '--top-bar-height')).toBe(
-      'var(--staff-appbar-height, var(--spacing-appbar))',
+      'var(--staff-appbar-height, var(--student-appbar-height, var(--spacing-appbar)))',
     );
   });
 
@@ -66,7 +69,7 @@ describe('scroll padding under the app bar', () => {
   // its 1 px rule): with larger text a focused field went under the bar.
   it('keeps the desktop bar from lg: 4rem and its 1 px rule', () => {
     expect(valueOf(inMedia('(width >= 64rem)'), ':root', '--top-bar-height')).toBe(
-      'var(--staff-appbar-height, calc(4em + 1px))',
+      'var(--staff-appbar-height, var(--student-appbar-height, calc(4em + 1px)))',
     );
   });
 
