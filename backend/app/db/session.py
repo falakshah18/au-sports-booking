@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from typing import cast
 
 from fastapi import Request
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -19,13 +20,20 @@ def create_engine(url: str, *, pool_size: int = 5, max_overflow: int = 10) -> As
 
     ``hide_parameters=True`` keeps bound values (emails, names, reasons) out of the text of
     database errors, which reach the logs when an unexpected error is logged (logging.md).
+
+    Connections open with ``jit = off``: on a small database, compiling a query can take longer
+    than it saves (database.md).
     """
+    connect_args: dict[str, object] = {}
+    if make_url(url).get_driver_name() == "asyncpg":
+        connect_args["server_settings"] = {"jit": "off"}
     return create_async_engine(
         url,
         pool_pre_ping=True,
         pool_size=pool_size,
         max_overflow=max_overflow,
         hide_parameters=True,
+        connect_args=connect_args,
     )
 
 
