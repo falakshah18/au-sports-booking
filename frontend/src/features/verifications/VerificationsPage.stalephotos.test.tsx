@@ -614,6 +614,15 @@ describe('nothing is decided before the photos have loaded', () => {
     return { ...app, sent: track() };
   }
 
+  it('the keys hint keeps its place under the loading line, so the buttons do not move', async () => {
+    await openHeld();
+    const hint = () => screen.getByText(/A approve \(5 seconds to undo\)/);
+    expect(hint()).toHaveClass('invisible');
+    fireEvent.load(photo('Front'));
+    fireEvent.load(photo('Back'));
+    await waitFor(() => expect(hint()).not.toHaveClass('invisible'));
+  });
+
   it.each([
     ['desktop', 1440],
     ['phone', 390],
@@ -820,6 +829,9 @@ describe('the open student stays open', () => {
     ).toBeInTheDocument();
     expect(heading()).toHaveTextContent('Riya Shah');
     expect(screen.getByRole('alert')).toHaveTextContent('Someone else already checked');
+    // Decided is not "on another page".
+    expect(screen.getByText('No longer waiting')).toBeInTheDocument();
+    expect(screen.queryByText('Now on another page')).not.toBeInTheDocument();
     // Focus was on the panel: it stays there, not on <body> once the buttons go.
     expect(document.activeElement).not.toBe(document.body);
     expect(screen.queryByRole('button', { name: 'Approve ID' })).not.toBeInTheDocument();

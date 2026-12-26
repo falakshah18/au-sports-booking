@@ -4,6 +4,7 @@ import { Avatar, Banner, Button, IconButton, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { getAdminStudent, updateUserStatus } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
+import { cn } from '@/lib/cn';
 import type { AdminStudent, IdCardSide, RejectionCode } from '@/lib/api/types';
 import { ExpiryLine } from './ExpiryLine';
 import { focusWasLost } from './focus';
@@ -450,7 +451,8 @@ export function ReviewPanel({
       ? waitedShort(student.id_card_uploaded_at, nowMs)
       : null;
   const approving = (status.isPending && !rejectOpen) || shortcutWaiting;
-  const position = index === null ? 'Now on another page' : `Student ${index + 1} of ${total}`;
+  const offPage = over ? 'No longer waiting' : 'Now on another page';
+  const position = index === null ? offPage : `Student ${index + 1} of ${total}`;
   const approveClick = () => {
     if (canApprove) void approve();
   };
@@ -658,12 +660,20 @@ export function ReviewPanel({
               Approve ID
             </Button>
           </div>
-          {/* In the keys hint's place, under the buttons, so they stay where they are. */}
-          {blockedLine ?? (
-            <p className="text-sm text-slate [@media(pointer:coarse)]:hidden" aria-hidden="true">
+          {/* One cell for the keys hint and the loading line, always as tall as the taller, so the
+              buttons never move while the photos load. */}
+          <div className="grid text-sm">
+            <p
+              className={cn(
+                'col-start-1 row-start-1 text-slate [@media(pointer:coarse)]:invisible',
+                blockedLine && 'invisible',
+              )}
+              aria-hidden="true"
+            >
               Keys while you're in this panel: A approve (5 seconds to undo) · R reject · → next
             </p>
-          )}
+            {blockedLine && <div className="col-start-1 row-start-1">{blockedLine}</div>}
+          </div>
         </div>
       )}
       {sheets}
