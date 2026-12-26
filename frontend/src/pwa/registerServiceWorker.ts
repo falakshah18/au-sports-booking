@@ -75,7 +75,7 @@ export function createServiceWorkerUpdater(deps: Deps): ServiceWorkerUpdater {
       // Read before register(): by the time WebKit reports the first worker "installed", it may
       // already control the page.
       firstKnown = !!container.controller;
-      let registration: ServiceWorkerRegistration;
+      let registration: ServiceWorkerRegistration | undefined;
       try {
         registration = await container.register('/sw.js', { scope: '/', updateViaCache: 'none' });
       } catch (error) {
@@ -83,6 +83,11 @@ export function createServiceWorkerUpdater(deps: Deps): ServiceWorkerUpdater {
           '[pwa] Could not register the service worker; the app works without it.',
           error,
         );
+        return;
+      }
+      // Browser automation that blocks workers can resolve with nothing instead of rejecting.
+      if (!registration) {
+        console.warn('[pwa] No service worker registration; the app works without it.');
         return;
       }
       // register() can resolve late, with the first worker already in `waiting` or `active`.

@@ -1,4 +1,5 @@
-import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router';
+import { useEffect, useEffectEvent } from 'react';
+import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { FullPageError } from '@/components/FullPageError';
 import { NoAccess } from '@/components/NoAccess';
 import { FullPageSpinner } from '@/components/ui';
@@ -20,10 +21,47 @@ import {
 } from './stage';
 import { useSession } from './useSession';
 
+/** A guard's target: a path, or one worked out from the path (and query) being left. */
+type RedirectTarget = string | ((from: string) => string);
+
+/** "/onboarding/photos?x=1" → "/onboarding/photos" (a pathname never holds a "?"). */
+const pathOnly = (from: string) => from.split('?')[0];
+
+/**
+ * `<Navigate replace>` for the guards, which goes again if its navigation is undone before it
+ * lands (F-01, cross-browser QA 25 Dec 2026). A page the guard swaps for this can unmount with a
+ * sheet open, and the sheet's history entry then comes off with a Back (useCloseOnBack). That
+ * Back interrupted the redirect while the next page's code loaded, and left a blank screen on the
+ * same URL: the session ended on Book a court with the confirm sheet open, and the page never
+ * reached sign-in. While this is on screen the guard still sends the user away, so every Back or
+ * Forward that lands here goes again, to the target for the address the browser is now on.
+ */
+function GuardRedirect({ to }: { to: RedirectTarget }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const target = typeof to === 'function' ? to(location.pathname + location.search) : to;
+  useEffect(() => {
+    void navigate(target, { replace: true });
+  }, [navigate, target]);
+  // popstate comes from the browser's history only, so the browser's address is the one to read
+  // (React's location catches up a render later). Only a Back or Forward onto this same page: one
+  // to another page is that page's business (a public one, or another guard, renders next).
+  const goAgain = useEffectEvent(() => {
+    if (window.location.pathname !== location.pathname) return;
+    const from = window.location.pathname + window.location.search;
+    void navigate(typeof to === 'function' ? to(from) : to, { replace: true });
+  });
+  useEffect(() => {
+    const onPopState = () => goAgain();
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+  return null;
+}
+
 /** Shared handling of the loading / error / signed-out states. Returns null when signed in. */
 function useSessionGate() {
   const session = useSession();
-  const location = useLocation();
   if (session.status === 'loading')
     return { element: <FullPageSpinner label="Loading your account" /> };
   if (session.status === 'error') {
@@ -34,10 +72,7 @@ function useSessionGate() {
   if (!session.me) {
     // Same URL as the session-expired redirect (useSessionEvents): when a 401 clears `me`, both
     // navigate at once, and whichever lands last must keep `next`.
-    const from = location.pathname + location.search;
-    return {
-      element: <Navigate to={loginPathFor(from)} replace />,
-    };
+    return { element: <GuardRedirect to={loginPathFor} /> };
   }
   return { me: session.me };
 }
@@ -74,23 +109,20 @@ export function RequireStudent({
   staffToo = false,
 }: RequireStudentProps) {
   const gate = useSessionGate();
-  const location = useLocation();
   if (!gate.me) return gate.element;
   if (isStaffRole(gate.me.role)) {
-    if (!staffToo || !staffMayBook(gate.me)) return <Navigate to="/admin" replace />;
-    if (!termsGate && staffOwesTerms(gate.me)) {
-      return <Navigate to={termsPath(location.pathname + location.search)} replace />;
-    }
+    if (!staffToo || !staffMayBook(gate.me)) return <GuardRedirect to="/admin" />;
+    if (!termsGate && staffOwesTerms(gate.me)) return <GuardRedirect to={termsPath} />;
     return <Outlet />;
   }
   const stage = studentStage(gate.me);
-  if (!allow.includes(stage)) return <Navigate to={STAGE_HOME[stage]} replace />;
-  if (sendsPhotos && !maySendPhotos(gate.me)) return <Navigate to={STAGE_HOME[stage]} replace />;
+  if (!allow.includes(stage)) return <GuardRedirect to={STAGE_HOME[stage]} />;
+  if (sendsPhotos && !maySendPhotos(gate.me)) return <GuardRedirect to={STAGE_HOME[stage]} />;
   // The rules gate: they come before the photos (every upload, including a renewal) and, for an
   // approved student, when the Super admin publishes new rules.
-  if (!termsGate && owesTerms(gate.me)) return <Navigate to={termsPath()} replace />;
+  if (!termsGate && owesTerms(gate.me)) return <GuardRedirect to={termsPath()} />;
   if (sendsPhotos && mustAcceptBeforePhotos(gate.me)) {
-    return <Navigate to={termsPath(location.pathname)} replace />;
+    return <GuardRedirect to={(from) => termsPath(pathOnly(from))} />;
   }
   return <Outlet />;
 }
@@ -107,7 +139,7 @@ export function RequireStaff({ permission }: RequireStaffProps) {
   const gate = useSessionGate();
   if (!gate.me) return gate.element;
   const { me } = gate;
-  if (!isStaffRole(me.role)) return <Navigate to={homePathFor(me)} replace />;
+  if (!isStaffRole(me.role)) return <GuardRedirect to={homePathFor(me)} />;
   if (permission && !can(me, permission)) return <NoAccess />;
   return <Outlet />;
 }
@@ -124,7 +156,7 @@ export function RedirectIfSignedIn() {
   const next = params.get('next');
   if (session.status === 'loading') return <FullPageSpinner />;
   if (session.me) {
-    return <Navigate to={safeNextPath(next) ?? homePathFor(session.me)} replace />;
+    return <GuardRedirect to={safeNextPath(next) ?? homePathFor(session.me)} />;
   }
   return <Outlet />;
 }
@@ -133,5 +165,5 @@ export function RedirectIfSignedIn() {
 export function RootRedirect() {
   const gate = useSessionGate();
   if (!gate.me) return gate.element;
-  return <Navigate to={homePathFor(gate.me)} replace />;
+  return <GuardRedirect to={homePathFor(gate.me)} />;
 }

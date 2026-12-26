@@ -18,7 +18,11 @@ import {
  * visitor has engaged with the page, so this test launches its own Chromium with
  * --bypass-app-banner-engagement-checks (a real visitor gets it after a tap and ~30 s).
  * WebKit (every iOS browser): no install API exists, so the page must carry the iOS meta and icon,
- * and (owner requirement, NakNav pattern) show Add-to-Home-Screen steps.
+ * and (owner requirement, NakNav pattern) show Add-to-Home-Screen steps (pages.spec.ts).
+ *
+ * Runs on desktop Chrome and iPhone 15 Pro only (playwright.live.config.ts): Chrome's verdict is the
+ * same for every Chromium device, and its own profile installs the service worker (about 40
+ * requests to production), so once is enough.
  */
 const login = PUBLIC_PAGES[0];
 
@@ -148,24 +152,7 @@ test('iOS: home-screen icon, title and full-screen meta are present', async ({
   );
 });
 
-test('iOS: the sign-in page explains how to add the app to the Home Screen (owner requirement)', async ({
-  page,
-  browserName,
-}, testInfo) => {
-  test.skip(
-    browserName !== 'webkit' || !testInfo.project.use.isMobile,
-    'iPhone/iPad projects only',
-  );
-  test.skip(
-    testInfo.project.name !== 'iphone-15-pro',
-    'one iPhone is enough for a missing-feature check',
-  );
-  await openPage(page, login);
-  // The popup itself, with its one line of steps (e2e/install-popup.spec.ts checks the same). The
-  // footer's "Install the app" button is on the page either way, so text alone proves nothing: a
-  // popup that never opens, or opens hidden or empty, must fail here. It waits about 4 s first.
-  const popup = page.getByRole('dialog', { name: 'Install the app' });
-  await expect(popup, 'the iOS install popup opens by itself').toBeVisible({ timeout: 15_000 });
-  await expect(popup.getByText('Tap Share, then Add to Home Screen.')).toBeVisible();
-  await page.screenshot({ path: artefact(testInfo, 'login.ios-install-hint.png') });
-});
+// The iOS card itself (owner requirement, NakNav pattern: it opens by itself with one line of
+// steps), and the Chrome card, are checked on every device in pages.spec.ts (checkInstallCard), from
+// the same sign-in page load as the layout checks: never over the Google button (LB-1), no focus by
+// itself, the X and Escape close it.

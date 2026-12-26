@@ -14,7 +14,6 @@ the same PostgreSQL as the bookings, so a request that cannot count could not bo
 """
 
 import hashlib
-import ipaddress
 import logging
 import random
 import uuid
@@ -30,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_config, get_session
 from app.auth.dependencies import NO_STORE, get_current_user
+from app.core.client_ip import forwarded_entries, trusted_client_ip
 from app.core.config import AppConfig
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import now_utc
@@ -102,30 +102,23 @@ def email_key(email: str) -> str:
 
 
 def client_ip(request: Request, config: AppConfig) -> str:
-    """The client address used as a rate-limit key.
+    """The client address used as a rate-limit key (and logged; ``app.core.client_ip``).
 
     ``TRUSTED_PROXY_HOPS=0`` (nginx, Docker Compose): the socket peer, which is the real client
     (Uvicorn ``--proxy-headers``; nginx overwrites ``X-Forwarded-For`` and is the only thing
-    that can reach the api port). ``n > 0`` (Firebase Hosting to Cloud Run, #296): the n-th
-    ``X-Forwarded-For`` entry from the right, which a trusted proxy wrote; entries left of it are
-    the client's own and never used. A header with too few entries, or an entry that is not a
-    plain IP address, falls back to the socket peer.
+    that can reach the api port). ``n > 0`` (Firebase Hosting to Cloud Run, #296): with exactly
+    ``n`` entries (the request came through every trusted proxy) the left-most; with any other
+    count (a direct call to ``run.app``) the right-most, which Cloud Run's front end wrote. An
+    entry that is not a plain IP address is never used.
+
+    Every key is one client's address: there is deliberately no counter shared by everyone behind
+    Hosting (Hosting's egress address), which a handful of addresses could fill to lock every
+    user out. The cost is the residual in ``app.core.client_ip``: a direct caller who writes
+    exactly one entry still picks its key.
     """
-    peer = request.client.host if request.client else "unknown"
-    hops = config.TRUSTED_PROXY_HOPS
-    if hops == 0:
-        return peer
-    entries = [
-        part.strip()
-        for value in request.headers.getlist("x-forwarded-for")
-        for part in value.split(",")
-    ]
-    if len(entries) < hops:
-        return peer
-    try:
-        return ipaddress.ip_address(entries[-hops]).compressed
-    except ValueError:
-        return peer
+    peer = request.client.host if request.client else None
+    entries = forwarded_entries(request.headers.getlist("x-forwarded-for"))
+    return trusted_client_ip(entries, peer, config.TRUSTED_PROXY_HOPS) or "unknown"
 
 
 async def enforce(

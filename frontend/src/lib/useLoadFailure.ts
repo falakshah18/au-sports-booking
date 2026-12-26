@@ -14,7 +14,10 @@ export interface FailingQuery {
   isPlaceholderData?: boolean;
   /** When it last failed: a failure after the last failed Try again is not "still". */
   errorUpdatedAt?: number;
-  /** Try again runs it. Left out only where there is no Try again (a failed clash check). */
+  /**
+   * Try again runs it. Every TanStack query has one; without it (a plain object in a test) Try
+   * again sends nothing and answers null.
+   */
   refetch?: () => Promise<RetryResult>;
 }
 

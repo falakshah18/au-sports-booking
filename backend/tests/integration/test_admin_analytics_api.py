@@ -405,8 +405,8 @@ async def test_player_counts_and_csv_xlsx_exports(
     )
     assert csv_resp.status_code == 200
     assert csv_resp.headers["content-type"].startswith("text/csv")
-    assert (
-        "au-sports-usage-stats_2026-11-01_2026-11-30.csv" in csv_resp.headers["content-disposition"]
+    assert csv_resp.headers["content-disposition"] == (
+        'attachment; filename="ahmedabad-university-sports-usage-stats_2026-11-01_2026-11-30.csv"'
     )
     assert "Total people" in csv_resp.text and "Badminton" in csv_resp.text
 
@@ -415,7 +415,6 @@ async def test_player_counts_and_csv_xlsx_exports(
     )
     assert xlsx_resp.status_code == 200
     assert "spreadsheetml.sheet" in xlsx_resp.headers["content-type"]
-    assert (
-        "au-sports-usage-stats_2026-11-01_2026-11-30.xlsx"
-        in xlsx_resp.headers["content-disposition"]
+    assert xlsx_resp.headers["content-disposition"] == (
+        'attachment; filename="ahmedabad-university-sports-usage-stats_2026-11-01_2026-11-30.xlsx"'
     )

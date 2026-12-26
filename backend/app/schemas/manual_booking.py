@@ -21,7 +21,7 @@ class ManualBookingCreate(BaseModel):
     court is ``404 NOT_FOUND``. ``bypass_quota`` skips the student's daily quota and nothing
     else; it is a JSON boolean only (``1``, ``"true"`` and ``null`` are ``422``), because
     skipping a limit is never a thing to guess. ``companions`` is required, like a self-service
-    booking, and is any non-negative count whose ``1 + companions`` fits the integer column.
+    booking: a whole number from 0 to ``MAX_COMPANIONS`` (50), the same for every sport.
     """
 
     model_config = ConfigDict(extra="forbid")

@@ -16,9 +16,11 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Button, VisuallyHidden } from '@/components/ui';
 import { focusMainContent } from '@/components/ui/useFocusTrap';
 import { cn } from '@/lib/cn';
+import { coversKeepClear, KEEP_CLEAR_ATTRIBUTE } from './keepClear';
 import type { InstallGuide } from './platform';
 
 export interface InstallSheetPanelProps {
@@ -32,6 +34,15 @@ export interface InstallSheetPanelProps {
    * out. Shown by itself it takes no focus.
    */
   takeFocus?: boolean;
+  /**
+   * Shown by itself: called when the card, where it sits, would cover the page's primary action
+   * (keepClear.ts: the sign-in button), so the popup steps aside. Checked as the card appears and
+   * whenever the card, that action or the window changes size (turning the phone, larger text),
+   * before anything is painted. Left out when the card was asked for: then it stays.
+   */
+  onCovers?: () => void;
+  /** Called once the card has really appeared (it did not step aside as it came up). */
+  onShown?: () => void;
 }
 
 /**
@@ -145,27 +156,68 @@ const INSTRUCTIONS: Record<InstallGuide, { line: ReactNode; hint?: ReactNode }> 
  * Tells the page how much room to keep free at its bottom while the card shows: the card's
  * height, its gap to the bottom edge and a 12px gap above it, as `--install-card-space` on <html>
  * (the sign-in page and the student and staff layouts pad by it). Layout sizes only, so the
- * slide-in does not change it; measured again when the card or the window changes size.
+ * slide-in does not change it; measured again when the card, the page's primary action (or the
+ * boxes around it) or the window changes size, and when a primary action turns up after the card
+ * (the sign-in page can render after the card, behind a slow sign-in check: FRONTEND-0).
+ * `onMeasured` gets where that room starts, from the top of the screen, each time, and whether
+ * the check came from the browser (an observer or `resize`) rather than from React's commit.
  */
-function useReservedSpace(card: RefObject<HTMLElement | null>) {
+function useReservedSpace(
+  card: RefObject<HTMLElement | null>,
+  onMeasured: (clearAbove: number, fromBrowser: boolean) => void,
+) {
+  const measured = useEffectEvent(onMeasured);
   useLayoutEffect(() => {
     const element = card.current;
     if (!element) return;
     const root = document.documentElement;
-    const measure = () => {
+    const measure = (fromBrowser: boolean) => {
       const bottom = Number.parseFloat(getComputedStyle(element).bottom) || 0;
-      root.style.setProperty(
-        INSTALL_CARD_SPACE,
-        `${Math.ceil(element.offsetHeight + bottom + GAP_ABOVE_PX)}px`,
-      );
+      const space = Math.ceil(element.offsetHeight + bottom + GAP_ABOVE_PX);
+      root.style.setProperty(INSTALL_CARD_SPACE, `${space}px`);
+      measured(window.innerHeight - space, fromBrowser);
     };
-    measure();
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
-    observer?.observe(element);
-    window.addEventListener('resize', measure);
+    const remeasure = () => measure(true);
+    const resizes = typeof ResizeObserver === 'function' ? new ResizeObserver(remeasure) : null;
+    resizes?.observe(element);
+    // The primary action moves when it, or text above it, changes size (fonts, larger text): watch
+    // it and every box around it. Returns whether it found one it was not watching yet.
+    const watched = new Set<Element>();
+    const watchActions = () => {
+      let found = false;
+      for (const action of document.querySelectorAll(`[${KEEP_CLEAR_ATTRIBUTE}]`)) {
+        for (let box: Element | null = action; box && box !== document.body;) {
+          if (!watched.has(box)) {
+            watched.add(box);
+            resizes?.observe(box);
+            found = true;
+          }
+          box = box.parentElement;
+        }
+      }
+      return found;
+    };
+    watchActions();
+    measure(false);
+    // A primary action that turns up later (added, or marked): measured at once. MutationObserver
+    // callbacks run as microtasks, before the browser paints.
+    const additions =
+      typeof MutationObserver === 'function'
+        ? new MutationObserver(() => {
+            if (watchActions()) remeasure();
+          })
+        : null;
+    additions?.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [KEEP_CLEAR_ATTRIBUTE],
+    });
+    window.addEventListener('resize', remeasure);
     return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', measure);
+      resizes?.disconnect();
+      additions?.disconnect();
+      window.removeEventListener('resize', remeasure);
       root.style.removeProperty(INSTALL_CARD_SPACE);
     };
   }, [card]);
@@ -180,6 +232,9 @@ function useReservedSpace(card: RefObject<HTMLElement | null>) {
  * round close X; no app icon. 28px corners, a hairline border and a soft shadow, so the white card
  * reads on the dark sign-in photo and on the light pages alike.
  *
+ * Shown by itself it never covers the page's primary action (the sign-in button, LB-1): where it
+ * would (a phone on its side, very large text), it steps aside before it is painted (`onCovers`).
+ *
  * A non-modal dialog that blocks nothing: shown by itself it takes no focus; asked for from the
  * sign-in footer it does (`takeFocus`), so a screen reader reads it out (review of #354). Escape
  * closes it like the X; if focus was inside, it goes back to where it came from (the footer's
@@ -192,12 +247,32 @@ export default function InstallSheetPanel({
   onInstall,
   onClose,
   takeFocus = false,
+  onCovers,
+  onShown,
 }: InstallSheetPanelProps) {
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const dismiss = useEffectEvent(onClose);
-  useReservedSpace(panelRef);
+  // Shown by itself it never covers the page's primary action (LB-1): measured before the first
+  // paint, so a card that would is never seen at all.
+  const steppedAside = useRef(false);
+  useReservedSpace(panelRef, (clearAbove, fromBrowser) => {
+    const panel = panelRef.current;
+    if (!onCovers || steppedAside.current || !panel || !coversKeepClear(panel, clearAbove)) return;
+    steppedAside.current = true;
+    // From React's commit (as the card appears) the update is already applied before paint. From
+    // the browser (turning the phone, larger text, a button that turns up later) a plain update
+    // would wait for a later task, after a frame painted with the card over the button
+    // (FRONTEND-2): flushSync applies it now, inside the event or observer callback, which the
+    // browser runs before it paints.
+    if (fromBrowser) flushSync(onCovers);
+    else onCovers();
+  });
+  const shown = useEffectEvent(() => {
+    if (!steppedAside.current) onShown?.();
+  });
+  useEffect(() => shown(), []);
 
   // Where focus came into the card from (the footer's "Install the app", a Tab from the page): it
   // goes back there when the card closes.

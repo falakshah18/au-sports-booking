@@ -1,5 +1,5 @@
 import { isApiError } from '@/lib/api/client';
-import { getErrorMessage } from '@/lib/api/errors';
+import { getErrorMessage, messageForCode } from '@/lib/api/errors';
 import type { IdCardSide } from '@/lib/api/types';
 import { TOO_BIG_MESSAGE } from './imagePipeline';
 
@@ -43,6 +43,15 @@ export function mapSubmitError(error: unknown): SubmitFailure {
   }
   if (isApiError(error, 'INVALID_ONBOARDING')) {
     return { kind: 'other', message: error.message || getErrorMessage(error) };
+  }
+  // The API's own 503 (25 Dec 2026): every upload slot of the instance is taken, or the photo
+  // check stayed busy past its wait. Its sentence says what to do, so no reference is added. A 503
+  // the API did not write (Cloud Run or a proxy: no envelope, so the client put in its fallback
+  // sentence) or a blank one keeps the shared copy and its reference, as on every other page.
+  if (isApiError(error, 'SERVICE_UNAVAILABLE')) {
+    const message = error.message.trim();
+    const fromApi = message !== '' && message !== messageForCode('UNKNOWN_ERROR');
+    return { kind: 'other', message: fromApi ? message : getErrorMessage(error) };
   }
   if (isApiError(error, 'TIMEOUT') || isApiError(error, 'NETWORK_ERROR')) {
     return { kind: 'connection', message: CONNECTION_MESSAGE };

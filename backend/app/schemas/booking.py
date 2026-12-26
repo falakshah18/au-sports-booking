@@ -22,12 +22,15 @@ INT4_MIN: Final = -(2**31)
 INT4_MAX: Final = 2**31 - 1
 """The range of a PostgreSQL ``integer`` (``venues.id``): an id outside it names no court."""
 
-MAX_COMPANIONS: Final = INT4_MAX - 1
-"""The largest companion count whose party size (``1 + companions``) still fits the
-``bookings.player_count`` integer column.
+MAX_COMPANIONS: Final = 50
+"""The most people a booking records as coming with the booker (``player_count`` 1 to 51).
 
-This is a storage limit, not a sport rule: every non-negative count up to it is accepted. A
-count at ``INT4_MAX`` would make ``player_count`` overflow PostgreSQL's ``integer``.
+Proposed owner decision (F-09, cross-browser QA 25 Dec 2026): any count up to 2,147,483,646
+(the ``integer`` column's bound) was accepted, so Today, History and the usage stats could
+record a party of two billion. Neither courts nor sports carry a people capacity
+(``venues.capacity`` is bookings per slot, 1 for every court), so this one cap covers every
+sport: more than two full football sides with substitutes on the one ground. The client caps
+the box at the same number (``MAX_COMPANIONS`` in ``frontend/src/lib/api/types.ts``).
 """
 
 
@@ -105,8 +108,8 @@ class BookingCreate(BaseModel):
     offset; a naive one is rejected rather than guessed. ``venue_id`` must fit the ``integer``
     column, so an out-of-range id is a ``422`` instead of a database error; an id in range that
     names no court is still ``404 NOT_FOUND`` (the same bounds as ``GET /slots``' ``sport_id``).
-    ``companions`` is required and may be any non-negative count that keeps ``1 + companions``
-    inside the ``player_count`` integer column; it is never judged against the sport.
+    ``companions`` is required: a whole number from 0 to ``MAX_COMPANIONS`` (50), the same for
+    every sport.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -120,8 +123,7 @@ class BookingCreate(BaseModel):
     longitude: Annotated[float | None, Field(ge=-180, le=180, allow_inf_nan=False)] = None
     accuracy_m: Annotated[float | None, Field(ge=0, le=1_000_000, allow_inf_nan=False)] = None
     # How many people are coming with the booker; total party size = 1 + companions. Required:
-    # every booking records a headcount. There is no sport-specific cap; the only bound keeps
-    # 1 + companions inside PostgreSQL's integer range.
+    # every booking records a headcount. One cap for every sport (MAX_COMPANIONS, 50).
     companions: Annotated[int, Field(strict=True, ge=0, le=MAX_COMPANIONS)]
 
 
