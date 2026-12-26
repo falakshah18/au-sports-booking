@@ -88,8 +88,10 @@ Revert the file (`git checkout deploy/nginx/nginx.conf`) and rebuild nginx right
 `backend/tests/unit/test_nginx_rate_limits.py` fails while the exemption is in the repository.
 
 Thresholds (k6 exits non-zero when breached): `p(95)<500` for every tagged endpoint (and the
-static file), zero 5xx, zero 429, every check true. `201` and `409` are expected for
-`POST /bookings`.
+static file), zero 5xx, zero 429, every check true, and at least one booking made. `201` and
+`409` are expected for `POST /bookings`. A run that books nothing fails: it started after the
+target slots, or the courts were still full from an earlier run (clean up first, section 5). A
+run started late in the day can still pass with only some slots left, so keep to the times above.
 
 `handleSummary` writes `loadtest/results/summary.json` and `results/counters.json` (201s, successful
 cancels, `expected_confirmed`, 409/429/5xx counts). Both are git-ignored.
