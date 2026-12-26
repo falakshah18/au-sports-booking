@@ -27,9 +27,10 @@ describe('StaffLayout — short screens are a phone rule', () => {
     renderShell();
     const classes = document.getElementById('main')!.className.split(/\s+/);
     expect(classes).toContain(
-      'max-lg:[@media(max-height:500px)]:pb-[max(2rem,var(--install-card-space,0px))]',
+      'max-lg:[@media(max-height:500px)]:pb-[max(2rem,var(--install-card-space,0px),var(--toast-space,0px))]',
     );
-    expect(classes).toContain('lg:pb-16');
+    // The desktop's 4rem, or a toast's space while one shows (F-10).
+    expect(classes).toContain('lg:pb-[max(4rem,var(--toast-space,0px))]');
     expect(classes.filter((c) => c.startsWith('[@media(max-height:500px)]:'))).toEqual([]);
   });
 });

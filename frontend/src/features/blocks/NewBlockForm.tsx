@@ -81,6 +81,7 @@ export function NewBlockForm({ sports, rules, venueName, onClose, store }: NewBl
         preview={block.preview}
         loading={block.previewLoading}
         error={block.previewError}
+        retry={block.checkRetry}
         variant="panel"
         venueName={venueName}
       />

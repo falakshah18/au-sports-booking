@@ -243,6 +243,11 @@ export const routes: RouteObject[] = [
         path: 'admin',
         element: <RequireStaff />,
         children: [
+          // Earlier addresses of pages that moved (pages.md §3), behind the same staff check: a
+          // bookmark or an old email link opens the page that replaced it (QA 25 Dec 2026, F-10).
+          { path: 'live', element: <Navigate to="/admin/today" replace /> },
+          { path: 'analytics', element: <Navigate to="/admin/history" replace /> },
+          { path: 'audit-logs', element: <Navigate to="/admin/audit" replace /> },
           {
             element: <StaffLayout />,
             children: [

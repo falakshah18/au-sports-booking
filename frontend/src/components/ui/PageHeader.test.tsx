@@ -16,6 +16,13 @@ describe('PageHeader (AU Native, 21 Dec)', () => {
     expect(h1.className).not.toMatch(/text-au-red|font-bold|font-semibold|uppercase/);
   });
 
+  // A long word in the title (a court or sport name) wrapped nowhere at 200% text on a 320 px
+  // phone, so the page scrolled sideways (QA 25 Dec 2026).
+  it('lets a long title word wrap instead of widening the page', () => {
+    renderHeader({ title: 'Supercalifragilisticexpialidocious' });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('wrap-anywhere');
+  });
+
   it('shows the subtitle and the eyebrow line in slate', () => {
     renderHeader({
       title: 'Today',

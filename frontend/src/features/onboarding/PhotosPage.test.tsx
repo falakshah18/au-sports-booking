@@ -308,6 +308,24 @@ describe('PhotosPage (S03)', () => {
     expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toBeInTheDocument();
   });
 
+  it("shows the API's busy sentence on a 503, without a reference, and keeps the photos", async () => {
+    // All 8 upload slots taken, or the photo check busy past its wait (25 Dec 2026).
+    const busy = "We're checking other students' photos right now. Please try again in a minute.";
+    const user = userEvent.setup();
+    vi.mocked(submitOnboarding).mockRejectedValue(
+      new ApiError(503, 'SERVICE_UNAVAILABLE', busy, undefined, { requestId: 'abcdef0123456789' }),
+    );
+    renderPhotos();
+    await fillAndSend(user);
+    expect(await screen.findByText("Your photos weren't sent")).toBeInTheDocument();
+    expect(screen.getByText(busy)).toBeInTheDocument();
+    expect(screen.queryByText(/The service is busy right now/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Reference:/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the back photo/ })).toBeInTheDocument();
+    expect(screen.queryByText('Waiting page')).not.toBeInTheDocument();
+  });
+
   it('does not send the old photo while its retake is still getting ready', async () => {
     const user = userEvent.setup();
     vi.mocked(submitOnboarding).mockResolvedValue({ ...NEW_STUDENT, onboarding_complete: true });

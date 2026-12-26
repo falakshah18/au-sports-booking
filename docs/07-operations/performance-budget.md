@@ -20,7 +20,7 @@ Run it locally: `pnpm build && pnpm check:budget` (or `node scripts/check-budget
 | Lighthouse mobile, slow 4G, `/login` and `/book`: Performance 90+, LCP 2.5 s or less, CLS 0.1 or less, TBT 200 ms or less | see left | manual, PENDING |
 | `GET /slots` p95 under 200 ms, `POST /bookings` p95 under 300 ms (NFR-03) | see left | load test (#102), PENDING |
 
-"First visit to a route" = the entry chunk, the modulepreloads in `index.html`, the route's lazy chunk and everything those import statically. `/login` also counts the `GoogleSignInButton` chunk it loads on render. A chunk reached only through `import()` (for example `heic2any` from the photos step) is not counted. If a route's page chunk cannot be found, the check fails rather than passing quietly.
+"First visit to a route" = the entry chunk, the modulepreloads in `index.html`, the route's lazy chunk and everything those import statically. `/login` also counts the `GoogleSignInButton` chunk it loads on render. A chunk reached only through `import()` (for example `browser-image-compression` from the photos step) is not counted. If a route's page chunk cannot be found, the check fails rather than passing quietly.
 
 ## Measured sizes (14 Dec 2026, `VITE_USE_MOCKS=false`)
 
@@ -44,7 +44,7 @@ The integration build is origin/main plus the open PRs #240 to #245 (help conten
 Other measured facts (main with this PR):
 
 - The entry chunk is one 137 KB gzipped file (React, router, TanStack Query, app shell). Every page is a separate lazy chunk; the largest are `VerificationsPage` 13.4 KB, `BlocksPage` 8.5 KB, `TodayPage` 8.1 KB gzipped.
-- `heic2any` is a 345 KB gzipped chunk and `browser-image-compression` 20 KB gzipped, both loaded only from the photos step. Neither is in any first-visit graph.
+- `heic2any` is a 345 KB gzipped chunk and `browser-image-compression` 20 KB gzipped, both loaded only from the photos step. Neither is in any first-visit graph. *Since #31 production builds have no `heic2any` at all (its worker needs `'unsafe-eval'`; `pnpm check:dist` fails if its worker is in the bundle): a HEIC is sent as it is and the server converts it, and only `pnpm dev` loads `heic2any`.*
 - The app has no Recharts dependency yet; the guard still rejects it if added to an initial chunk.
 - Fonts: five latin woff2 files (Playfair Display 500 and 700, Source Sans 3 400, 600 and 700). Source Sans 3 400 and 600 are preloaded from `index.html`. The `.woff` fallbacks Fontsource also emits are only fetched by browsers without woff2 support.
 

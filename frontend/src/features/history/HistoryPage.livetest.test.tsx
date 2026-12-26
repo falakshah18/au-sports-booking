@@ -28,7 +28,10 @@ describe('column header on a phone held sideways (staff-12)', () => {
     const { table } = await open();
     for (const th of within(table).getAllByRole('columnheader')) {
       // Under the sticky app bar on a tall screen; at the top where the app bar is static.
-      expect(th.className).toMatch(/md:top-\[calc\(var\(--spacing-appbar\)/);
+      // (Under its real height since round 2 of the 25 Dec QA: HistoryPage.stickyHeader.test.)
+      expect(th.className).toMatch(
+        /md:top-\[var\(--staff-appbar-height,calc\(var\(--spacing-appbar\)/,
+      );
       expect(th.className).toMatch(
         /max-lg:\[@media\(max-height:500px\)\]:top-\[env\(safe-area-inset-top\)\]/,
       );

@@ -446,10 +446,10 @@ describe('StaffLayout — rater fixes', () => {
     const main = document.getElementById('main')!;
     expect(main.className).toMatch(/pl-\[max\(1\.25rem,env\(safe-area-inset-left\)\)\]/);
     expect(main.className).toMatch(/pr-\[max\(1\.25rem,env\(safe-area-inset-right\)\)\]/);
-    // The page ends clear of the tab bar and the home indicator, or of the install card while it
-    // shows (whichever needs more); the app bar keeps the insets too.
+    // The page ends clear of the tab bar and the home indicator, or of the install card or a
+    // toast while one shows (whichever needs more; F-10); the app bar keeps the insets too.
     expect(main.className).toContain(
-      'pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px))]',
+      'pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px),var(--toast-space,0px))]',
     );
     const bars = Array.from(document.querySelectorAll('header > div'));
     expect(

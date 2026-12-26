@@ -8,6 +8,7 @@ import {
 } from '@/lib/api/endpoints';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type {
+  AdminStudent,
   BulkApproveInput,
   UpdateUserStatusInput,
   UpdateVerificationInput,
@@ -62,8 +63,19 @@ function useInvalidateUsers() {
 export function useUpdateUserStatus() {
   const invalidate = useInvalidateUsers();
   return useMutation({
-    mutationFn: ({ userId, input }: { userId: string; input: UpdateUserStatusInput }) =>
-      updateUserStatus(userId, input),
+    mutationFn: ({
+      userId,
+      input,
+      sent,
+    }: {
+      userId: string;
+      input: UpdateUserStatusInput;
+      /**
+       * The request already on its way: started inside `pagehide` (with keepalive), where it has
+       * to start at once, before the mutation's own steps run (F-03).
+       */
+      sent?: Promise<AdminStudent>;
+    }) => sent ?? updateUserStatus(userId, input),
     onSettled: invalidate,
   });
 }
