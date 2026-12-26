@@ -8,6 +8,9 @@ import { findUser } from '@/mocks/rules';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
 import { shortcutUndo } from './verificationModel';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
+
+autoLoadIdPhotos();
 
 /*
  * ID checks, review of #354 round 3 (staff-r2-1, staff-r2-4): the decision's own focus request

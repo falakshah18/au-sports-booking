@@ -7,8 +7,11 @@ import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
 import { findUser, toMe } from '@/mocks/rules';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
 import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
 import VerificationsPage from './VerificationsPage';
+
+autoLoadIdPhotos();
 
 /*
  * #42 decisions on ID checks: whether the student may send new photos after a rejection or a

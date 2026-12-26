@@ -5,6 +5,7 @@ are written in the same transaction as the status change.
 """
 
 import uuid
+from datetime import UTC, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -692,3 +693,126 @@ async def test_a_stale_click_on_a_revoked_student_still_says_409_first(
 
     assert resp.status_code == 409
     assert resp.json()["error_code"] == "INVALID_STATUS_TRANSITION"
+
+
+# -- The photos the reviewer saw (``expected_id_card_uploaded_at``), as on approve ----------------
+
+
+@pytest.mark.parametrize("status", [S.PENDING, S.APPROVED, S.EXPIRED])
+@pytest.mark.parametrize("allow_reupload", [True, False])
+async def test_photos_replaced_after_the_reviewer_saw_them_are_never_rejected(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    status: VerificationStatus,
+    allow_reupload: bool,
+) -> None:
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=status)
+    assert student.id_card_uploaded_at is not None
+    older = (student.id_card_uploaded_at - timedelta(microseconds=1)).isoformat()
+
+    resp = await client_as(admin).patch(
+        _url(student),
+        json=_body(expected_id_card_uploaded_at=older, allow_reupload=allow_reupload),
+    )
+
+    assert resp.status_code == 409
+    assert resp.json() == {
+        "error_code": "ID_PHOTOS_CHANGED",
+        "message": admin_users_service.PHOTOS_CHANGED_MESSAGE,
+    }
+    await _unchanged(db_session, student, status)
+    assert student.allow_reupload is True
+
+
+async def test_the_photos_the_reviewer_saw_are_still_on_file_so_the_student_is_rejected(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.PENDING)
+    seen = (await client_as(admin).get(f"/api/v1/admin/users/{student.id}")).json()
+
+    resp = await client_as(admin).patch(
+        _url(student),
+        json=_body(
+            expected_status="PENDING",
+            expected_id_card_uploaded_at=seen["id_card_uploaded_at"],
+        ),
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["verification_status"] == "REVOKED"
+
+
+async def test_a_rejection_accepts_the_same_instant_in_another_offset(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.PENDING)
+    assert student.id_card_uploaded_at is not None
+    as_utc = student.id_card_uploaded_at.astimezone(UTC).isoformat()
+
+    resp = await client_as(admin).patch(
+        _url(student), json=_body(expected_id_card_uploaded_at=as_utc)
+    )
+
+    assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.parametrize("extra", [{}, {"expected_id_card_uploaded_at": None}])
+async def test_a_rejection_without_the_photo_time_still_works(
+    db_session: AsyncSession, client_as: ClientAs, extra: dict[str, Any]
+) -> None:
+    # A tab opened before this field existed sends none.
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.PENDING)
+
+    resp = await client_as(admin).patch(_url(student), json=_body(**extra))
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["verification_status"] == "REVOKED"
+
+
+async def test_photos_deleted_after_the_reviewer_saw_them_are_a_conflict(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.PENDING, with_id_card=False)
+
+    resp = await client_as(admin).patch(
+        _url(student), json=_body(expected_id_card_uploaded_at="2026-12-11T10:42:00+05:30")
+    )
+
+    assert resp.status_code == 409
+    assert resp.json()["error_code"] == "ID_PHOTOS_CHANGED"
+    await _unchanged(db_session, student, S.PENDING)
+
+
+async def test_on_reject_the_status_is_checked_before_the_photos_as_on_approve(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.REVOKED)
+
+    resp = await client_as(admin).patch(
+        _url(student), json=_body(expected_id_card_uploaded_at="2020-01-01T00:00:00Z")
+    )
+
+    assert resp.status_code == 409
+    assert resp.json()["error_code"] == "INVALID_STATUS_TRANSITION"
+
+
+@pytest.mark.parametrize("seen", ["2026-12-11T10:42:00", "yesterday", ""])
+async def test_a_photo_time_without_an_offset_or_unreadable_is_refused(
+    db_session: AsyncSession, client_as: ClientAs, seen: object
+) -> None:
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.PENDING)
+
+    resp = await client_as(admin).patch(
+        _url(student), json=_body(expected_id_card_uploaded_at=seen)
+    )
+
+    assert resp.status_code == 422
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
+    await _unchanged(db_session, student, S.PENDING)

@@ -7,6 +7,9 @@ import { findUser } from '@/mocks/rules';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
 import { PHOTOS_DELETED_MESSAGE, shortcutUndo } from './verificationModel';
+import { autoLoadIdPhotos } from '@/test/autoLoadIdPhotos';
+
+autoLoadIdPhotos();
 
 /*
  * ID checks fixes from the five admin raters (22 Dec 2026): the A shortcut is scoped to the panel

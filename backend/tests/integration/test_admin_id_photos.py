@@ -101,6 +101,36 @@ async def test_approver_gets_the_stored_bytes_with_no_cache_headers(
         assert "last-modified" not in resp.headers
 
 
+async def test_the_page_s_version_and_retry_query_changes_nothing(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    storage: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The ID checks page adds ``?v=<id_card_uploaded_at>`` so re-sent photos get a new URL: the
+    # API ignores it (an old value still gets the photo on file, never a cached one), logs the
+    # view and refuses a student as without it.
+    student, front, *_ = await student_with_photos(db_session, storage)
+    admin = await make_staff(db_session)
+    queries = ("?v=2020-01-01T00%3A00%3A00%2B05%3A30", "?v=not-a-time&retry=2")
+
+    for query in queries:
+        with caplog.at_level(logging.INFO):
+            resp = await client_as(admin).get(url(student.id) + query)
+
+        assert resp.status_code == 200
+        assert resp.content == front
+        assert resp.headers["cache-control"] == "no-store, private"
+
+        refused = await client_as(student).get(url(student.id) + query)
+
+        assert refused.status_code == 403
+        assert front not in refused.content
+
+    views = [r for r in caplog.records if r.getMessage() == "ID card photo viewed"]
+    assert len(views) == len(queries)
+
+
 async def test_stored_bytes_are_never_sniffed_as_a_page(
     db_session: AsyncSession, client_as: ClientAs, storage: Path
 ) -> None:

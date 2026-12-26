@@ -305,6 +305,9 @@ export interface RejectUserInput {
    * for stopping access (they are told to visit the sports office).
    */
   allow_reupload?: boolean | null;
+  /** As on approve: new photos since are `409 ID_PHOTOS_CHANGED`. The ID checks review panel
+   *  sends it; revoking access does not. */
+  expected_id_card_uploaded_at?: IsoDateTime | null;
 }
 
 export type UpdateUserStatusInput = ApproveUserInput | RejectUserInput;

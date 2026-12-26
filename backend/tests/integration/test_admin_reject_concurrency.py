@@ -9,6 +9,7 @@ wins; the other (sending ``expected_status = PENDING``, as the ID checks page do
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ApiError
 from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import RejectionCode, Role, VerificationStatus
+from app.repositories import users as users_repo
 from app.services import admin_users as admin_users_service
 from tests.conftest import CommittedDb, run_concurrently
 from tests.factories import make_settings, make_staff, make_student
@@ -162,3 +164,40 @@ async def test_without_expected_status_a_second_rejection_is_still_refused(
     assert [(e.status_code, e.error_code) for e in losses] == [(409, "INVALID_STATUS_TRANSITION")]
     _, audits, emails = await _counts(committed_db, student_id)
     assert (audits, emails) == (1, 1)
+
+
+async def test_photos_sent_while_a_rejection_waits_for_the_row_are_never_rejected(
+    committed_db: CommittedDb,
+) -> None:
+    first, _, student_id = await _setup(committed_db)
+    async with committed_db.session() as upload, committed_db.session() as review:
+        actor = await review.get(User, first)
+        assert actor is not None
+        # The re-upload holds the student's row (as services.onboarding does) and is not yet
+        # committed when the rejection of the old photos arrives.
+        student = await users_repo.get_student_for_no_key_update(upload, student_id)
+        assert student is not None and student.id_card_uploaded_at is not None
+        seen = student.id_card_uploaded_at
+        student.id_card_uploaded_at = seen + timedelta(minutes=1)
+        await upload.flush()
+        rejection = asyncio.create_task(
+            admin_users_service.reject_student(
+                review,
+                actor=actor,
+                user_id=student_id,
+                reason="Retake the photo.",
+                expected_status=PENDING,
+                expected_id_card_uploaded_at=seen,
+                allow_reupload=False,
+            )
+        )
+        await asyncio.sleep(0.5)
+        assert not rejection.done()
+        await upload.commit()
+        with pytest.raises(ApiError) as refused:
+            await rejection
+
+    assert (refused.value.status_code, refused.value.error_code) == (409, "ID_PHOTOS_CHANGED")
+    fresh, audits, emails = await _counts(committed_db, student_id)
+    assert fresh.verification_status == VerificationStatus.PENDING
+    assert (fresh.allow_reupload, fresh.rejected_at, audits, emails) == (True, None, 0, 0)
