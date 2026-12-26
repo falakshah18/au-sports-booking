@@ -30,6 +30,8 @@ const thresholds = {
   http_5xx: ['count==0'],
   http_429: ['count==0'],
   checks: ['rate==1'],
+  // A run that books nothing tested no booking: started too late, or the courts were still full.
+  bookings_created: ['count>0'],
 };
 for (const n of NAMES) thresholds[`http_req_duration{name:${n}}`] = ['p(95)<500'];
 
