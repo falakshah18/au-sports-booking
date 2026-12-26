@@ -1,11 +1,12 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { mockNow } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
-import { ensureMockCsrfCookie } from '@/mocks/utils';
+import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { makeMe, makeSession, renderWithProviders } from '@/test/utils';
 import StaffPage from './StaffPage';
 
@@ -175,5 +176,36 @@ describe('Staff & roles — raters, 22 Dec 2026', () => {
     expect(roles.map((h) => h.textContent)).toEqual(['Super admin can:', 'Admin can:']);
     // Wider screens keep the table.
     expect(within(section).getByRole('table').parentElement).toHaveClass('hidden', 'sm:block');
+  });
+});
+
+describe('Change role — a role tapped while the save is on its way', () => {
+  it('tapping another role still confirms the change and closes the sheet', async () => {
+    // A second signed-in Super admin, so Ravi can be demoted without the extra confirm step.
+    db.users.find((u) => u.id === 'u-ravi')!.role = 'super_admin';
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let patches = 0;
+    server.use(
+      http.patch(api('/admin/staff/:id'), async () => {
+        patches += 1;
+        await gate;
+        return undefined; // fall through to the mock backend
+      }),
+    );
+    const { user, sheet } = await openSheet('Ravi Kumar');
+    await user.click(within(sheet).getByRole('radio', { name: /^Admin/ }));
+    await user.click(within(sheet).getByRole('button', { name: 'Change to Admin' }));
+    await waitFor(() => expect(patches).toBe(1));
+
+    // Tapping another role card while the PATCH is on its way must not reset the mutation.
+    await user.click(within(sheet).getByRole('radio', { name: /^Super admin/ }));
+
+    release();
+    expect(await screen.findByText(/Ravi Kumar is now Admin/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(patches).toBe(1);
   });
 });

@@ -1,5 +1,5 @@
 import { CalendarDays, Check, MapPin } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type MutableRefObject } from 'react';
 import { Banner, Button, Input, Radio, RadioGroup, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { formatDate, hhmmToMinutes } from '@/lib/time';
@@ -33,6 +33,8 @@ export interface EditBlockFormProps {
   rules: BlockRules;
   venueName: (venueId: number) => string;
   onClose: () => void;
+  /** True while the save is in flight so the parent panel won't close mid-request. */
+  savingRef?: MutableRefObject<boolean>;
 }
 
 /**
@@ -82,7 +84,7 @@ function partialEditText(error: PartialUpdateError, group: BlockGroup): string {
   return parts.join(' ');
 }
 
-export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFormProps) {
+export function EditBlockForm({ group, rules, venueName, onClose, savingRef }: EditBlockFormProps) {
   const toast = useToast();
   const [start, setStart] = useState(group.start);
   const [end, setEnd] = useState(group.end);
@@ -134,7 +136,8 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   );
 
   // From the tap until the save settles (`update.isPending` only arrives with a later render).
-  const saving = useRef(false);
+  const localSaving = useRef(false);
+  const saving = savingRef ?? localSaving;
 
   /**
    * A refused save's message is about the values it sent: any change clears it (raters). Never
@@ -174,6 +177,10 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         },
       );
     });
+  }
+
+  function close() {
+    if (!saving.current) onClose();
   }
 
   return (
@@ -274,7 +281,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
       ) : null}
 
       <div className={PANEL_ACTIONS}>
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="secondary" onClick={close}>
           Cancel
         </Button>
         <Button

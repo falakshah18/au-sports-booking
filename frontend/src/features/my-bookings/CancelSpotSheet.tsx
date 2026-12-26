@@ -100,7 +100,7 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
           <Button variant="danger" loading={cancel.isPending} onClick={() => confirm(booking)}>
             Yes, cancel it
           </Button>
-          <Button ref={keepRef} variant="secondary" onClick={close} disabled={cancel.isPending}>
+          <Button ref={keepRef} variant="secondary" onClick={dismiss} disabled={cancel.isPending}>
             Keep my booking
           </Button>
         </>

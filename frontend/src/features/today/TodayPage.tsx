@@ -121,7 +121,8 @@ export default function TodayPage() {
     );
   }
 
-  if (!board) return <TodaySkeleton />;
+  // `nowMs` takes `undefined` until the board arrives, so the loading screen can wait for it.
+  if (!board?.server_time) return <TodaySkeleton />;
 
   const sports = [...new Map(board.venues.map((v) => [v.sport_id, v.sport_name])).entries()];
   const courts = sport === 'all' ? board.venues : board.venues.filter((v) => v.sport_id === sport);

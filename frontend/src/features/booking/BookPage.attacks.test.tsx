@@ -1,5 +1,5 @@
 import { focusManager } from '@tanstack/react-query';
-import { act, configure, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -120,6 +120,24 @@ describe('double submit', () => {
     release();
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(posts.count).toBe(1);
+  });
+
+  it('tapping another slot while a booking is on its way does not drop the result', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.post(api('/bookings'), async () => {
+        await gate;
+        return undefined; // fall through to the mock backend
+      }),
+    );
+    const { user } = renderBook();
+    const { book } = await openFourPm(user);
+    await user.click(book);
+    // A tap on the board behind the sheet must not reset the booking that is being sent.
+    fireEvent.click(await findSlotCell(freeCell('8:00 PM', 'Court 1')));
+    release();
+    expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
   });
 });
 

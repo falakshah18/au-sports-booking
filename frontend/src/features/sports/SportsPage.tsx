@@ -132,6 +132,7 @@ function SportCard({
 
   function saveCount() {
     if (sending.current || update.isPending || change === 'none') return;
+    update.reset();
     if (change === 'retire') {
       keepFocusInCard();
       onConfirm({ kind: 'courts', sport, to: wanted });

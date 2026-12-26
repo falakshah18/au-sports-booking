@@ -1,5 +1,5 @@
 import { UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ROLE_META } from '@/auth/roles';
 import { Banner, Button, Input, Sheet, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
@@ -31,6 +31,9 @@ export function AddStaffSheet({
   const [confirming, setConfirming] = useState(false);
   const add = useAddStaff();
   const flight = useSingleFlight(add.isPending);
+  // From the tap until the request settles: a reset() while it is in flight would drop its
+  // toast/close/error (see Edit block), and `isPending` only arrives with a later render.
+  const saving = useRef(false);
   const label = ROLE_META[role].label;
   const clean = email.trim().toLowerCase();
   const domainOk = clean.endsWith(`@${AU_EMAIL_DOMAIN}`);
@@ -60,7 +63,8 @@ export function AddStaffSheet({
       setConfirming(true);
       return;
     }
-    flight.run((done) =>
+    flight.run((done) => {
+      saving.current = true;
       add.mutate(
         { email: clean, role },
         {
@@ -73,12 +77,13 @@ export function AddStaffSheet({
             onClose();
           },
           onSettled: () => {
+            saving.current = false;
             done();
             setConfirming(false);
           },
         },
-      ),
-    );
+      );
+    });
   }
 
   return (
@@ -117,7 +122,7 @@ export function AddStaffSheet({
             hint="They sign in with this Google account. No password to share."
             value={email}
             onChange={(e) => {
-              add.reset();
+              if (!saving.current) add.reset();
               setEmail(e.target.value);
             }}
             error={emailError}

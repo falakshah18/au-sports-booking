@@ -1,5 +1,5 @@
 import { Check, UserMinus } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ROLE_META } from '@/auth/roles';
 import { useSession } from '@/auth/useSession';
 import { Banner, Button, Sheet, useToast } from '@/components/ui';
@@ -49,6 +49,9 @@ export function ChangeRoleSheet({
   const remove = useRemoveStaff();
   const updating = useSingleFlight(update.isPending);
   const removing = useSingleFlight(remove.isPending);
+  // From the tap until the role change settles: a reset() while it is in flight would drop its
+  // toast/close/error (see Edit block), and `isPending` only arrives with a later render.
+  const savingRole = useRef(false);
   const bookings = member.upcoming_bookings_count;
   /** The only signed-in Super admin: nothing here can change (business-rules.md, last SA). */
   const locked = member.is_last_super_admin && member.role === 'super_admin';
@@ -63,7 +66,8 @@ export function ChangeRoleSheet({
       setConfirmSuper(true);
       return;
     }
-    updating.run((done) =>
+    updating.run((done) => {
+      savingRole.current = true;
       update.mutate(
         { id: member.id, role },
         {
@@ -77,12 +81,13 @@ export function ChangeRoleSheet({
             if (isMe) void refresh();
           },
           onSettled: () => {
+            savingRole.current = false;
             done();
             setConfirmSuper(false);
           },
         },
-      ),
-    );
+      );
+    });
   }
 
   function removeMember() {
@@ -158,7 +163,7 @@ export function ChangeRoleSheet({
               legend="Their role"
               value={role}
               onChange={(next) => {
-                update.reset();
+                if (!savingRole.current) update.reset();
                 setRole(next);
               }}
             />

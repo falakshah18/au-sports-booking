@@ -11,6 +11,7 @@ The verifier only proves the token is genuine and returns the claims sign-in use
 """
 
 import json
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final, Protocol, cast
@@ -153,6 +154,7 @@ class _CertsRequest(google.auth.transport.requests.Request):
     def __init__(self, session: requests.Session) -> None:
         super().__init__(session=session)
         self._checked_body: bytes | None = None
+        self._lock = threading.Lock()
 
     def __call__(
         self,
@@ -163,20 +165,22 @@ class _CertsRequest(google.auth.transport.requests.Request):
         timeout: float | None = None,
         **kwargs: Any,
     ) -> google.auth.transport.Response:
-        response = super().__call__(  # type: ignore[no-untyped-call]
-            url,
-            method=method,
-            body=body,
-            headers=headers,
-            timeout=GOOGLE_CERTS_TIMEOUT_SECONDS,
-            **kwargs,
-        )
-        if response.status == 200:
-            data = response.data
-            if data != self._checked_body:
-                _check_certificates(data)
-                self._checked_body = data
-        return cast(google.auth.transport.Response, response)
+        # requests.Session / CacheControl and _checked_body are not guaranteed thread-safe.
+        with self._lock:
+            response = super().__call__(  # type: ignore[no-untyped-call]
+                url,
+                method=method,
+                body=body,
+                headers=headers,
+                timeout=GOOGLE_CERTS_TIMEOUT_SECONDS,
+                **kwargs,
+            )
+            if response.status == 200:
+                data = response.data
+                if data != self._checked_body:
+                    _check_certificates(data)
+                    self._checked_body = data
+            return cast(google.auth.transport.Response, response)
 
 
 class GoogleIdTokenVerifier:

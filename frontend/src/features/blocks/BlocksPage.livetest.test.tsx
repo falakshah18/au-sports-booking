@@ -310,6 +310,58 @@ describe('Edit block: a change typed while Save is on its way (staff-5)', () => 
   });
 });
 
+describe('New block: a change typed while Save is on its way', () => {
+  function holdCreates() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const posts: unknown[] = [];
+    server.use(
+      http.post(api('/admin/blocks'), async ({ request }) => {
+        posts.push(await request.clone().json());
+        if (posts.length === 1) await gate;
+        return undefined;
+      }),
+    );
+    return { release: () => release(), posts };
+  }
+
+  it('the save still confirms and closes the panel', async () => {
+    const user = userEvent.setup();
+    const held = holdCreates();
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    fireEvent.change(within(panel).getByLabelText('Starts'), { target: { value: '16:00' } });
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '17:00' } });
+    await user.click(await within(panel).findByRole('button', { name: 'Lawn tennis Court 1' }));
+    await user.type(
+      within(panel).getByRole('textbox', { name: 'Reason students will see' }),
+      'Team training',
+    );
+    const save = await within(panel).findByRole(
+      'button',
+      { name: 'Block court' },
+      { timeout: 3000 },
+    );
+    await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled'), { timeout: 3000 });
+    await user.click(save);
+    await waitFor(() => expect(held.posts).toHaveLength(1));
+
+    // Typing while the POST is on its way must not reset the mutation.
+    fireEvent.change(within(panel).getByRole('textbox', { name: 'Reason students will see' }), {
+      target: { value: 'Team training!' },
+    });
+
+    held.release();
+    expect(await screen.findByText(/Court blocked/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'New block' })).not.toBeInTheDocument(),
+    );
+    expect(held.posts).toHaveLength(1);
+  });
+});
+
 describe('a failed background refresh keeps the blocks (networkMode always)', () => {
   it('shows no load error over the list already on screen', async () => {
     const queryClient = createTestQueryClient();

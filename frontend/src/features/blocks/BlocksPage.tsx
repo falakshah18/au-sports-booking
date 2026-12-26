@@ -77,6 +77,14 @@ export default function BlocksPage() {
   const pastGroups = groupBlocks([...(past.data ?? []), ...endedToday]).reverse();
 
   const close = () => setMode({ kind: 'list' });
+  const newSavingRef = useRef(false);
+  const closeNew = () => {
+    if (!newSavingRef.current) close();
+  };
+  const editSavingRef = useRef(false);
+  const closeEdit = () => {
+    if (!editSavingRef.current) close();
+  };
   const panelOpen = isDesktop && mode.kind !== 'list';
 
   // The courts (`GET /sports`) failed, or none is open for booking: one notice, where the form
@@ -134,7 +142,7 @@ export default function BlocksPage() {
         // One panel for the notice and the form: a Try again that works swaps what is inside.
         <BlockPanel
           title="New block"
-          onClose={close}
+          onClose={closeNew}
           returnFocusTo={panelTrigger}
           fallbackFocusTo={newBlockButton}
         >
@@ -145,6 +153,7 @@ export default function BlocksPage() {
               rules={rules}
               venueName={courts.venueName}
               onClose={close}
+              savingRef={newSavingRef}
               store={draftStore}
             />
           ) : (
@@ -159,6 +168,7 @@ export default function BlocksPage() {
         venueName={courts.venueName}
         venueShortName={courts.venueShortName}
         onClose={close}
+        savingRef={newSavingRef}
         store={draftStore}
       />
     ) : null;
@@ -171,7 +181,7 @@ export default function BlocksPage() {
           // closing it returns focus to that block's Edit, not the first one (round 4, r3-9).
           key={mode.group.key}
           title="Edit block"
-          onClose={close}
+          onClose={closeEdit}
           returnFocusTo={panelTrigger}
           fallbackFocusTo={comingUpHeading}
         >
@@ -181,15 +191,17 @@ export default function BlocksPage() {
             rules={rules}
             venueName={courts.venueName}
             onClose={close}
+            savingRef={editSavingRef}
           />
         </BlockPanel>
       ) : (
-        <Sheet open onClose={close} title="Edit block" size="lg">
+        <Sheet open onClose={closeEdit} title="Edit block" size="lg">
           <EditBlockForm
             group={mode.group}
             rules={rules}
             venueName={courts.venueName}
             onClose={close}
+            savingRef={editSavingRef}
           />
         </Sheet>
       )

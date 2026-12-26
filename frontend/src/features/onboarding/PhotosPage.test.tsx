@@ -362,6 +362,31 @@ describe('PhotosPage (S03)', () => {
     );
   });
 
+  it('refuses to send a photo whose retake failed', async () => {
+    const user = userEvent.setup();
+    vi.mocked(submitOnboarding).mockResolvedValue({ ...NEW_STUDENT, onboarding_complete: true });
+    renderPhotos();
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
+    await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
+    await screen.findByRole('button', { name: /Retake\s*the back photo/ });
+    await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+
+    // The retake cannot be read: the old photo it replaced must not be sent.
+    vi.mocked(prepareIdPhoto).mockRejectedValueOnce(new Error('unreadable'));
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('broken.jpg'));
+    expect(
+      await screen.findByText(
+        "This photo couldn't be read. Take it again, or choose a JPEG or PNG.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    expect(submitOnboarding).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText('This photo needs to be added again: the last one was not readable.'),
+    ).toBeInTheDocument();
+  });
+
   it('sends the photos once when Send is tapped twice before the page updates', async () => {
     const user = userEvent.setup();
     vi.mocked(submitOnboarding).mockReturnValue(new Promise<Me>(() => {}));
