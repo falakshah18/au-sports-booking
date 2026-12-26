@@ -49,8 +49,8 @@ describe('Privacy notice (/privacy)', () => {
     renderApp('/privacy', { persona: 'signed_out' });
     expect(await screen.findByRole('heading', { level: 1, name: 'Privacy notice' })).toBeVisible();
     expect(screen.getByText('Ahmedabad University · Sports')).toBeVisible();
-    expect(await screen.findByText('Last updated 22 December 2026')).toBeVisible();
-    expect(DEFAULT_NOTICE_UPDATED).toBe('2026-12-22');
+    expect(await screen.findByText('Last updated 26 December 2026')).toBeVisible();
+    expect(DEFAULT_NOTICE_UPDATED).toBe('2026-12-26');
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
     ).toEqual(SECTIONS);
@@ -105,7 +105,7 @@ describe('Privacy notice (/privacy)', () => {
     expect(
       await screen.findByRole('heading', { level: 2, name: 'Who we are' }, WAIT),
     ).toBeVisible();
-    expect(screen.getByText('Last updated 22 December 2026')).toBeVisible();
+    expect(screen.getByText('Last updated 26 December 2026')).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -185,7 +185,7 @@ describe('what the built-in notice says', () => {
     expect(collect).toMatch(/We do not collect your phone number/);
   });
 
-  it('states the decided retention (A2, G28, G29) and the 90-day email copies', async () => {
+  it('states the decided retention (A2, G28, G29) and the 90-day app email record', async () => {
     renderApp('/privacy', { persona: 'signed_out' });
     const keep = await section('How long we keep it');
     expect(keep).toMatch(/deleted 6 months after your access ends/);
@@ -193,7 +193,9 @@ describe('what the built-in notice says', () => {
       /never approved, your details and photos are deleted 6 months after your last upload or rejection/,
     );
     expect(keep).toMatch(/no longer linked to your name or email/);
-    expect(keep).toMatch(/Copies of the emails we send you are deleted after 90 days/);
+    expect(keep).toMatch(/Our app deletes its own record of the emails it sends you after 90 days/);
+    expect(keep).toMatch(/Copies kept in the sending mailbox follow the University's email rules/);
+    expect(keep).not.toMatch(/Copies of the emails we send you are deleted/);
   });
 
   it('sends requests to the Sports Office, by email or in person, within 7 days', async () => {

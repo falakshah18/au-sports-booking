@@ -76,9 +76,14 @@ def test_the_built_in_text_is_what_a_super_admin_would_publish_unchanged() -> No
     assert len(raw) <= PRIVACY_BODY_MAX_LENGTH
 
 
-def test_the_email_copies_period_is_the_outbox_retention_setting() -> None:
+def test_the_app_email_record_period_is_the_outbox_retention_setting() -> None:
     days = AppConfig.model_fields["EMAIL_OUTBOX_RETENTION_DAYS"].default
-    assert f"Copies of the emails we send you are deleted after {days} days" in _notice()
+    notice = _notice()
+    assert (
+        f"Our app deletes its own record of the emails it sends you after {days} days. "
+        "Copies kept in the sending mailbox follow the University's email rules."
+    ) in notice
+    assert "Copies of the emails we send you are deleted" not in notice
 
 
 def test_personal_data_is_deleted_after_the_retention_job_s_period() -> None:

@@ -10,13 +10,13 @@
  * procedure from ahduni.edu.in (Institutional Compliance). Every user is an adult (students are
  * over 18 from their first year), so there is no section for minors.
  *
- * backend/tests/unit/test_privacy_notice.py checks the claims the backend decides (email copies
- * period, cookies, who sees photos, no phone or birth date); keep them in step with
+ * backend/tests/unit/test_privacy_notice.py checks the claims the backend decides (the app's
+ * email-record period, cookies, who sees photos, no phone or birth date); keep them in step with
  * docs/07-operations/privacy-and-data.md.
  */
 
 /** When this built-in text was last changed (shown as "Last updated"). */
-export const DEFAULT_NOTICE_UPDATED = '2026-12-22';
+export const DEFAULT_NOTICE_UPDATED = '2026-12-26';
 
 export const DEFAULT_NOTICE = `## Who we are
 The Ahmedabad University Sports Booking app is run by the University's Sports Office, part of the Office of the Dean of Students. It lets students, faculty and staff of the University book the University's sports facilities. The Sports Office decides what personal data the app keeps and why, and this notice explains it.
@@ -50,7 +50,7 @@ If your ID is never approved, your details and photos are deleted 6 months after
 
 Booking records and the staff activity log are kept so the Sports Office can run the facilities and look into incidents. Once your details are deleted, these records are no longer linked to your name or email.
 
-Copies of the emails we send you are deleted after 90 days. Request logs are kept for 30 days. Backups are encrypted, kept away from the server, and old ones are removed after about 5 weeks, so anything deleted is gone from the backups within that time.
+Our app deletes its own record of the emails it sends you after 90 days. Copies kept in the sending mailbox follow the University's email rules. Request logs are kept for 30 days. Backups are encrypted, kept away from the server, and old ones are removed after about 5 weeks, so anything deleted is gone from the backups within that time.
 
 You can ask for your ID card photos to be deleted earlier (see below). Everyone has their ID checked again every 6 months and accepts the terms and conditions again each time.
 
