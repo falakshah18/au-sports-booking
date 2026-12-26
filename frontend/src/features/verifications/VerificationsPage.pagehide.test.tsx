@@ -214,4 +214,26 @@ describe('F-03 an A approval waiting when the page goes away', () => {
     await wait(50);
     expect(sent).toHaveLength(0);
   });
+
+  it('shows a danger toast when an A-shortcut flush returns VERIFICATION_EXPIRY_REQUIRED', async () => {
+    shortcutUndo.ms = 60_000;
+    server.use(
+      http.patch(api('/admin/users/:id/status'), () =>
+        HttpResponse.json(
+          {
+            error_code: 'VERIFICATION_EXPIRY_REQUIRED',
+            message: 'Pick an end date between today and 60 months from now.',
+            request_id: 'r-exp',
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    await pressA();
+    // Flush via pagehide (moveOn: false) — state updates cannot show inline once leaving/unmounted.
+    pageHide();
+    expect(
+      await screen.findByText('Pick an expiry date from today to 5 years ahead.'),
+    ).toBeVisible();
+  });
 });

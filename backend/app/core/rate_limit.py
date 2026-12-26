@@ -23,8 +23,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Final, Literal
 
 from fastapi import Depends, Request, Response
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_config, get_session
@@ -129,14 +130,16 @@ async def enforce(
     *,
     key_type: str,
     user_id: object | None = None,
-) -> None:
+) -> datetime | None:
     """Count one hit on limit ``name`` for ``key``; raise ``RateLimitedError`` past the limit.
 
     Commits the count (so a refused request stays counted); call it before any other write on
-    ``session``. A database error propagates (fail closed).
+    ``session``. A database error propagates (fail closed). Returns the counter's ``window_start``
+    (or ``None`` when limits are disabled) so server-capacity ``503`` refusals can refund the
+    exact window they incremented.
     """
     if not config.RATE_LIMIT_ENABLED:
-        return
+        return None
     limit = LIMITS[name]
     now = now_utc()
     epoch = int(now.timestamp())
@@ -167,6 +170,52 @@ async def enforce(
             },
         )
         raise RateLimitedError(start_epoch + limit.window_seconds - epoch)
+    return window_start
+
+
+async def refund_request_hit(
+    request: Request,
+    session: AsyncSession,
+    config: AppConfig,
+    name: str,
+    key: str,
+) -> None:
+    """Refund the counter hit that ``rate_limit(name)`` recorded on ``request``, if any.
+
+    Used when a server-capacity ``503`` refuses a request before doing work, so students keep
+    their retry budget. Uses the exact ``window_start`` stored by ``enforce`` (never recomputes
+    ``now`` across a window boundary), is idempotent per request (``pop``), and decrements
+    atomically with ``count > 0``. A database failure during refund is logged and ignored so the
+    caller still receives the clean ``503`` instead of a ``500``.
+    """
+    if not config.RATE_LIMIT_ENABLED:
+        return
+    windows: dict[tuple[str, str], datetime] | None = getattr(
+        request.state, "rate_limit_windows", None
+    )
+    if not windows:
+        return
+    window_start = windows.pop((name, key), None)
+    if window_start is None:
+        return
+    try:
+        await session.execute(
+            update(RateLimitCounter)
+            .where(
+                RateLimitCounter.key == f"{name}:{key}",
+                RateLimitCounter.window_start == window_start,
+                RateLimitCounter.count > 0,
+            )
+            .values(count=RateLimitCounter.count - 1)
+        )
+        await session.commit()
+    except SQLAlchemyError:
+        await session.rollback()
+        logger.warning(
+            "Could not refund rate-limit hit after 503",
+            extra={"limit": name},
+            exc_info=True,
+        )
 
 
 def rate_limit(name: str, *, requires: UserGate = get_current_user) -> LimitDependency:
@@ -191,11 +240,19 @@ def rate_limit(name: str, *, requires: UserGate = get_current_user) -> LimitDepe
         await enforce(session, config, name, client_ip(request, config), key_type="ip")
 
     async def by_user(
+        request: Request,
         user: Annotated[User, Depends(requires)],
         session: Annotated[AsyncSession, Depends(get_session)],
         config: Annotated[AppConfig, Depends(get_app_config)],
     ) -> None:
-        await enforce(session, config, name, str(user.id), key_type="user", user_id=user.id)
+        key = str(user.id)
+        window_start = await enforce(session, config, name, key, key_type="user", user_id=user.id)
+        if window_start is not None:
+            windows: dict[tuple[str, str], datetime] = getattr(
+                request.state, "rate_limit_windows", {}
+            )
+            windows[(name, key)] = window_start
+            request.state.rate_limit_windows = windows
 
     async def by_booking_id(
         request: Request,

@@ -24,7 +24,7 @@ from app.auth.permissions import require_roles
 from app.auth.session import ensure_csrf_cookie
 from app.core.config import AppConfig
 from app.core.errors import ApiError, ErrorCode
-from app.core.rate_limit import rate_limit
+from app.core.rate_limit import rate_limit, refund_request_hit
 from app.models.enums import Role
 from app.models.system_settings import SystemSettings
 from app.models.user import User
@@ -228,6 +228,8 @@ async def post_onboarding(
     try:
         _UPLOAD_SLOTS.acquire_nowait()
     except anyio.WouldBlock:
+        # Server capacity refusal before any byte is read: refund the student's upload hit.
+        await refund_request_hit(request, session, config, "onboarding_upload", str(user.id))
         logger.warning(
             "ID card photo upload refused: every upload slot is taken",
             extra={"slots": MAX_UPLOADS_IN_PROGRESS},
@@ -243,14 +245,21 @@ async def post_onboarding(
         try:
             front = await _read_photo(form.get("front_image"), "front")
             back = await _read_photo(form.get("back_image"), "back")
-            updated = await submit_onboarding(
-                session,
-                user,
-                storage_root=config.ID_CARD_STORAGE_DIR,
-                consent=form.get("consent") == "true",
-                front=front,
-                back=back,
-            )
+            try:
+                updated = await submit_onboarding(
+                    session,
+                    user,
+                    storage_root=config.ID_CARD_STORAGE_DIR,
+                    consent=form.get("consent") == "true",
+                    front=front,
+                    back=back,
+                )
+            except ApiError as exc:
+                if exc.status_code == 503 and exc.error_code == ErrorCode.SERVICE_UNAVAILABLE:
+                    await refund_request_hit(
+                        request, session, config, "onboarding_upload", str(user.id)
+                    )
+                raise
         finally:
             await form.close()
         return await build_me_response(updated, settings, session)

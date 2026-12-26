@@ -133,7 +133,8 @@ export function ManagePanel({ student, today, layout, onDateSaved }: ManagePanel
     }
   }, [editingDate]);
 
-  function closeDate() {
+  function closeDate(force = false) {
+    if (!force && (savingDate.current || verification.isPending)) return;
     restoreDateFocus.current = true;
     setOpenPanel(null);
   }
@@ -160,7 +161,7 @@ export function ManagePanel({ student, today, layout, onDateSaved }: ManagePanel
         message: `${name} can book until ${formatShortDate(date)}.`,
         tone: 'success',
       });
-      closeDate();
+      closeDate(true);
       onDateSaved?.();
     } catch (error) {
       // A renewal waits for the student to agree to the rules (ADR-014): say so in staff words
@@ -291,7 +292,12 @@ export function ManagePanel({ student, today, layout, onDateSaved }: ManagePanel
             <Button size="sm" loading={verification.isPending} onClick={() => void saveDate()}>
               Save date
             </Button>
-            <Button size="sm" variant="secondary" onClick={closeDate}>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={verification.isPending}
+              onClick={() => closeDate()}
+            >
               Cancel
             </Button>
           </div>

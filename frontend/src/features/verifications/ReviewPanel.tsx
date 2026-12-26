@@ -221,9 +221,15 @@ export function ReviewPanel({
         else toast.show({ message: SOMEONE_ELSE_MESSAGE, tone: 'danger' });
       } else if (isApiError(error, 'VERIFICATION_EXPIRY_REQUIRED')) {
         // The server refused the picked end date (before today or over 60 months ahead).
-        setExpiryError(getErrorMessage(error));
-        setEditingExpiry(true);
-        setFocusExpiry((n) => n + 1);
+        // When flushed on unmount or pagehide (moveOn: false), inline state updates are lost —
+        // show a toast instead so the refusal is never dropped silently.
+        if (moveOn) {
+          setExpiryError(getErrorMessage(error));
+          setEditingExpiry(true);
+          setFocusExpiry((n) => n + 1);
+        } else {
+          toast.show({ message: getErrorMessage(error), tone: 'danger' });
+        }
       } else if (isApiError(error, 'ID_PHOTOS_CHANGED')) {
         await handlePhotosChanged(error, moveOn);
       } else if (isApiError(error, 'INVALID_ONBOARDING') && error.message) {

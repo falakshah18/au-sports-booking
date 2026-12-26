@@ -93,17 +93,21 @@ export function NameSheet({ sport, onClose }: { sport?: AdminSport; onClose: () 
     });
   }
 
+  function close() {
+    if (!saving.current && !pending) onClose();
+  }
+
   return (
     <Sheet
       open
-      onClose={onClose}
+      onClose={close}
       title={sport ? `Rename ${sport.name}` : 'Add a sport'}
       footer={
         <>
           <Button leadingIcon={sport ? Check : Plus} loading={pending} onClick={save}>
             {sport ? 'Save name' : 'Add sport'}
           </Button>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={pending} onClick={close}>
             Cancel
           </Button>
         </>

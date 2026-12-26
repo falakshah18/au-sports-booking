@@ -86,11 +86,15 @@ export function AddStaffSheet({
     });
   }
 
+  function close() {
+    if (!saving.current && !add.isPending) onClose();
+  }
+
   return (
     <>
       <Sheet
         open
-        onClose={onClose}
+        onClose={close}
         title="Add staff member"
         size="lg"
         footer={
@@ -98,7 +102,7 @@ export function AddStaffSheet({
             <Button leadingIcon={UserPlus} loading={add.isPending && !confirming} onClick={submit}>
               Add as {label}
             </Button>
-            <Button variant="secondary" onClick={onClose}>
+            <Button variant="secondary" disabled={add.isPending} onClick={close}>
               Cancel
             </Button>
           </>
@@ -150,7 +154,9 @@ export function AddStaffSheet({
           confirmLabel="Yes, add as Super admin"
           loading={add.isPending}
           onConfirm={submit}
-          onCancel={() => setConfirming(false)}
+          onCancel={() => {
+            if (!saving.current && !add.isPending) setConfirming(false);
+          }}
         />
       )}
     </>
