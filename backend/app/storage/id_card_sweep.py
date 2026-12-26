@@ -22,15 +22,20 @@ from app.storage.id_cards import is_valid_relative_path, resolve
 logger = logging.getLogger(__name__)
 
 _FOLDER_RE = re.compile(r"[0-9a-f]{2}")
+# The temporary file ``write_id_card`` renames into place. A crash in between leaves it: a whole or
+# partial ID photo that no row can name, so only the sweep can ever delete it.
+_LEFTOVER_RE = re.compile(r"[0-9a-f]{2}/\.[0-9a-f]{32}\.tmp")
 
 
 @dataclass
 class StorageListing:
     """What is on disk: candidates as ``{relative path: mtime}``, unexpected relative paths and
-    the two-character folders that were empty."""
+    the two-character folders that were empty. ``leftovers`` are the unexpected paths that are
+    temporary files of a photo write, as ``{relative path: mtime}``."""
 
     candidates: dict[str, float] = field(default_factory=dict)
     unexpected: list[str] = field(default_factory=list)
+    leftovers: dict[str, float] = field(default_factory=dict)
     empty_folders: set[str] = field(default_factory=set)
 
 
@@ -50,14 +55,18 @@ def list_storage(root: Path) -> StorageListing:
                     for item in sub:
                         empty = False
                         rel = f"{entry.name}/{item.name}"
-                        if is_valid_relative_path(rel) and item.is_file(follow_symlinks=False):
+                        photo = is_valid_relative_path(rel)
+                        leftover = _LEFTOVER_RE.fullmatch(rel) is not None
+                        if (photo or leftover) and item.is_file(follow_symlinks=False):
                             try:
                                 mtime = item.stat(follow_symlinks=False).st_mtime
                             except FileNotFoundError:
-                                continue  # deleted meanwhile (a post-commit photo delete)
-                            listing.candidates[rel] = mtime
-                        else:
-                            listing.unexpected.append(rel)
+                                continue  # deleted or renamed into place meanwhile
+                            if photo:
+                                listing.candidates[rel] = mtime
+                                continue
+                            listing.leftovers[rel] = mtime
+                        listing.unexpected.append(rel)
                 if empty:
                     listing.empty_folders.add(entry.name)
             except FileNotFoundError:
@@ -68,11 +77,14 @@ def list_storage(root: Path) -> StorageListing:
 
 
 def delete_if_still_old(rel_path: str, root: Path, cutoff: float) -> bool:
-    """Delete ``rel_path`` if it is still a regular file (not a symlink) last modified before
-    ``cutoff`` (epoch seconds). True if removed; False if gone or no longer old enough. Raises
-    ``ValueError`` (bad path, outside the root, or a symlink on the way) or ``OSError`` (delete
-    failed)."""
-    path = resolve(rel_path, root)
+    """Delete ``rel_path`` (a stored photo or a leftover temporary file) if it is still a regular
+    file (not a symlink) last modified before ``cutoff`` (epoch seconds). True if removed; False if
+    gone or no longer old enough. Raises ``ValueError`` (bad path, outside the root, or a symlink
+    on the way) or ``OSError`` (delete failed)."""
+    if _LEFTOVER_RE.fullmatch(rel_path):
+        path = (root.resolve() / rel_path).resolve()
+    else:
+        path = resolve(rel_path, root)
     if path != root.resolve() / rel_path:
         # The folder or the file became a symlink after the listing. resolve() only keeps it
         # inside the root, where it could name a referenced photo: never follow it.

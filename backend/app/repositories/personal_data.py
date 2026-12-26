@@ -31,7 +31,7 @@ from sqlalchemy.orm import aliased
 from app.models.admin_block import AdminBlock
 from app.models.audit_log import AuditLog
 from app.models.email_outbox import EmailOutbox
-from app.models.enums import AuditTarget, Role, VerificationStatus
+from app.models.enums import AuditAction, AuditTarget, Role, VerificationStatus
 from app.models.system_settings import SystemSettings
 from app.models.user import TOMBSTONE_DOMAIN, User
 
@@ -125,6 +125,18 @@ def _acted_as_staff() -> ColumnElement[bool]:
     )
 
 
+def _removed_from_staff_since(cutoff: date) -> ColumnElement[bool]:
+    """SQL: removed from staff on or after ``cutoff``. Staff are never deleted, so their own dates
+    can be years old on the day they are removed; until that day they were using the system, so
+    their 6 months cannot have started earlier."""
+    return exists().where(
+        AuditLog.action_type == AuditAction.STAFF_REMOVED,
+        AuditLog.target_type == AuditTarget.USER,
+        AuditLog.target_id == cast(User.id, String),
+        _ist_date(AuditLog.created_at) >= cutoff,
+    )
+
+
 async def lock_batch(
     session: AsyncSession,
     *,
@@ -136,8 +148,9 @@ async def lock_batch(
     """Lock the next ``limit`` rows with work to do, in ``id`` order after ``after``.
 
     A row has work when it is a student whose clock started before ``cutoff``, who never acted as
-    staff and whose email is not in ``protected_emails`` (``SUPER_ADMIN_EMAILS``), or when it was
-    anonymised before but still has photo paths (files that could not be deleted then).
+    staff, was not removed from staff since ``cutoff`` and whose email is not in
+    ``protected_emails`` (``SUPER_ADMIN_EMAILS``), or when it was anonymised before but still has
+    photo paths (files that could not be deleted then).
 
     ``FOR UPDATE SKIP LOCKED``: a student in the middle of a request (a renewal upload, a booking)
     is skipped and the next run decides; the WHERE is evaluated under the lock, so a renewal that
@@ -149,6 +162,7 @@ async def lock_batch(
         not_(anonymised),
         retention_clock_started_on() < cutoff,
         not_(_acted_as_staff()),
+        not_(_removed_from_staff_since(cutoff)),
     ]
     if protected_emails:
         due.append(User.email.not_in(sorted(protected_emails)))
