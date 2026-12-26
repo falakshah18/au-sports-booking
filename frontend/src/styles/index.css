@@ -92,9 +92,42 @@
 }
 
 @layer base {
+  /* The app bar at the top of the page: its real height while it is drawn, as the layout publishes
+     it (it grows with the text, 88 px or more at 200%): StaffLayout's phone bar,
+     --staff-appbar-height (QA 25 Dec 2026, round 2), or StudentLayout's bar, also on staff
+     booking pages, --student-appbar-height (round 4); one layout is drawn at a time. Else 56 px,
+     and from lg the desktop bars, 4rem and the student bar's 1 px rule (it was 56 px there too, so
+     with larger text a focused field went under the bar: round 3). In em, not rem: it is used on
+     <html>, where WebKit counts rem at the browser's 16 px whatever the page's text size, and em
+     is that text size. */
+  :root {
+    --top-bar-height: var(
+      --staff-appbar-height,
+      var(--student-appbar-height, var(--spacing-appbar))
+    );
+  }
+  @media (width >= 64rem) {
+    :root {
+      --top-bar-height: var(--staff-appbar-height, var(--student-appbar-height, calc(4em + 1px)));
+    }
+  }
+  /* History's column names stick under the bar from md (HistoryPage, data-sticky-head), 2.5rem
+     + 2px tall and opaque: focus moved back up the list is kept clear of them too (round 3). A
+     tablet on its side: the bar scrolls away and they stick at the top. */
+  @media (width >= 48rem) {
+    :root:has([data-sticky-head]) {
+      scroll-padding-top: calc(var(--top-bar-height) + 2.5em + 2px + 1em);
+    }
+  }
+  @media (width >= 48rem) and (width < 64rem) and (max-height: 500px) {
+    :root:has([data-sticky-head]) {
+      scroll-padding-top: calc(env(safe-area-inset-top) + 2.5em + 2px + 1em);
+    }
+  }
+
   html {
     /* WCAG 2.4.11: a focused element is never hidden under the app bar, bottom tabs or sticky save bar. */
-    scroll-padding-top: calc(var(--spacing-appbar) + 1rem);
+    scroll-padding-top: calc(var(--top-bar-height) + 1em);
     scroll-padding-bottom: calc(var(--spacing-tabbar) + 5rem);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
@@ -116,6 +149,34 @@
     outline: 3px solid var(--color-blue);
     outline-offset: 2px;
     border-radius: 4px;
+  }
+
+  /* The browser's own date and time fields: while some of their parts have focus (Chrome's AM/PM,
+     a date's calendar button) the field matches neither :focus nor :focus-visible, so the ring
+     above did not show there (QA 25 Dec 2026, F-10). The same ring on :focus-within, here once for
+     every such field: pages add no ring of their own (nativeFieldFocus.test.ts). */
+  input:is(
+      [type='date'],
+      [type='time'],
+      [type='datetime-local'],
+      [type='month'],
+      [type='week']
+    ):focus-within {
+    outline: 3px solid var(--color-blue);
+    outline-offset: 2px;
+  }
+
+  /* The toasts' stack's distance from the bottom of the screen: the same as ToastProvider's
+     `bottom` and `lg:bottom`. The room pages keep under a toast (--toast-space, useToastSpace) is
+     the stack's measured height plus this, so it follows --toast-offset when bottom tabs or a
+     decision bar come or go, with nothing measured again (QA 25 Dec 2026, round 2). */
+  :root {
+    --toast-lift: calc(var(--toast-offset, 0px) + 0.75rem + env(safe-area-inset-bottom));
+  }
+  @media (width >= 64rem) {
+    :root {
+      --toast-lift: calc(var(--toast-offset-lg, 0px) + 1.5rem);
+    }
   }
 
   /* Toasts sit above the mobile bottom tabs only on pages that show them (ToastProvider). */

@@ -71,7 +71,15 @@ __all__ = [
 
 
 def export_filename(from_date: date, to_date: date, extension: str) -> str:
-    return f"au-sports-usage-stats_{from_date.isoformat()}_{to_date.isoformat()}.{extension}"
+    """``ahmedabad-university-sports-usage-stats_<from>_<to>.<ext>``.
+
+    Never "AU" alone (ADR-020): the same prefix as the history and activity exports (it read
+    ``au-sports-usage-stats_…`` until 25 Dec 2026). The dates are parsed ``date`` values.
+    """
+    return (
+        "ahmedabad-university-sports-usage-stats_"
+        f"{from_date.isoformat()}_{to_date.isoformat()}.{extension}"
+    )
 
 
 def _format_hour(hour: int) -> str:

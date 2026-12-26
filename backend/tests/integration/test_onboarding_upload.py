@@ -219,6 +219,42 @@ async def test_exif_gps_is_stripped_and_the_photo_is_upright(
         assert not {"exif", "icc_profile", "xmp"} & set(out.info)
 
 
+@pytest.mark.parametrize(("orientation", "expected"), [(1, (1600, 1200)), (6, (1200, 1600))])
+async def test_a_48_mp_phone_jpeg_is_accepted_upright(
+    db_session: AsyncSession,
+    make_user: MakeUser,
+    client_as: ClientAs,
+    storage: Path,
+    orientation: int,
+    expected: tuple[int, int],
+) -> None:
+    """S-01: a full-size photo from a 48 MP phone camera still goes through (decoded by libjpeg
+    at half size, one photo at a time), under the 5 MB limit."""
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    front = imaging.encode((8064, 6048), "JPEG", quality=70, exif=exif)
+    assert len(front) <= MAX_FILE_BYTES
+    student = await make_user()
+
+    resp = await upload(client_as(student), photos(front=front, back=imaging.heic((4032, 3024))))
+
+    assert resp.status_code == 200, resp.text
+    row = await reload(db_session, student)
+    assert row.id_card_front_path and row.id_card_back_path
+    with Image.open(storage / row.id_card_front_path) as out:
+        assert out.size == expected
+    with Image.open(storage / row.id_card_back_path) as out:
+        assert out.size == (1600, 1200)  # a 12 MP HEIC
+
+
+async def test_a_5k_screenshot_png_is_accepted(
+    make_user: MakeUser, client_as: ClientAs, storage: Path
+) -> None:
+    resp = await upload(client_as(await make_user()), photos(back=imaging.png_rgba(5120, 2880)))
+    assert resp.status_code == 200, resp.text
+    assert len(stored_files(storage)) == 2
+
+
 @pytest.mark.parametrize("status", [VerificationStatus.PENDING, VerificationStatus.EXPIRED])
 async def test_allowed_states_can_upload(
     make_user: MakeUser,
@@ -470,6 +506,11 @@ BAD_FILES: dict[str, Callable[[], bytes]] = {
     "truncated-jpeg": lambda: imaging.encode((800, 600), "JPEG")[:400],
     "declared-30000-png": lambda: imaging.png_declaring(30000, 30000),
     "just-over-pixel-limit": lambda: imaging.png_declaring(7100, 7100),
+    # S-01 (25 Dec 2026): a ~200 KB PNG that decodes to 196 MB; two at once killed a 1 GiB api.
+    "declared-7000-png": lambda: imaging.png_declaring(7000, 7000),
+    "transparent-7000-png": lambda: imaging.png_rgba(7000, 7000),
+    "png-over-16-mp": lambda: imaging.png_declaring(4000, 4001),
+    "jpeg-over-50-mp": lambda: imaging.jpeg_declaring(7100, 7100),
     "garbage-with-jpeg-magic": lambda: b"\xff\xd8\xff" + b"\x00" * 300,
     # Raters, 23 Dec 2026: these were accepted end to end.
     "one-pixel-png": lambda: imaging.encode((1, 1), "PNG"),
@@ -483,6 +524,14 @@ BAD_FILES: dict[str, Callable[[], bytes]] = {
 
 NOT_AN_IMAGE = {"gif", "pdf-named-jpg"}  # refused by type
 TOO_SMALL = {"one-pixel-png", "small-jpeg"}
+TOO_MANY_PIXELS = {  # refused from the header, before any pixel is decoded
+    "declared-30000-png",
+    "just-over-pixel-limit",
+    "declared-7000-png",
+    "transparent-7000-png",
+    "png-over-16-mp",
+    "jpeg-over-50-mp",
+}
 UNREADABLE = {
     "truncated-jpeg",
     "garbage-with-jpeg-magic",
@@ -525,6 +574,10 @@ async def test_bad_files_are_refused_naming_the_side_and_nothing_is_written(
         )
     elif name in UNREADABLE:
         assert body["message"] == f"The {side} photo could not be read. Please send another photo."
+    elif name in TOO_MANY_PIXELS:
+        assert body["message"] == (
+            f"The {side} photo has too many pixels. Please use a smaller photo."
+        )
     assert stored_files(storage) == []  # not even the good photo of the pair
     row = await reload(db_session, student)
     assert row.id_card_front_path is None

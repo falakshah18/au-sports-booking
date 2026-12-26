@@ -8,8 +8,9 @@ import { expect, test } from './helpers/test';
 /**
  * The owner's rule (22 Dec 2026): the University is always "Ahmedabad University", never "AU", in
  * anything people read or hear: page text, tab titles, alt text and accessible names. Every route
- * for every role, as the accessibility scan visits them (a11y.spec.ts), plus the booking sheet.
- * Code names (au-red, au-logo.webp) are not visible text and are not checked.
+ * for every role, as the accessibility scan visits them (a11y.spec.ts), plus the booking sheet
+ * and the names of the files staff download. Code names (au-red, au-logo.webp) are not visible
+ * text and are not checked.
  */
 const SIGNED_OUT = ['/login', '/privacy', '/no-such-page'];
 
@@ -35,6 +36,21 @@ const STAFF_PAGES = [
   '/admin/audit',
   '/admin/more',
 ];
+
+/**
+ * A downloaded file's name, from the button that saves it. Waits until the button is free: the
+ * one pressed before is busy (aria-disabled) and the others are off until its file has come.
+ */
+async function downloadName(page: Page, name: string): Promise<string> {
+  const button = page.getByRole('button', { name, exact: true });
+  await expect(button).toBeEnabled();
+  await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  return download.suggestedFilename();
+}
+
+/** "au" as a word of a file name ("au-sports-…"), not inside "ahmedabad-university". */
+const SHORT_NAME_IN_FILE = /(^|[^a-z])au([^a-z]|$)/i;
 
 /** The page has drawn: a heading and nothing loading. */
 async function ready(page: Page): Promise<void> {
@@ -71,6 +87,33 @@ test.describe('the University is never "AU"', () => {
     await (await showSlot(page, 'Badminton Court 1')).click();
     await expect(bookButton(page, 'Badminton Court 1')).toBeVisible();
     await expectNoShortUniversityName(page);
+  });
+
+  // File names are read too (QA 25 Dec 2026, F-04: the usage stats saved "au-sports-usage-stats").
+  test('downloaded files name the University in full', async ({ page }) => {
+    await signInAs(page, people.superAdmin, '/admin/history');
+    await ready(page);
+    const names: string[] = [];
+    for (const button of [
+      'Download spreadsheet',
+      'Download Excel',
+      'Download stats CSV',
+      'Download stats Excel',
+    ]) {
+      names.push(await downloadName(page, button));
+    }
+    await page.goto('/admin/audit');
+    await ready(page);
+    for (const button of ['Download spreadsheet', 'Download Excel']) {
+      names.push(await downloadName(page, button));
+    }
+    expect(names).toHaveLength(6);
+    for (const name of names) {
+      expect(name).toMatch(
+        /^ahmedabad-university-sports-(history|usage-stats|activity)_[a-z0-9_-]+\.(csv|xlsx)$/,
+      );
+      expect(name, `"AU" in the file name ${name}`).not.toMatch(SHORT_NAME_IN_FILE);
+    }
   });
 
   for (const staff of [people.superAdmin, people.admin]) {

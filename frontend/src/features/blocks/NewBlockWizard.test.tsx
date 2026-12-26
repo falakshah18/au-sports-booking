@@ -105,3 +105,25 @@ describe('New block wizard — safe areas', () => {
     expect(body.className).toContain('env(safe-area-inset-left)');
   });
 });
+
+/* QA 26 Dec 2026, round 3: the wizard's bar was a fixed 56 px (`h-appbar`). At 200% text "New
+   block" wraps to two lines and the 2.75rem back button is 88 px, so both spilled over the top of
+   the screen and over the progress bar. Like the other app bars it is now at least 56 px and grows
+   with what is in it (F-06). e2e/layout-staff-bar.spec.ts measures it in Chromium and WebKit. */
+describe('New block wizard — the bar at large text', () => {
+  it('is at least 56 px and grows with its title instead of spilling', async () => {
+    const user = userEvent.setup();
+    const me = makeMe({ id: 'u-sonia', role: 'super_admin', full_name: 'Sonia Mehta' });
+    renderWithProviders(<BlocksPage />, { session: makeSession(me) });
+    await user.click(await screen.findByRole('button', { name: /new block/i }));
+    const dialog = await screen.findByRole('dialog', { name: 'New block' });
+    const row = dialog.querySelector('header')!.firstElementChild!;
+    expect(row).toHaveClass('min-h-appbar', 'items-center');
+    expect(row).not.toHaveClass('h-appbar');
+    // The title wraps between its words and keeps the longer one whole ("New" / "block"): no
+    // min-w-0, which let it shrink to a letter a line beside "Step 1 of 3".
+    const title = within(row as HTMLElement).getByText('New block');
+    expect(title).toHaveClass('flex-1');
+    expect(title).not.toHaveClass('min-w-0');
+  });
+});

@@ -95,7 +95,7 @@ async def get_id_card_photo(
 @delete_router.delete(
     "/{user_id}/id-card",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete a student's stored ID photos on request (Super admin)",
+    summary="Delete a student's stored ID photos on request (Admins and Super admins)",
     openapi_extra=audit_actions(AuditAction.ID_PHOTOS_DELETED),
 )
 async def delete_id_card_photos(

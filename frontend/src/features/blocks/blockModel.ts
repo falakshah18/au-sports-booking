@@ -516,6 +516,17 @@ export function blockErrorText(error: unknown): string {
 }
 
 /**
+ * A clash check that failed for a reason asking again can mend: the server's side (5xx), no
+ * answer (offline, timed out) or too many requests. A refusal of the times themselves (a block in
+ * the past, a bad range: other 4xx) gets the same answer again, so it has no Try again (F-02).
+ */
+export function checkCanRetry(error: unknown): boolean {
+  if (!error) return false;
+  if (!isApiError(error)) return true;
+  return error.status === 0 || error.status >= 500 || [408, 429].includes(error.status);
+}
+
+/**
  * The body of an edit: only the fields that differ from the card. The API keeps each row's own
  * value for a field left out, so renaming a series never moves a day that was moved on its own.
  */

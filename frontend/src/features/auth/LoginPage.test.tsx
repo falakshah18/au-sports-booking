@@ -8,6 +8,7 @@ import { signInWithGoogle } from '@/lib/api/endpoints';
 import type * as Endpoints from '@/lib/api/endpoints';
 import { INSTALLED_KEY } from '@/features/install/installMemory';
 import { getInstallState } from '@/features/install/installPrompt';
+import { KEEP_CLEAR_ATTRIBUTE } from '@/features/install/keepClear';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { PHONES, restoreDevice, stubDevice, UA } from '@/test/device';
 import {
@@ -361,6 +362,49 @@ describe('LoginPage (S01)', () => {
     );
   });
 
+  /*
+   * LB-1 (live cross-browser run, 25 Dec 2026): on a phone held sideways the install card covered
+   * "Continue with Google". The card keeps clear of whatever the page marks as its primary action
+   * (features/install/keepClear.ts): here, the slot that holds the sign-in button, whatever it
+   * shows (Google's button, the mock one, "Loading Google sign-in…", or the could-not-sign-in
+   * banner), and nothing else (the footer is not a primary action: the card covers it by design).
+   */
+  describe('marks the sign-in button as the page action the install card keeps clear of (LB-1)', () => {
+    const keepClear = () => document.querySelectorAll(`[${KEEP_CLEAR_ATTRIBUTE}]`);
+
+    it("Google's button", async () => {
+      renderRoutes(loginRoute, { initialPath: '/login' });
+      const button = await screen.findByRole('button', { name: 'Google OK' });
+      expect(keepClear()).toHaveLength(1);
+      expect(button.closest(`[${KEEP_CLEAR_ATTRIBUTE}]`)).toBe(keepClear()[0]);
+    });
+
+    it('the mock button', () => {
+      envMock.authMocked = true;
+      renderRoutes(loginRoute, { initialPath: '/login' });
+      const button = screen.getByRole('button', { name: 'Continue with Google (mock)' });
+      expect(keepClear()).toHaveLength(1);
+      expect(button.closest(`[${KEEP_CLEAR_ATTRIBUTE}]`)).toBe(keepClear()[0]);
+    });
+
+    it('the banner when sign-in is not set up', () => {
+      envMock.googleClientId = '';
+      renderRoutes(loginRoute, { initialPath: '/login' });
+      const banner = screen.getByText(/VITE_GOOGLE_CLIENT_ID is missing/);
+      expect(banner.closest(`[${KEEP_CLEAR_ATTRIBUTE}]`)).toBe(keepClear()[0]);
+    });
+
+    it('not the footer, the heading or the help line', async () => {
+      renderRoutes(loginRoute, { initialPath: '/login' });
+      await screen.findByRole('button', { name: 'Google OK' });
+      const slot = keepClear()[0];
+      expect(slot.contains(screen.getByRole('heading', { level: 1 }))).toBe(false);
+      expect(slot.contains(screen.getByText(/Use your official/))).toBe(false);
+      expect(slot.contains(screen.getByRole('link', { name: 'Privacy' }))).toBe(false);
+      expect(slot.closest('footer')).toBeNull();
+    });
+  });
+
   it('sends the Google credential as the id token and caches the returned Me', async () => {
     const user = userEvent.setup();
     const me = makeMe();
@@ -558,8 +602,10 @@ describe('LoginPage layout (rater fixes)', () => {
     );
     // px padding and corners (not rem): at 200% text the words grow inside the card instead of
     // the padding eating the width until the headline's longest word no longer fits.
-    // Short desktop windows (1024x600): the vertical padding shrinks with the height, so the
-    // footer below still fits without scrolling; on a tall screen it is the full 32px.
+    // Short desktop windows (1024x600): the vertical padding shrinks with the height (and the
+    // space above the logo, LoginPage.toastRoom.test.tsx), so the footer below still fits without
+    // scrolling, "Install the app" showing too; on a tall screen it is the full 32px. Measured in
+    // a browser by e2e/layout-toast-room.spec.ts ("a 1024 x 600 window").
     expect(card.className).toMatch(/lg:py-\[clamp\(20px,3\.5dvh,32px\)\]/);
     // Below lg the text sits straight on the photo's scrim: nothing of the card may leak there.
     for (const bare of ['bg-white', 'rounded-[16px]', 'border-line', 'px-[36px]']) {

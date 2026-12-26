@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Permission } from '@/auth/permissions';
 import { useCan, useSession } from '@/auth/useSession';
 import { useSettings, useStaffHomeSummary, useSports } from '@/lib/api/queries';
@@ -17,6 +17,35 @@ export function useDebouncedValue<T>(value: T, delay = DEBOUNCE_MS): T {
     return () => clearTimeout(timer);
   }, [serialized, delay]);
   return JSON.parse(debounced) as T;
+}
+
+/**
+ * A clash check that failed is asked again by the next edit, once the typing pauses (F-02, QA
+ * 25 Dec 2026): the reason is not part of the check, so typing it left "Please try again" and a
+ * dead save button on screen until a court or a time changed. Returns the function to call on
+ * every edit. `failed` is the check's error when asking again can mend it (else null); `stale`
+ * says new times are waiting to be checked (they are checked on their own, so nothing is resent).
+ */
+export function useCheckAgainOnEdit(
+  failed: unknown,
+  stale: boolean,
+  tryAgain: () => Promise<unknown>,
+): () => void {
+  const [edits, setEdits] = useState(0);
+  const settled = useDebouncedValue(edits);
+  const latest = useRef({ failed, stale, tryAgain });
+  useEffect(() => {
+    latest.current = { failed, stale, tryAgain };
+  });
+  useEffect(() => {
+    if (settled === 0) return;
+    const now = latest.current;
+    // One request per key at a time: tryAgain sends nothing while one is on its way.
+    if (now.failed && !now.stale) void now.tryAgain();
+  }, [settled]);
+  return () => {
+    if (latest.current.failed) setEdits((n) => n + 1);
+  };
 }
 
 /** `max_block_series_days` default (business-rules.md), while the real value isn't known. */
@@ -99,6 +128,8 @@ export function useCourts() {
   }
   return {
     sports: list,
+    /** `GET /sports` itself, for its load-error notice and Try again (useLoadFailure). */
+    query: sports,
     isPending: sports.isPending,
     error: sports.error,
     venueName: (id: number) => names.get(id) ?? 'Court',

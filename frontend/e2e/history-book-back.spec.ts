@@ -40,7 +40,7 @@ async function openBookFromProfile(page: Page) {
 
 async function bookACourt(page: Page) {
   await page
-    .getByRole('button', { name: /, Free, Court \d, book the whole court$/ })
+    .getByRole('button', { name: /, Avl, Court \d, book the whole court$/ })
     .first()
     .click();
   const sheet = page.getByRole('dialog', { name: 'Book this court?' });
@@ -117,7 +117,7 @@ test('the sheet closed with Back, then Forward, then a tab: the tab opens, and B
 }) => {
   await openBookFromProfile(page);
   await page
-    .getByRole('button', { name: /, Free, Court \d, book the whole court$/ })
+    .getByRole('button', { name: /, Avl, Court \d, book the whole court$/ })
     .first()
     .click();
   await expect(page.getByRole('dialog', { name: 'Book this court?' })).toBeVisible();

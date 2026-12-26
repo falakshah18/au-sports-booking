@@ -70,8 +70,9 @@ def test_every_field_but_bypass_quota_is_required(missing: str) -> None:
     [
         (0, True),
         (1, True),
-        (100, True),  # no sport-specific cap: any non-negative count is accepted
-        (INT4_MAX - 1, True),
+        (50, True),  # the same cap as a self-service booking (F-09, 25 Dec 2026)
+        (51, False),
+        (INT4_MAX - 1, False),
         (-1, False),
         (INT4_MAX, False),
         (True, False),
