@@ -3,13 +3,20 @@
 Both endpoints are public. Their bodies hold only fixed strings (no versions,
 hostnames, DSNs, or exception text), and a failed readiness check logs the
 exception class name only.
+
+The readiness check's database result is reused for ``HEALTH_CACHE_SECONDS`` and
+probes that arrive while a check runs wait for that one check (H-10, 25 Dec 2026):
+the endpoint is public, so a flood of requests must not each open a connection to
+the database. Each answer is still built for its own request (its request id).
 """
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
-from typing import cast
+from dataclasses import dataclass
+from typing import Final, cast
 
 from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
@@ -22,14 +29,28 @@ from app.core.errors import ERROR_STATUS, ErrorCode, build_error_payload, curren
 logger = logging.getLogger(__name__)
 
 HEALTH_CHECK_TIMEOUT_SECONDS = 2.0
+# How long one database check answers for. The uptime check probes about once a minute, so it
+# always gets a fresh result in practice; a flood gets at most one check per this many seconds.
+HEALTH_CACHE_SECONDS: Final = 5.0
 NO_STORE_HEADERS = {"Cache-Control": "no-store"}
 _UNAVAILABLE_MESSAGE = "The service is temporarily unavailable. Please try again shortly."
+# The clock the cache reads (a test moves it; patching time.monotonic itself would move asyncio's).
+_clock = time.monotonic
 
 # Timed-out probes still cancelling in the background; held so they are not
 # garbage-collected before their session cleanup finishes.
 _abandoned_probes: set[asyncio.Task[None]] = set()
 
 router = APIRouter()
+
+
+@dataclass
+class _ReadinessState:
+    """The last database check of one app (``app.state.readiness``)."""
+
+    checked_at: float | None = None
+    failure: str | None = None  # the exception class name, or None when the check passed
+    running: asyncio.Task[str | None] | None = None
 
 
 async def _ping_database(request: Request) -> None:
@@ -85,13 +106,46 @@ async def health_live() -> JSONResponse:
     )
 
 
-@router.get("/health", include_in_schema=False)
-async def health_ready(request: Request) -> JSONResponse:
-    """Service and PostgreSQL readiness probe (`SELECT 1` with a 2-second deadline)."""
+def _readiness_state(request: Request) -> _ReadinessState:
+    state = getattr(request.app.state, "readiness", None)
+    if not isinstance(state, _ReadinessState):
+        state = _ReadinessState()
+        request.app.state.readiness = state
+    return state
+
+
+async def _run_check(request: Request, state: _ReadinessState) -> str | None:
+    """One database check; records and returns its failure (class name) or None."""
+    failure: str | None = None
     try:
         await _ping_database_with_deadline(request)
     except Exception as exc:
-        logger.warning("health readiness check failed: %s", type(exc).__name__)
+        failure = type(exc).__name__
+        logger.warning("health readiness check failed: %s", failure)
+    finally:
+        state.running = None
+    state.failure = failure
+    state.checked_at = _clock()
+    return failure
+
+
+async def _database_failure(request: Request) -> str | None:
+    """The database check's failure, or None: the cached result while it is fresh, else the
+    check already running, else a new one. A probe whose client goes away (cancelled) never
+    cancels the shared check."""
+    state = _readiness_state(request)
+    if state.checked_at is not None and _clock() - state.checked_at < HEALTH_CACHE_SECONDS:
+        return state.failure
+    if state.running is None:
+        state.running = asyncio.create_task(_run_check(request, state))
+    return await asyncio.shield(state.running)
+
+
+@router.get("/health", include_in_schema=False)
+async def health_ready(request: Request) -> JSONResponse:
+    """Service and PostgreSQL readiness probe (`SELECT 1` with a 2-second deadline), its
+    database result reused for ``HEALTH_CACHE_SECONDS``."""
+    if await _database_failure(request) is not None:
         return JSONResponse(
             status_code=ERROR_STATUS[ErrorCode.SERVICE_UNAVAILABLE],
             content={

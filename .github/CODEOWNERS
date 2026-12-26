@@ -6,7 +6,9 @@
 # `@username` or `@org/team` that has write access, then remove the leading "# ".
 # Paths below that name @falakshah18 (the repository owner at the time of writing) are the
 # scanner, container build, deploy and security files. When the repository moves to AU, replace
-# @falakshah18 on every line with AU's owner.
+# @falakshah18 on every line with AU's owner. These lines only ask for a review once the branch
+# ruleset in CONTRIBUTING.md (require_code_owner_review) is on; until then anyone who can push
+# to main can change any of these files.
 #
 # Docs: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 
@@ -20,8 +22,12 @@
 # Scanner configuration and exceptions can hide findings; require a real owner review.
 /.github/CODEOWNERS                @falakshah18
 /.github/workflows/security.yml    @falakshah18
-# The deploy workflow and script change what runs in production.
+# The deploy workflow and script change what runs in production. deploy-tools/ is the Firebase
+# CLI the deploy job runs signed in (package.json pin and the whole locked tree); scripts/ holds
+# the deploy gate, the install script and skip-gate-users.txt (who may skip the test gate).
 /.github/workflows/deploy.yml      @falakshah18
+/.github/workflows/deploy-tools.yml @falakshah18
+/.github/deploy-tools/             @falakshah18
 /deploy/gcp/                       @falakshah18
 /.github/scripts/                  @falakshah18
 /.dockerignore                     @falakshah18

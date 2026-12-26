@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from app.middleware.security_headers import SECURITY_HEADERS
+from app.middleware.security_headers import FRAME_OPTIONS, HSTS, SECURITY_HEADERS
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 NGINX_DIR = REPO_ROOT / "deploy" / "nginx"
@@ -244,8 +244,31 @@ def test_no_add_header_above_location_level() -> None:
 
 
 def test_the_api_header_file_matches_the_fastapi_middleware() -> None:
-    expected = {**SECURITY_HEADERS, "Cache-Control": "no-store"}
+    # Every header FastAPI sends on an API answer, nginx sends on its own JSON errors (429, 413,
+    # 503), X-Frame-Options included (LP-03). HSTS follows TLS on both sides: FastAPI sends it when
+    # COOKIE_SECURE, nginx when the browser used TLS ($hsts_value, empty over plain HTTP), with
+    # the value of nginx's own pages, which has no includeSubDomains (undecided, #97).
+    expected = {
+        **SECURITY_HEADERS,
+        **FRAME_OPTIONS,
+        "Strict-Transport-Security": "$hsts_value",
+        "Cache-Control": "no-store",
+    }
     assert headers_of(CONF_D / "api-security-headers.inc") == expected
+
+
+@pytest.mark.parametrize(("scheme", "behind_tls"), [("https", True), ("http", False)])
+def test_nginx_api_errors_send_hsts_of_at_least_a_year_only_over_tls(
+    scheme: str, behind_tls: bool
+) -> None:
+    value = resolve("hsts_value", {"scheme": scheme, "http_x_forwarded_proto": ""})
+    if behind_tls:
+        directives = [d.strip() for d in value.split(";")]
+        assert int(directives[0].removeprefix("max-age=")) >= 365 * 24 * 3600
+        assert "preload" not in value
+        assert HSTS.startswith(directives[0])  # the same max-age as FastAPI's
+    else:
+        assert value == ""
 
 
 def test_named_locations_have_no_conflicting_header() -> None:

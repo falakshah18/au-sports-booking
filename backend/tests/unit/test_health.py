@@ -323,3 +323,140 @@ async def test_concurrent_probes_against_a_hung_database_all_answer_within_the_d
     assert [r.status_code for r in responses] == [503] * 10
     assert len({r.json()["request_id"] for r in responses}) == 10
     assert elapsed < 5
+
+
+# --- A flood of probes does not reach the database (H-10, 25 Dec 2026) -------------------------
+
+
+class _CountingSessions:
+    """Session override that counts how many sessions were opened, and can be made to fail."""
+
+    def __init__(self, session: Any) -> None:
+        self.session = session
+        self.opened = 0
+
+    async def __call__(self) -> AsyncIterator[Any]:
+        self.opened += 1
+        yield self.session
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
+    fake = _Clock()
+    monkeypatch.setattr(health, "_clock", fake)
+    return fake
+
+
+async def test_probes_within_a_few_seconds_share_one_database_check(
+    test_config: AppConfig, clock: _Clock
+) -> None:
+    sessions = _CountingSessions(_HealthySession())
+    async with _client(_app(test_config, sessions)) as client:
+        answers = [await client.get("/api/v1/health") for _ in range(20)]
+        clock.now += health.HEALTH_CACHE_SECONDS - 0.01
+        answers.append(await client.get("/api/v1/health"))
+
+    assert [r.status_code for r in answers] == [200] * 21
+    assert all(r.json() == READY_OK for r in answers)
+    assert sessions.opened == 1
+
+
+async def test_after_a_few_seconds_the_database_is_checked_again(
+    test_config: AppConfig, clock: _Clock
+) -> None:
+    sessions = _CountingSessions(_HealthySession())
+    async with _client(_app(test_config, sessions)) as client:
+        await client.get("/api/v1/health")
+        clock.now += health.HEALTH_CACHE_SECONDS
+        await client.get("/api/v1/health")
+
+    assert sessions.opened == 2
+    assert health.HEALTH_CACHE_SECONDS <= 10  # the uptime check must see an outage quickly
+
+
+async def test_a_burst_of_concurrent_probes_opens_one_session(
+    test_config: AppConfig, clock: _Clock
+) -> None:
+    class _SlowHealthy:
+        async def execute(self, _statement: Any) -> int:
+            await asyncio.sleep(0.05)
+            return 1
+
+    sessions = _CountingSessions(_SlowHealthy())
+    async with _client(_app(test_config, sessions)) as client:
+        answers = await asyncio.gather(*(client.get("/api/v1/health") for _ in range(50)))
+
+    assert [r.status_code for r in answers] == [200] * 50
+    assert sessions.opened == 1
+
+
+async def test_a_failure_is_remembered_briefly_then_recovery_is_seen(
+    test_config: AppConfig, clock: _Clock, caplog: pytest.LogCaptureFixture
+) -> None:
+    sessions = _CountingSessions(_FailingSession())
+    with caplog.at_level(logging.WARNING, logger="app.api.v1.health"):
+        async with _client(_app(test_config, sessions)) as client:
+            first = await client.get("/api/v1/health", headers={"X-Request-ID": "probe-down-001"})
+            sessions.session = _HealthySession()  # the database is back
+            second = await client.get("/api/v1/health", headers={"X-Request-ID": "probe-down-002"})
+            clock.now += health.HEALTH_CACHE_SECONDS
+            third = await client.get("/api/v1/health")
+
+    _assert_unavailable_envelope(first, expected_rid="probe-down-001")
+    _assert_unavailable_envelope(second, expected_rid="probe-down-002")  # its own request id
+    assert third.status_code == 200
+    assert sessions.opened == 2
+    # One warning per database check, not per probe.
+    assert [r.getMessage() for r in _health_records(caplog)] == [
+        "health readiness check failed: OSError"
+    ]
+
+
+async def test_a_probe_that_goes_away_does_not_cancel_the_shared_check(
+    test_config: AppConfig, clock: _Clock
+) -> None:
+    class _SlowHealthy:
+        async def execute(self, _statement: Any) -> int:
+            await asyncio.sleep(0.2)
+            return 1
+
+    sessions = _CountingSessions(_SlowHealthy())
+    app = _app(test_config, sessions)
+    async with _client(app) as client:
+        gone = asyncio.create_task(client.get("/api/v1/health"))
+        await asyncio.sleep(0.05)
+        gone.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await gone
+        waiting = await client.get("/api/v1/health")
+
+    assert waiting.status_code == 200
+    assert sessions.opened == 1  # the cancelled probe's check finished and answered the next one
+
+
+async def test_each_app_keeps_its_own_result(test_config: AppConfig, clock: _Clock) -> None:
+    down = _CountingSessions(_FailingSession())
+    up = _CountingSessions(_HealthySession())
+    async with _client(_app(test_config, down)) as client:
+        assert (await client.get("/api/v1/health")).status_code == 503
+    async with _client(_app(test_config, up)) as client:
+        assert (await client.get("/api/v1/health")).status_code == 200
+
+
+async def test_the_live_check_never_touches_the_database_or_the_cache(
+    test_config: AppConfig, clock: _Clock
+) -> None:
+    sessions = _CountingSessions(_FailingSession())
+    app = _app(test_config, sessions)
+    async with _client(app) as client:
+        for _ in range(5):
+            assert (await client.get("/api/v1/health/live")).status_code == 200
+    assert sessions.opened == 0

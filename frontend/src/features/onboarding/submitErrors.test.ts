@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError, parseErrorResponse } from '@/lib/api/client';
+import { getErrorMessage } from '@/lib/api/errors';
 import { TOO_BIG_MESSAGE } from './imagePipeline';
 import { CONNECTION_MESSAGE, mapSubmitError } from './submitErrors';
 
@@ -121,5 +122,82 @@ describe('mapSubmitError', () => {
       kind: 'other',
       message: 'Something went wrong on our side. Please try again.',
     });
+  });
+});
+
+// 25 Dec 2026: POST /me/onboarding answers 503 with its own sentence when all 8 upload slots of the
+// instance are taken or the photo check stays busy past its wait (backend DECODE_BUSY_MESSAGE).
+// The page showed the generic "The service is busy right now… Reference: …" instead.
+describe('mapSubmitError on 503 SERVICE_UNAVAILABLE', () => {
+  const BUSY = "We're checking other students' photos right now. Please try again in a minute.";
+  const GENERIC = 'The service is busy right now. Please try again in a moment.';
+  const REQUEST_ID = 'abcdef0123456789';
+  const busyResponse = (body: string, contentType = 'application/json') =>
+    new Response(body, {
+      status: 503,
+      headers: { 'Content-Type': contentType, 'X-Request-ID': REQUEST_ID },
+    });
+
+  it("shows the API's own sentence, without a reference", () => {
+    const error = new ApiError(503, 'SERVICE_UNAVAILABLE', BUSY, undefined, {
+      requestId: REQUEST_ID,
+    });
+    expect(mapSubmitError(error)).toEqual({ kind: 'other', message: BUSY });
+  });
+
+  it('reads that sentence from the body the API sends', async () => {
+    const error = await parseErrorResponse(
+      busyResponse(
+        JSON.stringify({
+          error_code: 'SERVICE_UNAVAILABLE',
+          message: BUSY,
+          request_id: REQUEST_ID,
+        }),
+      ),
+    );
+    expect(mapSubmitError(error)).toEqual({ kind: 'other', message: BUSY });
+  });
+
+  it('trims the sentence', () => {
+    expect(mapSubmitError(new ApiError(503, 'SERVICE_UNAVAILABLE', `  ${BUSY}\n`))).toEqual({
+      kind: 'other',
+      message: BUSY,
+    });
+  });
+
+  it('falls back to the shared busy copy when the message is empty or blank', () => {
+    for (const message of ['', '   ', '\n\t']) {
+      expect(mapSubmitError(new ApiError(503, 'SERVICE_UNAVAILABLE', message))).toEqual({
+        kind: 'other',
+        message: GENERIC,
+      });
+    }
+  });
+
+  it('keeps the shared copy and its reference for a 503 the API did not write', async () => {
+    // Cloud Run, Firebase Hosting or nginx in front: an HTML, plain or empty body, or an envelope
+    // with no message. The client then has only its own fallback sentence, not the API's.
+    const bodies: [string, string][] = [
+      ['<html><body>503 Service Unavailable</body></html>', 'text/html'],
+      ['Service Unavailable', 'text/plain'],
+      ['', 'text/plain'],
+      [JSON.stringify({ error_code: 'SERVICE_UNAVAILABLE', message: '' }), 'application/json'],
+      [JSON.stringify({ error_code: 'SERVICE_UNAVAILABLE' }), 'application/json'],
+    ];
+    for (const [body, type] of bodies) {
+      const error = await parseErrorResponse(busyResponse(body, type));
+      expect(error.code).toBe('SERVICE_UNAVAILABLE');
+      expect(mapSubmitError(error)).toEqual({
+        kind: 'other',
+        message: `${GENERIC} Reference: abcdef01`,
+      });
+    }
+  });
+
+  it("leaves other pages' 503 copy as it was", () => {
+    const error = new ApiError(503, 'SERVICE_UNAVAILABLE', BUSY, undefined, {
+      requestId: REQUEST_ID,
+    });
+    expect(getErrorMessage(error)).toBe(`${GENERIC} Reference: abcdef01`);
   });
 });

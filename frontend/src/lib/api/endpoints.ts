@@ -284,7 +284,11 @@ export async function downloadAnalyticsExport(
   const file = await apiDownload('/admin/analytics', {
     query: { ...params, format },
   });
-  return { ...file, filename: file.filename ?? `au-sports-usage-stats.${format}` };
+  // Never "AU" alone (ADR-020), as the server's own name for the file.
+  return {
+    ...file,
+    filename: file.filename ?? `ahmedabad-university-sports-usage-stats.${format}`,
+  };
 }
 
 /* ───────────────────────────── Admin: Today & Bookings ───────────────────────────── */
@@ -334,8 +338,18 @@ export const bulkApproveUsers = (input: BulkApproveInput) =>
   apiFetch<BulkApproveResult>('/admin/users/bulk-approve', { method: 'POST', body: input });
 
 /** [All staff] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason, always) with allow_reupload. */
-export const updateUserStatus = (userId: string, input: UpdateUserStatusInput) =>
-  apiFetch<AdminStudent>(`/admin/users/${userId}/status`, { method: 'PATCH', body: input });
+export const updateUserStatus = (
+  userId: string,
+  input: UpdateUserStatusInput,
+  opts: { keepalive?: boolean } = {},
+) =>
+  apiFetch<AdminStudent>(`/admin/users/${userId}/status`, {
+    method: 'PATCH',
+    body: input,
+    // The page is going away (an A approval sent from `pagehide`): the browser finishes the
+    // request after it has gone. Same cookie and CSRF header as any other request.
+    ...(opts.keepalive ? { keepalive: true } : {}),
+  });
 
 /** [All staff] `PATCH /admin/users/{id}/verification` */
 export const updateUserVerification = (userId: string, input: UpdateVerificationInput) =>

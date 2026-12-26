@@ -103,6 +103,16 @@ services:
   api:
     build: ./backend
     image: au-sports-backend:local
+    # The image trusts proxy headers from loopback only (H-05). Here nginx is the proxy and the
+    # only thing that can reach this port (no `ports:` in this file; nginx overwrites
+    # X-Forwarded-For with $remote_addr), so trust it. Narrow "*" to nginx's network before
+    # this stack ever serves production (#98, F1). The e2e file inherits this; the dev override
+    # replaces it.
+    command:
+      [
+        "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
+        "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log",
+      ]
     restart: unless-stopped
     logging: *default-logging
     security_opt:

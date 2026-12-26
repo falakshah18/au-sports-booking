@@ -227,6 +227,45 @@ describe('activity log spreadsheet download', () => {
   });
 });
 
+describe('usage-stats download (F-04: never "AU" alone)', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  beforeEach(() => vi.stubGlobal('fetch', fetchMock));
+  afterEach(() => {
+    fetchMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the server's name for the file", async () => {
+    const { downloadAnalyticsExport } = await import('./endpoints');
+    fetchMock.mockResolvedValueOnce(
+      new Response('x', {
+        headers: {
+          'Content-Disposition':
+            'attachment; filename="ahmedabad-university-sports-usage-stats_2026-01-01_2026-12-25.csv"',
+        },
+      }),
+    );
+    const file = await downloadAnalyticsExport(
+      { from_date: '2026-01-01', to_date: '2026-12-25' },
+      'csv',
+    );
+    expect(file.filename).toBe('ahmedabad-university-sports-usage-stats_2026-01-01_2026-12-25.csv');
+  });
+
+  it.each(['csv', 'xlsx'] as const)(
+    'falls back to ahmedabad-university-sports-usage-stats.%s when the server sends none',
+    async (format) => {
+      const { downloadAnalyticsExport } = await import('./endpoints');
+      fetchMock.mockResolvedValueOnce(new Response('x'));
+      const file = await downloadAnalyticsExport(
+        { from_date: '2026-01-01', to_date: '2026-12-25' },
+        format,
+      );
+      expect(file.filename).toBe(`ahmedabad-university-sports-usage-stats.${format}`);
+    },
+  );
+});
+
 describe('download filenames (attacks)', () => {
   it('reads plain and RFC 5987 names, and never lets a header pick a folder', async () => {
     const { filenameFromDisposition } = await import('./client');

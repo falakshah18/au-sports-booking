@@ -1224,7 +1224,7 @@ async def test_browsing_slots_is_open_to_a_student_off_campus(
 
 @pytest.mark.parametrize(
     ("companions", "expected_total"),
-    [(0, 1), (4, 5), (100, 101), (2**31 - 2, 2**31 - 1)],
+    [(0, 1), (4, 5), (50, 51)],
 )
 async def test_companions_records_one_plus_companions(
     db_session: AsyncSession, client_as: ClientAs, companions: int, expected_total: int
@@ -1253,7 +1253,7 @@ async def test_missing_companions_is_rejected(
     assert await confirmed_count(db_session, venue) == 0
 
 
-@pytest.mark.parametrize("companions", [-1, 2**31 - 1])
+@pytest.mark.parametrize("companions", [-1, 51, 2**31 - 2, 2**31 - 1])
 async def test_companions_outside_the_integer_party_size_is_rejected(
     db_session: AsyncSession, client_as: ClientAs, companions: int
 ) -> None:

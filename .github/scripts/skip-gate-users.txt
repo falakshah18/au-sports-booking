@@ -1,0 +1,6 @@
+# GitHub logins, besides the repository owner, who may start a deploy with skip_gate (deploy.yml):
+# one per line; a # starts a comment. Empty means only the repository owner may skip the gate.
+# Read by check-skip-gate.sh from the commit being deployed. CODEOWNERS sends every change to this
+# file to the owner for review, once the branch ruleset in CONTRIBUTING.md is on.
+# Under an organisation the "repository owner" is the organisation, not a person, so list the
+# people who may skip here (docs/07-operations/ci-cd.md#run-a-deploy-by-hand).
