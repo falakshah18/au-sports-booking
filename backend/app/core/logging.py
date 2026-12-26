@@ -1,7 +1,6 @@
 """Structured IST JSON logging, PII/secret redaction, and pure ASGI access-log middleware."""
 
 import asyncio
-import ipaddress
 import json
 import logging
 import re
@@ -20,6 +19,7 @@ from sqlalchemy.exc import DBAPIError
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core.client_ip import edge_ip, forwarded_entries, trusted_client_ip
 from app.core.request_id import get_request_id
 from app.core.time import IST
 from app.db.error_info import constraint_name, sqlstate
@@ -374,28 +374,25 @@ def configure_logging(level: str = "INFO") -> None:
     uv_access.disabled = True
 
 
-def _is_ip_address(value: str) -> bool:
-    try:
-        ipaddress.ip_address(value)
-    except ValueError:
-        return False
-    return True
+def _extract_client_ips(scope: Scope, trusted_proxy_hops: int) -> tuple[str | None, str | None]:
+    """``(client_ip, edge_ip)``: the address the per-IP rate limits key on, and the one the
+    nearest trusted proxy saw (``app.core.client_ip``).
 
-
-def _extract_client_ip(scope: Scope) -> str | None:
-    headers = Headers(scope=scope)
-    forwarded_for = headers.get("x-forwarded-for")
-    if forwarded_for:
-        first_hop = forwarded_for.split(",", 1)[0].strip()
-        # Only log a real IP: the header is client-influenced and must not smuggle text into logs.
-        if _is_ip_address(first_hop):
-            return first_hop
+    ``client_ip`` used to be the left-most ``X-Forwarded-For`` entry, which a caller writes itself
+    on a direct call to Cloud Run (LP-02, 25 Dec 2026). ``edge_ip`` (the right-most entry, written
+    by Cloud Run's front end; ``None`` with no trusted proxies) is the one no caller can choose:
+    Hosting's address on a proxied request, the caller's own on a direct one. Only plain IP
+    addresses are ever logged.
+    """
     client = scope.get("client")
+    peer = None
     if client and isinstance(client, (list, tuple)) and len(client) >= 1:
         host = client[0]
         if isinstance(host, str) and host:
-            return host
-    return None
+            peer = host
+    entries = forwarded_entries(Headers(scope=scope).getlist("x-forwarded-for"))
+    client_ip = trusted_client_ip(entries, peer, trusted_proxy_hops)
+    return client_ip, edge_ip(entries, trusted_proxy_hops)
 
 
 def _extract_route_template(scope: Scope) -> str:
@@ -422,10 +419,15 @@ def _extract_user_id(scope: Scope) -> str | None:
 
 
 class AccessLogMiddleware:
-    """Pure ASGI middleware logging one structured JSON line per HTTP request (no PII)."""
+    """Pure ASGI middleware logging one structured JSON line per HTTP request (no PII).
 
-    def __init__(self, app: ASGIApp) -> None:
+    ``trusted_proxy_hops`` is ``TRUSTED_PROXY_HOPS``: ``client_ip`` is the same trusted address
+    the per-IP rate limits use.
+    """
+
+    def __init__(self, app: ASGIApp, trusted_proxy_hops: int = 0) -> None:
         self.app = app
+        self.trusted_proxy_hops = trusted_proxy_hops
         self._logger = logging.getLogger("app.access")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -450,13 +452,16 @@ class AccessLogMiddleware:
             raw_path = scope.get("path", "")
             is_health = route in _HEALTH_PATHS or raw_path in _HEALTH_PATHS
 
+            client_ip, proxy_edge = _extract_client_ips(scope, self.trusted_proxy_hops)
             extra: dict[str, Any] = {
                 "method": scope.get("method", ""),
                 "route": route,
                 "status": status_code,
                 "duration_ms": duration_ms,
-                "client_ip": _extract_client_ip(scope),
+                "client_ip": client_ip,
             }
+            if proxy_edge is not None and proxy_edge != client_ip:
+                extra["edge_ip"] = proxy_edge
             user_id = _extract_user_id(scope)
             if user_id is not None:
                 extra["user_id"] = user_id

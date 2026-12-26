@@ -560,7 +560,10 @@ function parseBookingBody(raw: unknown): CreateBookingInput | Response {
   } else if (companions < 0 || companions > MAX_COMPANIONS) {
     issues.push({
       loc: ['body', 'companions'],
-      msg: companions < 0 ? 'Input should be >= 0' : 'Input should fit integer range',
+      msg:
+        companions < 0
+          ? 'Input should be >= 0'
+          : `Input should be less than or equal to ${MAX_COMPANIONS}`,
       type: companions < 0 ? 'greater_than_equal' : 'less_than_equal',
     });
   }

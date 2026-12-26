@@ -79,8 +79,9 @@ def test_every_field_is_required(missing: str) -> None:
     [
         (0, True),
         (1, True),
-        (100, True),  # no sport-specific cap: any non-negative integer is accepted
-        (INT4_MAX - 1, True),
+        (50, True),  # one cap for every sport: MAX_COMPANIONS (F-09, 25 Dec 2026)
+        (51, False),
+        (INT4_MAX - 1, False),
         (-1, False),
         (INT4_MAX, False),
         (True, False),

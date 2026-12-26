@@ -200,6 +200,50 @@ describe('the install popup in the app', () => {
     await vi.waitFor(() => expect(sheet).toHaveFocus());
   });
 
+  /*
+   * LB-1 (live cross-browser run, 25 Dec 2026): an iPhone 15 Pro held sideways (734 x 343). jsdom
+   * has no layout, so the boxes measured on the live site are set by hand: the sign-in action (the
+   * box around whatever the page shows for it, not the page around it) at y 258-310, the card
+   * 94px tall across the middle. Nothing here names the mark the page uses: the real sign-in page
+   * and the real popup have to agree on it.
+   */
+  it('iPhone on its side: no card by itself over the sign-in button; "Install the app" still opens it', async () => {
+    stubDevice(PHONES.iphone);
+    // The card's code up front, so "not there" below is not just "not loaded yet".
+    await import('./InstallSheetPanel');
+    const realInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 343 });
+    try {
+      const { container } = renderApp('/login', { persona: 'signed_out' });
+      const heading = await signInHeading();
+      const action = within(container).getByText(
+        /Sign-in isn.t available|Continue with Google|Loading Google sign-in/,
+      );
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        return this.hasAttribute('data-install-card') ? 94 : 0;
+      });
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: Element,
+      ) {
+        if (this.hasAttribute('data-install-card')) return new DOMRect(159, 249, 416, 94);
+        if (this.contains(action) && !this.contains(heading)) return new DOMRect(157, 258, 420, 52);
+        return new DOMRect();
+      });
+      await passTime(INSTALL_SHEET_DELAY_MS * 2);
+      expect(installSheet()).not.toBeInTheDocument();
+      expect(installCardSpace()).toBe('');
+      fireEvent.click(screen.getByRole('button', { name: 'Install the app' }));
+      const sheet = await screen.findByRole('dialog', { name: INSTALL_TITLE });
+      await vi.waitFor(() => expect(sheet).toHaveFocus());
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+      expect(installSheet()).not.toBeInTheDocument();
+    } finally {
+      if (realInnerHeight) Object.defineProperty(window, 'innerHeight', realInnerHeight);
+    }
+  });
+
   it('appears on the student home (Book a court), above the bottom tabs', async () => {
     stubDevice(PHONES.android);
     renderApp('/book', { persona: 'student_approved' });

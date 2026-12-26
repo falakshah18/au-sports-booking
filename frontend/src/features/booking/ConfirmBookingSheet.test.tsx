@@ -222,18 +222,29 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     expect(input).toHaveValue('12');
   });
 
-  it('caps a typed count at the stored party-size limit (#348)', async () => {
+  /*
+   * F-09 (cross-browser QA, 25 Dec 2026): the box took up to 2,147,483,646 (the stored column's
+   * bound), so a party of two billion could be recorded. 50 people with you, the server's cap too.
+   */
+  it('caps a typed count at 50 people, the same cap as the server (F-09)', async () => {
+    expect(MAX_COMPANIONS).toBe(50);
     const { dialog, onConfirm } = renderSheet();
     const user = userEvent.setup();
     const input = within(dialog).getByLabelText('How many people are coming with you?');
     const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
     await user.clear(input);
-    await user.type(input, '2147483647');
-    expect(input).toHaveValue('2147483646');
-    expect(within(dialog).queryByText(/whole number|Total party size/)).toBeNull();
+    await user.type(input, '51');
+    expect(input).toHaveValue('50');
+    for (const huge of ['2147483646', '2147483647', '99999999999999999999999']) {
+      fireEvent.change(input, { target: { value: huge } });
+      expect(input).toHaveValue('50');
+    }
+    // No huge number, and no range sentence, anywhere in the sheet.
+    expect(dialog).not.toHaveTextContent(/2,14|2147|whole number|Total party size/);
+    expect(within(dialog).getByText('50 people coming with you.')).toHaveClass('sr-only');
     expect(book).toBeEnabled();
     await user.click(book);
-    expect(onConfirm).toHaveBeenCalledWith(2147483646);
+    expect(onConfirm).toHaveBeenCalledWith(50);
   });
 
   it('normalises empty, zero and leading-zero input to 0', async () => {
@@ -294,10 +305,29 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
   it('shows no visible validation or total-party-size sentence', () => {
     const { dialog } = renderSheet();
     expect(dialog).not.toHaveTextContent(/whole number from 0|Total party size/);
-    // The helper line is the only sentence under the box, and it is not a live error.
+    // The helper line is the only sentence under the box, and it is not a live error. It says
+    // the cap in plain words (F-09), so the box stopping at 50 is no surprise.
     expect(
-      within(dialog).getByText('Enter 0 if playing alone, or any tentative number for any sport.'),
+      within(dialog).getByText('Enter 0 if playing alone, or a tentative number up to 50.'),
     ).toBeInTheDocument();
+  });
+
+  /*
+   * F-10 (cross-browser QA, 25 Dec 2026): the box showed focus only as a darker border
+   * (`focus:outline-none focus:border-ink`); every other control has the app's focus ring
+   * (`:focus-visible` in styles/index.css). It must not opt out of it.
+   */
+  it('the group-size box keeps the focus ring every other control has (F-10)', () => {
+    const { dialog } = renderSheet();
+    const input = within(dialog).getByLabelText('How many people are coming with you?');
+    const classes = input.className.split(/\s+/);
+    expect(classes.filter((c) => /outline-(none|hidden|0)\b/.test(c))).toEqual([]);
+    expect(classes.filter((c) => /^focus(-visible)?:ring-0$/.test(c))).toEqual([]);
+    // The same steppers beside it keep it too.
+    for (const name of ['Fewer people', 'More people']) {
+      const button = within(dialog).getByRole('button', { name });
+      expect(button.className).not.toMatch(/outline-(none|hidden|0)\b/);
+    }
   });
 
   it.each([

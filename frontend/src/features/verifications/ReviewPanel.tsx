@@ -2,7 +2,7 @@ import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Avatar, Button, IconButton, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
-import { getAdminStudent } from '@/lib/api/endpoints';
+import { getAdminStudent, updateUserStatus } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent, IdCardSide, RejectionCode } from '@/lib/api/types';
 import { ExpiryLine } from './ExpiryLine';
@@ -149,8 +149,15 @@ export function ReviewPanel({
    */
   const deciding = useRef(false);
 
-  /** `moveOn: false` when the panel is closing anyway (an A shortcut sent as the panel left). */
-  async function approve({ moveOn = true }: { moveOn?: boolean } = {}) {
+  /**
+   * `moveOn: false` when the panel is closing anyway (an A shortcut sent as the panel left).
+   * `keepalive`: the page is going away (`pagehide`), so the request starts here, at once, and the
+   * browser finishes it after the page has gone (F-03).
+   */
+  async function approve({
+    moveOn = true,
+    keepalive = false,
+  }: { moveOn?: boolean; keepalive?: boolean } = {}) {
     if (deciding.current) return;
     if (expiry && verifiedUntilOutOfRange(expiry, today)) {
       // Before today or more than 60 months ahead (#88): the server would refuse it, so say it at
@@ -162,17 +169,19 @@ export function ReviewPanel({
     }
     deciding.current = true;
     onDeciding(student.id);
+    const input = {
+      status: 'APPROVED',
+      expected_status: 'PENDING',
+      ...(expiry ? { verified_until: expiry } : {}),
+      // Photos the student replaced after they were opened come back as 409 too.
+      expected_id_card_uploaded_at: student.id_card_uploaded_at,
+    } as const;
+    // Before any await: the mutation starts its request a few microtasks later.
+    const sent = keepalive ? updateUserStatus(student.id, input, { keepalive: true }) : undefined;
+    // Its failure is handled below (through the mutation), never reported as unhandled meanwhile.
+    void sent?.catch(() => undefined);
     try {
-      await status.mutateAsync({
-        userId: student.id,
-        input: {
-          status: 'APPROVED',
-          expected_status: 'PENDING',
-          ...(expiry ? { verified_until: expiry } : {}),
-          // Photos the student replaced after they were opened come back as 409 too.
-          expected_id_card_uploaded_at: student.id_card_uploaded_at,
-        },
-      });
+      await status.mutateAsync({ userId: student.id, input, sent });
       toast.show({
         message: `Approved. ${first} will get an email.`,
         icon: Check,
@@ -262,6 +271,26 @@ export function ReviewPanel({
     void approve({ moveOn: false });
   });
   useEffect(() => () => flushShortcut(), []);
+
+  // The page itself goes away while an A is waiting (reload, tab closed, another site): React
+  // unmounts nothing then, so the approval was lost although the panel promised it (QA 25 Dec
+  // 2026, F-03). It is sent at once instead, with keepalive. Undo has already cleared it, and
+  // clearing it here first means the timer and the unmount never send it a second time. A page
+  // kept for Back (`persisted`) comes back with the answer shown, as for any approval.
+  const sendShortcutNow = useEffectEvent(() => {
+    const pending = pendingShortcut.current;
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    pendingShortcut.current = null;
+    setShortcutWaiting(false);
+    toast.dismiss(pending.toastId);
+    void approve({ keepalive: true });
+  });
+  useEffect(() => {
+    const onPageHide = () => sendShortcutNow();
+    window.addEventListener('pagehide', onPageHide);
+    return () => window.removeEventListener('pagehide', onPageHide);
+  }, []);
 
   /**
    * "Reject…" while an A is waiting: the approver changed their mind, so the waiting approval is

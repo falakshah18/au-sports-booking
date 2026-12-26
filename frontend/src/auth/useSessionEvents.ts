@@ -9,6 +9,7 @@ import { messageForCode } from '@/lib/api/errors';
 import { getMe, resetLocationRequirement } from '@/lib/api/endpoints';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { isStaffRole } from '@/lib/api/types';
+import { onSignedOutElsewhere } from './crossTab';
 import { loginPathFor } from './next';
 import { homePathFor } from './stage';
 
@@ -19,6 +20,8 @@ export const SESSION_EVENT_DEBOUNCE_MS = 3000;
  * Reacts to the API client's events:
  * - 401 (`SESSION_EXPIRED_EVENT`): clear cached data, `me` = null, one toast, go to
  *   `/login?next=<current path and query>`.
+ * - Sign out in another tab of this browser (`onSignedOutElsewhere`, F-07): the same, at once,
+ *   instead of showing the student's pages from cache until a poll fails.
  * - 403 FORBIDDEN / FORBIDDEN_ROLE (`ACCESS_DENIED_EVENT`): refetch `/me`, toast, go home.
  * - 403 ACCOUNT_UNVERIFIED for a student: refetch `/me`; the route guard moves them on.
  */
@@ -49,6 +52,9 @@ export function useSessionEvents(): void {
       if (debounced('expired')) return;
       if (queryClient.getQueryData(queryKeys.me) === null) return; // already signed out
       queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== queryKeys.me[0] });
+      // A GET /me sent before the session ended (a focus refetch) must not answer with the user
+      // after this and put the signed-in pages back.
+      void queryClient.cancelQueries({ queryKey: queryKeys.me });
       queryClient.setQueryData(queryKeys.me, null);
       toast.show({ message: messageForCode('UNAUTHENTICATED'), icon: LogIn });
       const { pathname, search } = where.current;
@@ -87,9 +93,11 @@ export function useSessionEvents(): void {
 
     window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
     window.addEventListener(ACCESS_DENIED_EVENT, onDenied);
+    const stopListeningToOtherTabs = onSignedOutElsewhere(onSessionExpired);
     return () => {
       window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
       window.removeEventListener(ACCESS_DENIED_EVENT, onDenied);
+      stopListeningToOtherTabs();
     };
   }, [queryClient, navigate, toast]);
 }
