@@ -249,6 +249,30 @@ async def test_it_gives_up_rather_than_queue_bookings_behind_an_open_transaction
 
 
 @pytest.mark.slow
+async def test_an_index_build_waits_for_a_writer_longer_than_the_lock_timeout(
+    committed_db: CommittedDb,
+) -> None:
+    """A concurrent build blocks nobody while it waits, so the 5 second limit ends before it."""
+    engine = committed_db.engine
+    cfg = make_alembic_config(engine.url.render_as_string(hide_password=False))
+
+    try:
+        await asyncio.to_thread(command.downgrade, cfg, BEFORE)
+        async with committed_db.session() as writer:
+            await _insert_audit(writer, "user", "someone", {})
+            upgrade = asyncio.create_task(asyncio.to_thread(command.upgrade, cfg, REVISION))
+            try:
+                await _wait_for_a_blocked_migration(engine)
+                await asyncio.sleep(6)
+                await writer.commit()
+            finally:
+                await writer.rollback()
+                await upgrade
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+
+
+@pytest.mark.slow
 async def test_an_interrupted_migration_can_be_run_again(committed_db: CommittedDb) -> None:
     """Each step commits on its own, so a failed run leaves some done; an interrupted concurrent
     build also leaves an unusable index under the name."""
