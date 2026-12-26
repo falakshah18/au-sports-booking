@@ -176,7 +176,7 @@ export function ConfirmBookingSheet({
             type="button"
             aria-label="Fewer people"
             disabled={companions <= 0}
-            onClick={() => setCompanionsText(String(Math.max(0, companions - 1)))}
+            onClick={() => setCompanionsText((text) => String(Math.max(0, Number(text) - 1)))}
             className="inline-flex size-11 shrink-0 items-center justify-center rounded-au border border-line-strong bg-white text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Minus aria-hidden="true" size={18} strokeWidth={2} />
@@ -202,7 +202,9 @@ export function ConfirmBookingSheet({
             type="button"
             aria-label="More people"
             disabled={companions >= MAX_COMPANIONS}
-            onClick={() => setCompanionsText(String(Math.min(MAX_COMPANIONS, companions + 1)))}
+            onClick={() =>
+              setCompanionsText((text) => String(Math.min(MAX_COMPANIONS, Number(text) + 1)))
+            }
             className="inline-flex size-11 shrink-0 items-center justify-center rounded-au border border-line-strong bg-white text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus aria-hidden="true" size={18} strokeWidth={2} />
