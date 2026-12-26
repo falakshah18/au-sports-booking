@@ -620,8 +620,10 @@ export default function SettingsPage() {
               invalid={orderError || !value.opening_time}
               changed={isChanged('opening_time')}
             />
-            {/* "to" stays with the closing time when the sentence wraps (SA-AND-23). */}
-            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+            {/* "to" stays with the closing time when the sentence wraps (SA-AND-23), and the pair
+                is never wider than the row: iPhone Safari draws a time field about 410 px wide at
+                200% text, and the page scrolled sideways (QA 25 Dec 2026, F-06). */}
+            <span className="inline-flex max-w-full min-w-0 items-center gap-2 whitespace-nowrap">
               <span>to</span>
               <PillTime
                 label="Courts close at"

@@ -90,8 +90,9 @@ class BulkApproveRequest(_ResponseModel):
     """Body of ``POST /admin/users/bulk-approve`` (api-design.md "ID Checks"; #41).
 
     1-100 students, each listed once (``422 VALIDATION_ERROR`` otherwise). ``verified_until``, if
-    given, is used for everyone approved and follows the single-approval range (today to 10
-    years ahead); ``null`` gives each of them approval date + 6 months (ADR-012).
+    given, is used for everyone approved and follows the single-approval range (today to 5 years
+    ahead, ``MAX_VERIFIED_UNTIL_MONTHS``); ``null`` gives each of them the approval date plus the
+    Booking rules' ``verification_validity_months`` (6 by default; ADR-012).
     """
 
     students: list[BulkApproveStudent] = Field(min_length=1, max_length=BULK_APPROVE_MAX_STUDENTS)

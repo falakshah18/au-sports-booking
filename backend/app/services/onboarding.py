@@ -129,11 +129,21 @@ async def submit_onboarding(
 
     Order: caller state, consent and the current terms and privacy notice agreed to
     (``agreement_due``: ``403
-    TERMS_NOT_ACCEPTED``; all cheap) -> both images re-encoded in memory (nothing written
-    if either fails) -> new files written under new random names -> lock the user row
-    ``FOR NO KEY UPDATE``, re-check the state, update the row, commit -> delete the previous files
-    (best effort; the orphan sweep catches a failure). If the database step fails the new files
-    are deleted and the old ones kept. Returns the updated user.
+    TERMS_NOT_ACCEPTED``; all cheap) -> the read transaction ends -> both images re-encoded in
+    memory (nothing written if either fails) -> new files written under new random names -> lock
+    the user row ``FOR NO KEY UPDATE`` in a new transaction, re-check the state and the agreement
+    against the terms and privacy notice current *then*, update the row, commit -> delete the
+    previous files (best effort; the orphan sweep catches a failure). If the database step fails
+    the new files are deleted and the old ones kept. Returns the updated user.
+
+    No transaction is open, and no pooled connection held, while the photos wait for the decode
+    slot and are decoded (up to ``DECODE_WAIT_SECONDS`` and one decode each, 25 Dec 2026): a
+    waiting upload used to hold one of the pool's connections from every other request, and a
+    long wait outlasted Postgres' 30 s ``idle_in_transaction_session_timeout``, failing with a
+    500 after both photos were processed. The read transaction is ended with ``commit`` (nothing
+    has been written: the rate limit commits its own count) rather than ``rollback``, because a
+    rollback expires every loaded object, and the route still reads the ``system_settings`` row
+    and the user afterwards: async SQLAlchemy refuses the lazy reload (``MissingGreenlet``).
     """
     started = time.monotonic()
     user_id = user.id
@@ -143,6 +153,9 @@ async def submit_onboarding(
     terms = await load_current_terms(session)
     privacy_version = await load_current_privacy_version(session)
     _assert_terms_accepted(user, terms.version, privacy_version)
+    # Ends the read transaction and returns its connection to the pool (expire_on_commit=False:
+    # every loaded object stays usable). The lock below re-reads everything it checks.
+    await session.commit()
     front_image = await process_id_card_async(front, "front")
     back_image = await process_id_card_async(back, "back")
 
@@ -156,8 +169,11 @@ async def submit_onboarding(
             # Deleted, or its personal data deleted (#151) while this request was running.
             raise ApiError(401, ErrorCode.UNAUTHENTICATED, SESSION_ENDED_MESSAGE)
         _assert_can_upload(locked)
-        # The acceptance may have gone stale (new rules) or been needed meanwhile (a rejection).
-        _assert_terms_accepted(locked, terms.version, privacy_version)
+        # The acceptance may have gone stale (new rules or a new privacy notice published while
+        # the photos were decoded) or been needed meanwhile (a rejection): both read again here.
+        current_terms = await load_current_terms(session)
+        current_privacy = await load_current_privacy_version(session)
+        _assert_terms_accepted(locked, current_terms.version, current_privacy)
         assert_transition(locked.verification_status, VerificationStatus.PENDING)
         old_paths = [p for p in (locked.id_card_front_path, locked.id_card_back_path) if p]
         await users_repo.replace_id_card(

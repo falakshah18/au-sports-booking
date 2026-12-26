@@ -7,6 +7,7 @@ import { useMe } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { rememberSignedIn } from '@/lib/api/sessionHint';
 import { isStaffRole } from '@/lib/api/types';
+import { announceSignedOut } from './crossTab';
 import { SessionContext, type Session } from './sessionContext';
 import { useSessionEvents } from './useSessionEvents';
 
@@ -31,6 +32,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
     queryClient.setQueryData(queryKeys.me, null);
     clearOnboardingDraft();
+    // The other open tabs go to sign-in too, instead of showing this user's pages (F-07).
+    announceSignedOut();
     await navigate('/login', { replace: true });
   }, [navigate, queryClient]);
 
