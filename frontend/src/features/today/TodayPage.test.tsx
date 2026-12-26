@@ -310,6 +310,50 @@ describe('Today — offline and portrait tablets', () => {
     await waitFor(() => expect(screen.queryByText("You're offline")).not.toBeInTheDocument());
   });
 
+  it('offline, the "as of" time uses server_time instead of a skewed device clock (#25)', async () => {
+    setViewport(1440);
+    server.use(
+      http.get('*/admin/bookings/today', () =>
+        HttpResponse.json({
+          date: '2026-12-26',
+          server_time: '2026-12-26T09:15:00+05:30',
+          venues: [],
+        }),
+      ),
+    );
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-26T18:45:00+05:30'));
+    try {
+      renderToday('admin');
+      await screen.findByText(/updates every 15 seconds/);
+      act(() => onlineManager.setOnline(false));
+      expect(await screen.findByText(/Showing the games as of 9:15 AM\./)).toBeVisible();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('renders the board instead of an infinite skeleton when server_time is missing, falling back safely offline', async () => {
+    setViewport(1440);
+    server.use(
+      http.get('*/admin/bookings/today', () =>
+        HttpResponse.json({
+          date: '2026-12-26',
+          server_time: '',
+          venues: [],
+        }),
+      ),
+    );
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-26T18:45:00+05:30'));
+    try {
+      renderToday('admin');
+      expect(await screen.findByText(/updates every 15 seconds/)).toBeInTheDocument();
+      act(() => onlineManager.setOnline(false));
+      expect(await screen.findByText(/Showing the games as of 6:45 PM\./)).toBeVisible();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('while the refresh fails, the line says how often it now tries', async () => {
     setViewport(1440);
     const queryClient = createTestQueryClient();

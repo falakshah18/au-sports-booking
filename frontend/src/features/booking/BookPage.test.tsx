@@ -270,6 +270,144 @@ describe('BookPage — ?date= (Book another time from My bookings)', () => {
       await screen.findByText(byWholeText('1 Badminton booking left today')),
     ).toBeInTheDocument();
   });
+
+  it('still opens a valid ?date= after server_time arrives when the device clock is behind', async () => {
+    const serverToday = mockToday();
+    const wanted = addDays(serverToday, 2); // valid for server [today..today+3]
+    const realDateNow = Date.now;
+    const skewedMs = Date.parse(`${addDays(serverToday, -4)}T12:00:00+05:30`);
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(skewedMs);
+    server.use(
+      http.get(api('/slots'), ({ request }) => {
+        const requestedDate = new URL(request.url).searchParams.get('date') ?? serverToday;
+        if (requestedDate < serverToday || requestedDate > addDays(serverToday, 3)) {
+          return apiError(400, 'INVALID_WINDOW', 'Outside booking window');
+        }
+        return HttpResponse.json({
+          date: requestedDate,
+          sport_id: Number(new URL(request.url).searchParams.get('sport_id')),
+          server_time: `${serverToday}T14:20:00+05:30`,
+          venues: [
+            {
+              venue_id: 5,
+              name: 'Table 1',
+              slots: [
+                {
+                  start: `${requestedDate}T16:00:00+05:30`,
+                  end: `${requestedDate}T17:00:00+05:30`,
+                  state: 'open',
+                  spots_left: 1,
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+    try {
+      renderBook(`/book?sport=2&date=${wanted}`, withWindow(3));
+      await findBoard('Table tennis');
+      await waitFor(() => expect(pressedDay()).toHaveAttribute('data-date', wanted));
+    } finally {
+      spy.mockRestore();
+      expect(Date.now).toBe(realDateNow);
+    }
+  });
+
+  it('falls back to server today when a skewed device clock sends an out-of-window ?date=', async () => {
+    const serverToday = mockToday();
+    const beyond = addDays(serverToday, 4); // outside server [today..today+3]
+    const skewedMs = Date.parse(`${addDays(serverToday, 2)}T12:00:00+05:30`);
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(skewedMs);
+    server.use(
+      http.get(api('/slots'), ({ request }) => {
+        const requestedDate = new URL(request.url).searchParams.get('date') ?? serverToday;
+        if (requestedDate < serverToday || requestedDate > addDays(serverToday, 3)) {
+          return apiError(400, 'INVALID_WINDOW', 'Outside booking window');
+        }
+        return HttpResponse.json({
+          date: requestedDate,
+          sport_id: Number(new URL(request.url).searchParams.get('sport_id')),
+          server_time: `${serverToday}T14:20:00+05:30`,
+          venues: [
+            {
+              venue_id: 1,
+              name: 'Court 1',
+              slots: [
+                {
+                  start: `${requestedDate}T16:00:00+05:30`,
+                  end: `${requestedDate}T17:00:00+05:30`,
+                  state: 'open',
+                  spots_left: 1,
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+    try {
+      renderBook(`/book?sport=1&date=${beyond}`, withWindow(3));
+      await findBoard('Badminton');
+      await waitFor(() => expect(pressedDay()).toHaveAttribute('data-date', serverToday));
+      expect(screen.queryByText("We couldn't load the times.")).not.toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('does not override a sport switch made before the first server_time reply', async () => {
+    const serverToday = mockToday();
+    const wanted = addDays(serverToday, 2);
+    const skewedMs = Date.parse(`${addDays(serverToday, -4)}T12:00:00+05:30`);
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(skewedMs);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let firstSlots = true;
+    server.use(
+      http.get(api('/slots'), async ({ request }) => {
+        const url = new URL(request.url);
+        const requestedDate = url.searchParams.get('date') ?? serverToday;
+        const sportId = Number(url.searchParams.get('sport_id'));
+        if (firstSlots) {
+          firstSlots = false;
+          await gate;
+        }
+        return HttpResponse.json({
+          date: requestedDate,
+          sport_id: sportId,
+          server_time: `${serverToday}T14:20:00+05:30`,
+          venues: [
+            {
+              venue_id: sportId === 2 ? 5 : 1,
+              name: sportId === 2 ? 'Table 1' : 'Court 1',
+              slots: [
+                {
+                  start: `${requestedDate}T16:00:00+05:30`,
+                  end: `${requestedDate}T17:00:00+05:30`,
+                  state: 'open',
+                  spots_left: 1,
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+    try {
+      const user = userEvent.setup();
+      renderBook(`/book?sport=1&date=${wanted}`, withWindow(3));
+      const ttTile = await screen.findByRole('button', { name: /Table tennis/ });
+      await user.click(ttTile);
+      release();
+      await findBoard('Table tennis');
+      expect(pressedDay()).toHaveAttribute('data-date', serverToday);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('BookPage — tablets (640-1023 px)', () => {

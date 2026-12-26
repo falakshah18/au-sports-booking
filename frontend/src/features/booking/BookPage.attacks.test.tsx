@@ -588,4 +588,47 @@ describe('Back button, toasts over sheets, focus after Done', () => {
     await waitFor(() => expect(myConfirmed()).toBe(booked));
     expect(await findBoard()).toBeInTheDocument();
   });
+
+  it('keeps the confirm sheet open and busy immediately on Book even if a poll turns the slot full', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(api('/bookings'), async () => {
+        await gate;
+        return undefined;
+      }),
+    );
+    const { user, queryClient } = renderBook();
+    const { dialog, book } = await openFourPm(user);
+    await user.click(book);
+    // Simulate a poll updating the slot to 'full' while the booking request is in flight.
+    const cached = queryClient.getQueriesData<{
+      venues: { venue_id: number; slots: { start: string; state: string }[] }[];
+    }>({
+      queryKey: ['slots'],
+    });
+    for (const [key, data] of cached) {
+      if (!data?.venues) continue;
+      queryClient.setQueryData(key, {
+        ...data,
+        venues: data.venues.map((v) =>
+          v.venue_id === 1
+            ? {
+                ...v,
+                slots: v.slots.map((s) =>
+                  s.start.includes('T16:00') ? { ...s, state: 'full' } : s,
+                ),
+              }
+            : v,
+        ),
+      });
+    }
+    expect(dialog).toBeVisible();
+    expect(within(dialog).queryByText(/Someone just booked that court/)).not.toBeInTheDocument();
+    expect(book).toHaveAttribute('aria-busy', 'true');
+    release();
+    expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
+  });
 });
