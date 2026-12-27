@@ -31,10 +31,16 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  // A write already on its way keeps the dialog open, so its answer is never thrown away.
+  function cancel() {
+    if (loading) return;
+    onCancel();
+  }
+
   return (
     <Sheet
       open={open}
-      onClose={onCancel}
+      onClose={cancel}
       role="alertdialog"
       title={title}
       footer={
@@ -46,7 +52,7 @@ export function ConfirmDialog({
           >
             {confirmLabel}
           </Button>
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="secondary" disabled={loading} onClick={cancel}>
             {cancelLabel}
           </Button>
         </>

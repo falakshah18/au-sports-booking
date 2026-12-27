@@ -174,10 +174,11 @@ export default function AuditPage() {
   const rangeErrorId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  const q = useDebouncedValue(search.trim(), 300);
+  const liveSearch = search.trim();
+  const q = useDebouncedValue(liveSearch, 300);
   const searchTooShort = q.length > 0 && q.length < SEARCH_MIN;
   const rangeError = from && to && from > to ? 'The first date is after the last date.' : undefined;
-  const searching = search.trim() !== '';
+  const searching = liveSearch !== '';
   const filtered = Boolean(searching || actor || from || to);
 
   const params: AuditParams = {
@@ -232,8 +233,13 @@ export default function AuditPage() {
     if (inFlight.current) return;
     inFlight.current = true;
     setDownloading(format);
+    // What the person typed, even inside the list's 300 ms wait: otherwise the file is the whole log.
+    const exportParams: AuditParams = {
+      ...params,
+      q: liveSearch.length >= SEARCH_MIN ? liveSearch : undefined,
+    };
     try {
-      await downloadAuditLog(params, format);
+      await downloadAuditLog(exportParams, format);
       toast.show({
         tone: 'success',
         icon: Download,

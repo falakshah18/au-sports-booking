@@ -155,9 +155,19 @@ export function BulkDecisionPanel({ students, today, layout, onClose }: BulkDeci
     return true;
   }
 
+  // From the tap until the approval settles: "Stop selecting" would otherwise unmount the panel
+  // mid-request, and `isPending` only arrives with a later render.
+  const approving = useRef(false);
+
+  function close() {
+    if (approving.current || bulk.isPending) return;
+    onClose();
+  }
+
   async function approve() {
+    if (approving.current || bulk.isPending || count === 0) return;
     setProblem(null);
-    if (bulk.isPending || count === 0) return;
+    approving.current = true;
     try {
       const result = await bulk.mutateAsync({ students: checkedPhotos, verified_until: null });
       if (result.approved_count > 0) {
@@ -179,6 +189,8 @@ export function BulkDecisionPanel({ students, today, layout, onClose }: BulkDeci
       onClose();
     } catch (error) {
       setProblem(getErrorMessage(error));
+    } finally {
+      approving.current = false;
     }
   }
 
@@ -197,7 +209,13 @@ export function BulkDecisionPanel({ students, today, layout, onClose }: BulkDeci
       className="flex flex-col gap-4 pb-28 lg:pb-0 [@media(max-height:500px)]:pb-0"
     >
       <div className="flex items-center gap-2">
-        <IconButton icon={X} label="Stop selecting" onClick={onClose} className="-ml-2" />
+        <IconButton
+          icon={X}
+          label="Stop selecting"
+          disabled={bulk.isPending}
+          onClick={close}
+          className="-ml-2"
+        />
         <h2
           id="bulk-title"
           ref={titleRef}

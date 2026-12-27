@@ -247,3 +247,35 @@ describe('RejectSheet — rater fixes', () => {
     expect(within(sheet).getByText(/That.s the limit/)).toBeInTheDocument();
   });
 });
+
+describe('RejectSheet — cannot be closed while the rejection is on its way', () => {
+  it('ignores Escape while submitting is true', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <RejectSheet
+        studentName="Riya Shah"
+        submitting={true}
+        onReject={vi.fn()}
+        onClose={onClose}
+      />,
+    );
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('still closes on Escape when it is not submitting', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <RejectSheet
+        studentName="Riya Shah"
+        submitting={false}
+        onReject={vi.fn()}
+        onClose={onClose}
+      />,
+    );
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalled();
+  });
+});

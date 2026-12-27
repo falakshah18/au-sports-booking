@@ -61,6 +61,13 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
     onReject(quick?.code ?? 'OTHER', message, allowReupload);
   }
 
+  // Escape and the close button wait for the rejection already on its way: closing now would
+  // throw away its answer and leave the screen looking untouched.
+  function close() {
+    if (submitting) return;
+    onClose();
+  }
+
   /** The re-upload choice changes: an untouched quick reason follows it ("retake" vs "visit"). */
   function changeReupload(next: boolean) {
     setAllowReupload(next);
@@ -72,7 +79,7 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
   return (
     <Sheet
       open
-      onClose={onClose}
+      onClose={close}
       role="alertdialog"
       // At 400% zoom (or a phone on its side) the header and footer alone fill the panel, so the
       // whole panel scrolls instead and "Reject and tell" can always be reached (raters 22 Dec).

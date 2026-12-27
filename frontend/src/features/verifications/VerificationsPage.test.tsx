@@ -1193,3 +1193,153 @@ describe('ID checks — a double-click sends one request (browser-found)', () =>
     expect(sent).toHaveLength(1);
   });
 });
+
+/*
+ * Raters, 22 Dec 2026: the same mid-write gap as AddStaffSheet and ConfirmSheet, on the ID checks
+ * screens. Closing the sheet or the panel while the write was on its way threw the answer away.
+ */
+describe('ID checks — the sheets cannot be closed while a write is on its way', () => {
+  // A held request is let go after each test, so one failing assertion cannot stall the next test.
+  const held: Array<() => void> = [];
+  afterEach(() => {
+    held.splice(0).forEach((release) => release());
+  });
+  const heldGate = () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    held.push(release);
+    return { gate, release: () => release() };
+  };
+
+  it('Reject: Escape cannot close the sheet while the rejection is on its way', async () => {
+    setViewport(1440);
+    const { gate, release } = heldGate();
+    server.use(
+      http.patch(api('/admin/users/:id/status'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'INTERNAL_ERROR', message: 'boom', request_id: 'r1' },
+          { status: 500 },
+        );
+      }),
+    );
+    const user = renderIdChecks('admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: 'Reject…' }));
+    const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
+    fireEvent.change(within(sheet).getByRole('textbox', { name: /Message for Riya/ }), {
+      target: { value: 'Photo is too blurry to read.' },
+    });
+    const rejectBtn = within(sheet).getByRole('button', { name: 'Reject and tell Riya' });
+
+    fireEvent.click(rejectBtn);
+    await user.keyboard('{Escape}');
+    expect(sheet).toBeVisible();
+    // The shared mutation is rejecting, so Approve ID must not spin as if it were approving.
+    expect(screen.getByRole('button', { name: 'Approve ID' })).not.toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+
+    release();
+    await waitFor(() => expect(rejectBtn).not.toHaveAttribute('aria-busy', 'true'));
+  });
+
+  it('Revoke access: stays open on Keep access and Escape (even in the same tick)', async () => {
+    setViewport(1440);
+    const { gate, release } = heldGate();
+    server.use(
+      http.patch(api('/admin/users/:id/status'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'INTERNAL_ERROR', message: 'boom', request_id: 'r1' },
+          { status: 500 },
+        );
+      }),
+    );
+    const user = renderIdChecks('admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: /^Expiring soon/ }));
+    expect(await reviewHeading('Farhan Qureshi')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Revoke access…' }));
+    const sheet = screen.getByRole('alertdialog', { name: "Revoke Farhan's access?" });
+    fireEvent.change(within(sheet).getByLabelText(/Reason Farhan will see/), {
+      target: { value: 'You have graduated.' },
+    });
+    const confirm = within(sheet).getByRole('button', { name: 'Revoke access and tell Farhan' });
+    const keep = within(sheet).getByRole('button', { name: 'Keep access' });
+
+    act(() => {
+      confirm.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      keep.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await user.keyboard('{Escape}');
+    expect(sheet).toBeVisible();
+
+    release();
+    expect(await within(sheet).findByRole('alert')).toBeVisible();
+  });
+
+  it('Delete ID photos: stays open on Keep photos and Escape (even in the same tick)', async () => {
+    setViewport(1440);
+    const { gate, release } = heldGate();
+    server.use(
+      http.delete(api('/admin/users/:id/id-card'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'INTERNAL_ERROR', message: 'boom', request_id: 'r1' },
+          { status: 500 },
+        );
+      }),
+    );
+    const user = renderIdChecks('super_admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: /^Expiring soon/ }));
+    expect(await reviewHeading('Farhan Qureshi')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete ID photos…' }));
+    const sheet = screen.getByRole('alertdialog', { name: "Delete Farhan's ID photos?" });
+    const confirm = within(sheet).getByRole('button', { name: 'Delete photos and end access' });
+    const keep = within(sheet).getByRole('button', { name: 'Keep photos' });
+
+    act(() => {
+      confirm.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      keep.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await user.keyboard('{Escape}');
+    expect(sheet).toBeVisible();
+
+    release();
+    expect(await within(sheet).findByRole('alert')).toBeVisible();
+  });
+
+  it('Select several: Stop selecting cannot unmount the panel while the approval is on its way', async () => {
+    setViewport(1440);
+    const { gate, release } = heldGate();
+    server.use(
+      http.post(api('/admin/users/bulk-approve'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'INTERNAL_ERROR', message: 'boom', request_id: 'r1' },
+          { status: 500 },
+        );
+      }),
+    );
+    const user = renderIdChecks('admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: 'Select several' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Riya Shah' }));
+    const approve = screen.getByRole('button', { name: 'Approve 1 student' });
+    const stop = screen.getByRole('button', { name: 'Stop selecting' });
+
+    act(() => {
+      approve.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      stop.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(screen.getByRole('heading', { name: 'Select students' })).toBeVisible();
+
+    release();
+    expect(await screen.findByText(/boom/)).toBeVisible();
+  });
+});

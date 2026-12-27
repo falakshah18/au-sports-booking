@@ -49,9 +49,11 @@ export function ChangeRoleSheet({
   const remove = useRemoveStaff();
   const updating = useSingleFlight(update.isPending);
   const removing = useSingleFlight(remove.isPending);
-  // From the tap until the role change settles: a reset() while it is in flight would drop its
+  // From the tap until the change settles: a reset()/close while it is in flight would drop its
   // toast/close/error (see Edit block), and `isPending` only arrives with a later render.
   const savingRole = useRef(false);
+  const removingMember = useRef(false);
+  const busy = update.isPending || remove.isPending;
   const bookings = member.upcoming_bookings_count;
   /** The only signed-in Super admin: nothing here can change (business-rules.md, last SA). */
   const locked = member.is_last_super_admin && member.role === 'super_admin';
@@ -60,8 +62,24 @@ export function ChangeRoleSheet({
   const isMe = me?.id === member.id;
   const unchanged = role === member.role;
 
+  // A close (Escape, the close button, the safe button) waits for the write already on its way.
+  function close() {
+    if (savingRole.current || removingMember.current || busy) return;
+    onClose();
+  }
+
+  function closeSuper() {
+    if (savingRole.current || update.isPending) return;
+    setConfirmSuper(false);
+  }
+
+  function closeRemove() {
+    if (removingMember.current || remove.isPending) return;
+    setConfirmRemove(false);
+  }
+
   function save() {
-    if (unchanged) return;
+    if (unchanged || removingMember.current || remove.isPending) return;
     if (role === 'super_admin' && !confirmSuper) {
       setConfirmSuper(true);
       return;
@@ -91,7 +109,9 @@ export function ChangeRoleSheet({
   }
 
   function removeMember() {
-    removing.run((done) =>
+    if (savingRole.current || update.isPending) return;
+    removing.run((done) => {
+      removingMember.current = true;
       remove.mutate(member.id, {
         onSuccess: () => {
           const cancelled =
@@ -106,11 +126,12 @@ export function ChangeRoleSheet({
           if (isMe) void refresh();
         },
         onSettled: () => {
+          removingMember.current = false;
           done();
           setConfirmRemove(false);
         },
-      }),
-    );
+      });
+    });
   }
 
   const error = update.error ?? remove.error;
@@ -119,7 +140,7 @@ export function ChangeRoleSheet({
     <>
       <Sheet
         open
-        onClose={onClose}
+        onClose={close}
         size="lg"
         title={canChooseRole ? `Change role for ${name}` : name}
         description={member.full_name ? member.email : 'Not signed in yet'}
@@ -129,19 +150,19 @@ export function ChangeRoleSheet({
               <Button
                 leadingIcon={Check}
                 loading={update.isPending && !confirmSuper}
-                aria-disabled={unchanged || undefined}
+                aria-disabled={unchanged || remove.isPending || undefined}
                 onClick={save}
               >
                 {unchanged
                   ? `Keep as ${ROLE_META[role].label}`
                   : `Change to ${ROLE_META[role].label}`}
               </Button>
-              <Button variant="secondary" onClick={onClose}>
+              <Button variant="secondary" disabled={busy} onClick={close}>
                 Cancel
               </Button>
             </>
           ) : (
-            <Button variant="secondary" onClick={onClose}>
+            <Button variant="secondary" disabled={busy} onClick={close}>
               Close
             </Button>
           )
@@ -163,7 +184,8 @@ export function ChangeRoleSheet({
               legend="Their role"
               value={role}
               onChange={(next) => {
-                if (!savingRole.current) update.reset();
+                if (savingRole.current || removingMember.current || busy) return;
+                update.reset();
                 setRole(next);
               }}
             />
@@ -186,7 +208,11 @@ export function ChangeRoleSheet({
                 variant="dangerOutline"
                 size="sm"
                 leadingIcon={UserMinus}
-                onClick={() => setConfirmRemove(true)}
+                disabled={busy}
+                onClick={() => {
+                  if (savingRole.current || removingMember.current || busy) return;
+                  setConfirmRemove(true);
+                }}
               >
                 Remove from staff
               </Button>
@@ -201,14 +227,14 @@ export function ChangeRoleSheet({
           confirmLabel="Yes, make Super admin"
           loading={update.isPending}
           onConfirm={save}
-          onCancel={() => setConfirmSuper(false)}
+          onCancel={closeSuper}
         />
       )}
 
       {confirmRemove && (
         <Sheet
           open
-          onClose={() => setConfirmRemove(false)}
+          onClose={closeRemove}
           role="alertdialog"
           size="sm"
           // Removing yourself is allowed (business-rules.md: an Admin may remove Admins, only the
@@ -225,7 +251,7 @@ export function ChangeRoleSheet({
               >
                 {isMe ? 'Remove myself' : `Remove ${firstName}`}
               </Button>
-              <Button variant="secondary" onClick={() => setConfirmRemove(false)}>
+              <Button variant="secondary" disabled={remove.isPending} onClick={closeRemove}>
                 {isMe ? 'Keep my access' : 'Keep them'}
               </Button>
             </>

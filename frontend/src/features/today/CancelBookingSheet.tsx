@@ -63,10 +63,16 @@ export function CancelBookingSheet({
     }
   }
 
+  // A cancel already on its way keeps the sheet open: its 409 or 500 must be read, not lost.
+  function close() {
+    if (inFlight.current || submitting) return;
+    onClose();
+  }
+
   return (
     <Sheet
       open
-      onClose={onClose}
+      onClose={close}
       role="alertdialog"
       title={`Cancel ${firstName(name)}'s booking?`}
       description={`${courtLabel(court)}, ${formatTimeRange(slot.start, slot.end)}.${player.booked_by_staff ? ' A staff booking.' : ''} ${name} gets an email with your reason, and the booking goes back to their limit for today.`}
@@ -75,7 +81,7 @@ export function CancelBookingSheet({
           <Button variant="danger" loading={submitting} onClick={() => void submit()}>
             Cancel {firstName(name)}&apos;s booking
           </Button>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={submitting} onClick={close}>
             Keep booking
           </Button>
         </>

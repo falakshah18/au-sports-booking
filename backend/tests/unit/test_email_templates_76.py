@@ -81,14 +81,17 @@ def test_approved() -> None:
     assert mail.subject == "You can now book sports courts at Ahmedabad University"
     assert mail.text.startswith("Hi Asha,\n\n")
     assert (
-        "Good news: the sports office has checked your ID card. You can now book a spot on "
+        "Good news: the sports office has checked your ID card. You can now book a court on "
         "the University's sports courts." in mail.text
     )
     assert "Your access lasts until 30 June 2027. We'll email you before it ends." in mail.text
     assert f"Book a court: {BASE}/book\n" in mail.text
-    assert 'tap "Invite friends" to send them the link. Each friend books their own spot.' in (
-        mail.text
+    # One booking takes the whole court (ADR-014), so friends come along instead of booking.
+    assert (
+        'tap "Invite friends" to share the details. Your friends play on your court and '
+        "don't need to book separately." in mail.text
     )
+    assert "Each friend books their own spot" not in mail.text
     assert f'href="{BASE}/book"' in _html(mail)
 
 

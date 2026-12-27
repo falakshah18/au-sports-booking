@@ -231,8 +231,13 @@ export default function HistoryPage() {
     if (inFlight.current) return;
     inFlight.current = true;
     setDownloading(format);
+    // What the person typed, even inside the list's 300 ms wait: otherwise the file is the whole history.
+    const exportParams: HistoryParams = {
+      ...params,
+      q: search.trim() || undefined,
+    };
     try {
-      await downloadHistory(params, format);
+      await downloadHistory(exportParams, format);
       toast.show({ tone: 'success', icon: Download, message: DOWNLOADED[format] });
     } catch (error) {
       // A 422 carries a plain sentence from the server ("more than 100,000 bookings…").

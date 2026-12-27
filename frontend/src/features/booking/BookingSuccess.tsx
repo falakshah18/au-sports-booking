@@ -24,6 +24,11 @@ export interface BookingSuccessProps {
    * offers "Undo booking" (the toast only shows for a few seconds).
    */
   undoUntil?: number | null;
+  /**
+   * The undo window itself (ms), worked out from the server's own timestamps. Without it the
+   * countdown is measured against this device's clock, which may be minutes off the server's.
+   */
+  undoDurationMs?: number;
   onUndo?: () => void;
   /** The undo is being sent. */
   undoing?: boolean;
@@ -45,13 +50,14 @@ export function BookingSuccess({
   remainingToday,
   dailyLimit,
   undoUntil = null,
+  undoDurationMs,
   onUndo,
   undoing = false,
 }: BookingSuccessProps) {
   // Back (Android, a swipe) returns to the board instead of leaving the page. It takes over the
   // confirm sheet's history entry, so no extra Back is needed (useCloseOnBack).
   useCloseOnBack(true, onDone);
-  const canUndo = useUntil(undoUntil) && Boolean(onUndo);
+  const canUndo = useUntil(undoUntil, undoDurationMs) && Boolean(onUndo);
   // Move focus to the heading so screen readers announce the result (the sheet just closed).
   const focusHeading = useCallback((element: HTMLHeadingElement | null) => {
     element?.focus();
@@ -160,15 +166,20 @@ export function BookingSuccess({
 }
 
 /**
- * True until `until` (epoch ms) passes: a timer marks it ended (the clock is read in the effect,
- * not during render). One that has already passed ends on the next tick.
+ * True for the life of the window: a timer marks it ended (the clock is read in the effect, not
+ * during render). `durationMs` is the window as the server worked it out; without it the end is
+ * measured against this device's clock, which may be minutes off.
  */
-function useUntil(until: number | null): boolean {
-  const [ended, setEnded] = useState<number | null>(null);
+function useUntil(until: number | null, durationMs?: number): boolean {
+  const [ended, setEnded] = useState<string | null>(null);
+  // Both ends of the window, so a re-render never restarts the timer for the same booking.
+  const key = until === null ? null : `${until}:${durationMs ?? ''}`;
   useEffect(() => {
-    if (until === null) return;
-    const timer = window.setTimeout(() => setEnded(until), Math.max(0, until - Date.now()));
+    if (key === null || until === null) return;
+    const remaining = durationMs ?? Math.max(0, until - Date.now());
+    const timer = window.setTimeout(() => setEnded(key), Math.max(0, remaining));
     return () => window.clearTimeout(timer);
-  }, [until]);
-  return until !== null && ended !== until;
+  }, [key, until, durationMs]);
+  if (durationMs !== undefined && durationMs <= 0) return false;
+  return key !== null && ended !== key;
 }

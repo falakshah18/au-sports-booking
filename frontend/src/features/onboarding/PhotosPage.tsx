@@ -112,9 +112,10 @@ function PhotosForm({ me }: { me: Me }) {
     if (sending.current) return;
     const missing: SideErrors = {};
     for (const side of SIDES) {
-      // A retake that failed must not send the photo it was replacing: the tile shows the error.
-      if (photoErrors[side]) {
-        missing[side] = 'This photo needs to be added again: the last one was not readable.';
+      // A retake that failed must not send the photo it was replacing: the tile keeps saying why.
+      const problem = photoErrors[side];
+      if (problem) {
+        missing[side] = problem;
         continue;
       }
       // A retake still getting ready must not send the photo it replaces.

@@ -216,6 +216,22 @@ describe('History & export', () => {
     expect(click).toHaveBeenCalledTimes(1);
   });
 
+  it('sends a search typed a moment before Download, without waiting for the debounce', async () => {
+    const urls = historyRequests();
+    URL.createObjectURL = vi.fn(() => 'blob:csv');
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { user } = await open();
+    // Typed and tapped in one breath: the list's own 300 ms debounce has not settled yet.
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), {
+      target: { value: ' Badm ' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
+    expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
+    const csv = urls.find((u) => u.searchParams.get('format') === 'csv')!;
+    expect(csv.searchParams.get('q')).toBe('Badm');
+  });
+
   it('keeps the page and says so plainly when the history or the download fails', async () => {
     server.use(
       http.get(api('/admin/bookings/history'), () =>

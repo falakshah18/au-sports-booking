@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Banner, Button, Radio, RadioGroup, Sheet, useToast } from '@/components/ui';
 import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
@@ -20,8 +20,16 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
   const options = scopeOptions(group);
   const remove = useDeleteBlocks();
   const flight = useSingleFlight(remove.isPending);
+  // From the tap until the removal settles: a close while it is in flight would drop the partial
+  // removal warning, and `isPending` only arrives with a later render.
+  const removing = useRef(false);
   // The days the API removes for the choice ("The whole series": its other cards' days too).
   const days = options.find((o) => o.value === choice)?.days ?? group.dates.length;
+
+  function close() {
+    if (removing.current || remove.isPending) return;
+    onClose();
+  }
 
   /**
    * Every row is gone once the removal succeeds: rows already removed (another device, someone
@@ -40,9 +48,16 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
 
   function confirm() {
     // One request however fast the taps (raters, 22 Dec 2026: a double tap sent two deletes).
-    flight.run((release) =>
-      remove.mutate(removalTargetsFor(group, choice), { onSettled: release, onSuccess: done }),
-    );
+    flight.run((release) => {
+      removing.current = true;
+      remove.mutate(removalTargetsFor(group, choice), {
+        onSettled: () => {
+          removing.current = false;
+          release();
+        },
+        onSuccess: done,
+      });
+    });
   }
 
   const failure = remove.error;
@@ -56,7 +71,7 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
   return (
     <Sheet
       open
-      onClose={onClose}
+      onClose={close}
       role="alertdialog"
       title="Remove this block?"
       description={`${courtsLabel(group.courts)} · ${compactHhmmRange(group.start, group.end)} · “${group.reason}”`}
@@ -70,7 +85,7 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
           >
             {days > 1 ? `Remove ${days} days` : 'Remove block'}
           </Button>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={remove.isPending} onClick={close}>
             Keep it
           </Button>
         </>
