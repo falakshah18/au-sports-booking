@@ -9,7 +9,7 @@ import { queryKeys } from '@/lib/api/queryKeys';
 import type { Me } from '@/lib/api/types';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import { clearOnboardingDraft, draftTabId, setDraftStoreForTests, type StoredDraft } from './draft';
-import { prepareIdPhoto } from './imagePipeline';
+import { PhotoError, prepareIdPhoto } from './imagePipeline';
 import type * as ImagePipeline from './imagePipeline';
 import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT } from './PhotosPage';
 
@@ -382,9 +382,34 @@ describe('PhotosPage (S03)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
     expect(submitOnboarding).not.toHaveBeenCalled();
+    // The tile keeps the reason this photo failed, not a generic "not readable".
     expect(
-      await screen.findByText('This photo needs to be added again: the last one was not readable.'),
+      await screen.findByText(
+        "This photo couldn't be read. Take it again, or choose a JPEG or PNG.",
+      ),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText('This photo needs to be added again: the last one was not readable.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps a specific retake reason on submit instead of overwriting it', async () => {
+    const user = userEvent.setup();
+    vi.mocked(submitOnboarding).mockResolvedValue({ ...NEW_STUDENT, onboarding_complete: true });
+    renderPhotos();
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
+    await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
+    await screen.findByRole('button', { name: /Retake\s*the back photo/ });
+    await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+
+    const tooBig = 'This photo is too big. Take a new photo with your phone camera.';
+    vi.mocked(prepareIdPhoto).mockRejectedValueOnce(new PhotoError(tooBig));
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('huge.jpg'));
+    expect(await screen.findByText(tooBig)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    expect(submitOnboarding).not.toHaveBeenCalled();
+    expect(await screen.findByText(tooBig)).toBeInTheDocument();
   });
 
   it('sends the photos once when Send is tapped twice before the page updates', async () => {

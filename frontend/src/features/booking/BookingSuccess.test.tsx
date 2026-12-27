@@ -182,6 +182,31 @@ describe('BookingSuccess: short screens, Undo, Back', () => {
     }
   });
 
+  it('keeps Undo for the whole window when the device clock is 5 minutes fast', () => {
+    vi.useFakeTimers({
+      now: Date.parse('2026-12-19T14:25:00+05:30'), // the phone's clock, 5 min ahead of the server
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+    });
+    try {
+      renderSuccess({
+        undoUntil: Date.parse('2026-12-19T14:23:00+05:30'),
+        undoDurationMs: 180_000,
+        onUndo: vi.fn(),
+      });
+      expect(screen.getByRole('button', { name: 'Undo booking' })).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(179_000);
+      });
+      expect(screen.getByRole('button', { name: 'Undo booking' })).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(screen.queryByRole('button', { name: 'Undo booking' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows no Undo when the window is over or there is nothing to call', async () => {
     renderSuccess({ undoUntil: Date.now() - 1, onUndo: vi.fn() });
     await vi.waitFor(() =>

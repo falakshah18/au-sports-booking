@@ -548,6 +548,7 @@ export default function BookPage() {
         remainingToday={success.remaining}
         dailyLimit={success.limit}
         undoUntil={undoMs > 0 ? Date.parse(booking.created_at) + undoMs : null}
+        undoDurationMs={undoMs}
         onUndo={() => void undo(booking)}
         undoing={cancelBooking.isPending}
         onDone={() => {

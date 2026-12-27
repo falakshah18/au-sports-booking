@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { istDateTime } from '@/lib/time';
@@ -173,5 +173,41 @@ describe('Today — offline cancel', () => {
 
     expect(posts).toHaveLength(tried);
     expect(db.bookings.some((b) => b.cancellation_reason === 'Rain on the court')).toBe(false);
+  });
+});
+
+/*
+ * Raters, 22 Dec 2026: closing "Cancel this booking?" while the cancel was on its way dropped the
+ * 409/500 message (the cancel or the refusal happened, but staff saw nothing).
+ */
+describe('Today — the cancel sheet cannot be closed while the cancel is on its way', () => {
+  it('stays open on Keep booking and Escape (even in the same tick) and shows the failure', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(api('/admin/bookings/:id/override'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'INTERNAL_ERROR', message: 'boom', request_id: 'r1' },
+          { status: 500 },
+        );
+      }),
+    );
+    const { user, sheet, submit } = await openCancelSheet();
+    const keep = within(sheet).getByRole('button', { name: 'Keep booking' });
+
+    try {
+      act(() => {
+        submit.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        keep.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      });
+      await user.keyboard('{Escape}');
+      expect(sheet).toBeVisible();
+    } finally {
+      release();
+    }
+    expect(await within(sheet).findByRole('alert')).toBeVisible();
   });
 });

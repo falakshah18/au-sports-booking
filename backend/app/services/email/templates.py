@@ -194,12 +194,12 @@ def render_verification_approved(payload: Mapping[str, object]) -> RenderedEmail
     data = _parse(VerificationApprovedPayload, payload)
     paragraphs = [
         f"Hi {first_name(data.full_name)},",
-        "Good news: the sports office has checked your ID card. You can now book a spot on "
+        "Good news: the sports office has checked your ID card. You can now book a court on "
         "the University's sports courts.",
         f"Your access lasts until {format_date(data.verified_until)}. We'll email you before it "
         "ends.",
-        'Playing with friends? Book your spot, then tap "Invite friends" to send them the '
-        "link. Each friend books their own spot.",
+        'Playing with friends? Book the court, then tap "Invite friends" to share the '
+        "details. Your friends play on your court and don't need to book separately.",
     ]
     return compose(
         "You can now book sports courts at Ahmedabad University",

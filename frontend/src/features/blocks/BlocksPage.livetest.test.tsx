@@ -380,3 +380,52 @@ describe('a failed background refresh keeps the blocks (networkMode always)', ()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
+
+/*
+ * Raters, 22 Dec 2026 (same gap as AddStaffSheet, EditBlockForm and ConfirmSheet): closing the
+ * sheet while the removal was on its way threw away the "part of this block is still blocked"
+ * warning, so staff were left with courts half blocked and no message.
+ */
+describe('Remove block: the sheet cannot be closed while the removal is on its way', () => {
+  it('stays open on Keep it and Escape (even in the same tick) and shows the partial failure', async () => {
+    const user = userEvent.setup();
+    addThreeCourtBlock();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      // blk-a is on its way; blk-b then fails, so the removal stops part way.
+      http.delete(api('/admin/blocks/blk-a'), async () => {
+        await gate;
+        return HttpResponse.json({ deleted_count: 1 });
+      }),
+      http.delete(api('/admin/blocks/blk-b'), () =>
+        HttpResponse.json(
+          { error_code: 'INTERNAL_ERROR', message: 'Boom', request_id: 'r2' },
+          { status: 500 },
+        ),
+      ),
+    );
+    renderPage();
+    const sheet = await openRemove(user, /^Remove block: .*Court repairs$/);
+    const removeBtn = within(sheet).getByRole('button', { name: 'Remove block' });
+    const keepBtn = within(sheet).getByRole('button', { name: 'Keep it' });
+
+    try {
+      act(() => {
+        removeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        keepBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      });
+      await user.keyboard('{Escape}');
+      expect(screen.getByRole('alertdialog', { name: 'Remove this block?' })).toBeVisible();
+    } finally {
+      release();
+    }
+    expect(
+      await within(sheet).findByText(
+        /Part of this block is removed, but the rest is still blocked/,
+      ),
+    ).toBeVisible();
+  });
+});

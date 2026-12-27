@@ -182,3 +182,125 @@ describe('Add staff member — a change typed while the save is on its way', () 
     ).toBeVisible();
   });
 });
+
+/*
+ * Raters, 22 Dec 2026: the same mid-write gap as AddStaffSheet, on the Change role sheet. Closing
+ * it (or switching to the removal confirm) while a write was on its way dropped its toast, its
+ * close and its error, so staff could not tell whether the change had happened.
+ */
+describe('Change role sheet — cannot be closed or switch actions while a write is on its way', () => {
+  // A held request is let go after each test, so one failing assertion cannot stall the next test.
+  const held: Array<() => void> = [];
+  afterEach(() => {
+    held.splice(0).forEach((release) => release());
+  });
+  const heldGate = () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    held.push(release);
+    return { gate, release: () => release() };
+  };
+  const LAST_SA = /remove the last Super admin/i;
+
+  it('blocks Cancel, Remove from staff and Escape while a role change is on its way', async () => {
+    const { gate, release } = heldGate();
+    server.use(
+      http.patch(api('/admin/staff/:id'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'LAST_SUPER_ADMIN', message: 'Last SA', request_id: 'r1' },
+          { status: 409 },
+        );
+      }),
+    );
+    // A second signed-in Super admin, so demoting this one is allowed (only the last SA is kept).
+    db.users.find((u) => u.full_name === 'Ravi Kumar')!.role = 'super_admin';
+    const app = renderApp('/admin/staff', { persona: 'super_admin' });
+    await screen.findByText('Ravi Kumar');
+    await app.user.click(screen.getByRole('button', { name: 'Change role for Ravi Kumar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change role for Ravi Kumar' });
+    await app.user.click(within(dialog).getByRole('radio', { name: /^Admin/ }));
+    const save = within(dialog).getByRole('button', { name: 'Change to Admin' });
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    const remove = within(dialog).getByRole('button', { name: 'Remove from staff' });
+
+    act(() => {
+      save.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      cancel.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      remove.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await app.user.keyboard('{Escape}');
+    expect(dialog).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    release();
+    expect(await within(dialog).findByText(LAST_SA)).toBeVisible();
+  });
+
+  it('blocks Keep them and Escape while a staff removal is on its way', async () => {
+    const { gate, release } = heldGate();
+    server.use(
+      http.delete(api('/admin/staff/:id'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'LAST_SUPER_ADMIN', message: 'Last SA', request_id: 'r1' },
+          { status: 409 },
+        );
+      }),
+    );
+    const app = renderApp('/admin/staff', { persona: 'super_admin' });
+    await screen.findByText('Ravi Kumar');
+    await app.user.click(screen.getByRole('button', { name: 'Change role for Ravi Kumar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change role for Ravi Kumar' });
+    await app.user.click(within(dialog).getByRole('button', { name: 'Remove from staff' }));
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Remove Ravi Kumar from staff?',
+    });
+    const removeBtn = within(confirm).getByRole('button', { name: 'Remove Ravi' });
+    const keepBtn = within(confirm).getByRole('button', { name: 'Keep them' });
+
+    act(() => {
+      removeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      keepBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await app.user.keyboard('{Escape}');
+    expect(confirm).toBeVisible();
+
+    release();
+    expect(await within(dialog).findByText(LAST_SA)).toBeVisible();
+  });
+
+  it('blocks Go back and Escape while promoting an Admin to Super admin', async () => {
+    const { gate, release } = heldGate();
+    server.use(
+      http.patch(api('/admin/staff/:id'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'INTERNAL_ERROR', message: 'boom', request_id: 'r1' },
+          { status: 500 },
+        );
+      }),
+    );
+    const app = renderApp('/admin/staff', { persona: 'super_admin' });
+    await screen.findByText('Pooja Desai');
+    await app.user.click(screen.getByRole('button', { name: 'Change role for Pooja Desai' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change role for Pooja Desai' });
+    await app.user.click(within(dialog).getByRole('radio', { name: /^Super admin/ }));
+    await app.user.click(within(dialog).getByRole('button', { name: 'Change to Super admin' }));
+    const confirm = await screen.findByRole('alertdialog');
+    const yes = within(confirm).getByRole('button', { name: 'Yes, make Super admin' });
+    const back = within(confirm).getByRole('button', { name: 'Go back' });
+
+    act(() => {
+      yes.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      back.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await app.user.keyboard('{Escape}');
+    expect(confirm).toBeVisible();
+
+    release();
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toBeVisible());
+  });
+});

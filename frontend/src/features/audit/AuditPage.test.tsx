@@ -568,6 +568,21 @@ describe('Activity log: download (export, 22 Dec 2026)', () => {
     expect(saved).toEqual(['ahmedabad-university-sports-activity_from-2026-12-01.csv']);
   });
 
+  it('sends a search typed a moment before Download, without waiting for the debounce', async () => {
+    const urls = auditRequests();
+    stubDownload();
+    const { user } = open();
+    await changes();
+    // Typed and tapped in one breath: the list's own 300 ms debounce has not settled yet.
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), {
+      target: { value: 'Ravi' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
+    expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
+    const csv = urls.find((u) => u.searchParams.get('format') === 'csv')!;
+    expect(csv.searchParams.get('q')).toBe('Ravi');
+  });
+
   it('downloads Excel with the xlsx format, and never sends a 1-character search', async () => {
     const urls = auditRequests();
     const { saved } = stubDownload();

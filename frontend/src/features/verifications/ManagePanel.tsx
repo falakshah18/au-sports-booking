@@ -418,10 +418,16 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
     }
   }
 
+  // A revoke already on its way keeps the sheet open: its answer (and the email it sent) is not lost.
+  function close() {
+    if (sending.current || update.isPending) return;
+    onClose();
+  }
+
   return (
     <Sheet
       open
-      onClose={onClose}
+      onClose={close}
       role="alertdialog"
       title={`Revoke ${first}'s access?`}
       description={
@@ -434,7 +440,7 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
           <Button variant="danger" loading={update.isPending} onClick={() => void submit()}>
             Revoke access and tell {first}
           </Button>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={update.isPending} onClick={close}>
             Keep access
           </Button>
         </>
@@ -526,6 +532,12 @@ function DeletePhotosSheet({ student, onClose }: { student: AdminStudent; onClos
     }
   }
 
+  // Deleting photos cannot be undone: the dialog waits for the answer of the delete on its way.
+  function cancel() {
+    if (sending.current || remove.isPending) return;
+    onClose();
+  }
+
   return (
     <ConfirmDialog
       open
@@ -534,7 +546,7 @@ function DeletePhotosSheet({ student, onClose }: { student: AdminStudent; onClos
       cancelLabel="Keep photos"
       loading={remove.isPending}
       onConfirm={() => void submit()}
-      onCancel={onClose}
+      onCancel={cancel}
       body={
         <>
           <p className="text-slate">

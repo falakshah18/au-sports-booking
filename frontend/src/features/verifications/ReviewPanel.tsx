@@ -325,6 +325,10 @@ export function ReviewPanel({
     return () => window.removeEventListener('pagehide', onPageHide);
   }, []);
 
+  // From the tap until the rejection settles, so Escape cannot close the sheet before its answer.
+  const rejecting = useRef(false);
+  const [sendRejecting, setSendRejecting] = useState(false);
+
   /**
    * "Reject…" while an A is waiting: the approver changed their mind, so the waiting approval is
    * cancelled before the sheet opens (it used to go through while they picked a reason).
@@ -339,6 +343,9 @@ export function ReviewPanel({
     if (deciding.current) return;
     cancelShortcut();
     deciding.current = true;
+    rejecting.current = true;
+    // `status` is shared with Approve: `status.isPending` alone cannot tell the two apart.
+    setSendRejecting(true);
     onDeciding(student.id);
     try {
       await status.mutateAsync({
@@ -366,6 +373,8 @@ export function ReviewPanel({
         showError(error);
       }
     } finally {
+      rejecting.current = false;
+      setSendRejecting(false);
       deciding.current = false;
     }
   }
@@ -434,9 +443,11 @@ export function ReviewPanel({
       {rejectOpen && !over && (
         <RejectSheet
           studentName={name}
-          submitting={status.isPending}
+          submitting={status.isPending || sendRejecting}
           onReject={(code, message, allowReupload) => void reject(code, message, allowReupload)}
-          onClose={() => setRejectOpen(false)}
+          onClose={() => {
+            if (!rejecting.current && !status.isPending) setRejectOpen(false);
+          }}
         />
       )}
       {zoomSide && (
@@ -456,7 +467,7 @@ export function ReviewPanel({
     student.id_card_uploaded_at && nowMs !== null
       ? waitedShort(student.id_card_uploaded_at, nowMs)
       : null;
-  const approving = (status.isPending && !rejectOpen) || shortcutWaiting;
+  const approving = (status.isPending && !rejectOpen && !sendRejecting) || shortcutWaiting;
   const offPage = over ? 'No longer waiting' : 'Now on another page';
   const position = index === null ? offPage : `Student ${index + 1} of ${total}`;
   const approveClick = () => {
@@ -568,7 +579,7 @@ export function ReviewPanel({
               variant="success"
               leadingIcon={Check}
               className="min-w-0 flex-[1.4] px-3 max-[359px]:[&>svg]:hidden"
-              loading={status.isPending && !rejectOpen}
+              loading={status.isPending && !rejectOpen && !sendRejecting}
               aria-disabled={!canApprove || undefined}
               aria-describedby={describedBy}
               onClick={approveClick}
