@@ -307,6 +307,64 @@ describe('LoginPage (S01)', () => {
     expect(screen.queryByRole('button', { name: 'Install the app' })).not.toBeInTheDocument();
   });
 
+  it('keeps the place for "Install the app" from the first render on Android Chrome, so it moves nothing (28 Dec 2026 CLS)', async () => {
+    stubDevice(PHONES.android);
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    // Before the browser offers installation there is no button, only an unseen slot of the same
+    // text and classes: the row has already made room for it.
+    expect(screen.queryByRole('button', { name: 'Install the app' })).not.toBeInTheDocument();
+    const slot = document.querySelector('[data-install-slot]')!;
+    expect(slot).toHaveTextContent('Install the app');
+    expect(slot).toHaveAttribute('aria-hidden', 'true');
+    expect(slot).toHaveClass('invisible');
+
+    act(() => {
+      window.dispatchEvent(
+        Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+          prompt: vi.fn().mockResolvedValue(undefined),
+          userChoice: Promise.resolve({ outcome: 'dismissed' as const }),
+        }),
+      );
+    });
+    // The real button takes the slot (no second copy) and keeps it after use, so the footer's
+    // height is the same before, during and after the offer.
+    const button = await screen.findByRole('button', { name: 'Install the app' });
+    expect(document.querySelector('[data-install-slot]')).toBeNull();
+    expect(document.querySelectorAll('footer')).toHaveLength(1);
+    expect(
+      screen
+        .getByRole('link', { name: 'Sports at Ahmedabad University' })
+        .parentElement!.querySelectorAll(':scope > button, :scope > [data-install-slot]'),
+    ).toHaveLength(1);
+    act(() => {
+      window.dispatchEvent(new Event('appinstalled'));
+    });
+    expect(button).not.toBeInTheDocument();
+    expect(document.querySelector('[data-install-slot]')).toHaveTextContent('Install the app');
+  });
+
+  it('keeps no slot where the browser will not offer installation itself', () => {
+    // Desktop Firefox: nothing to offer, so nothing is kept.
+    stubDevice(PHONES.desktopFirefox);
+    const firefox = renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(document.querySelector('[data-install-slot]')).toBeNull();
+    firefox.unmount();
+    restoreDevice();
+
+    // An iPhone shows the steps button from the first render instead.
+    stubDevice(PHONES.iphone);
+    const iphone = renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(document.querySelector('[data-install-slot]')).toBeNull();
+    iphone.unmount();
+    restoreDevice();
+
+    // Known installed: Chrome no longer offers it, so no room is kept.
+    stubDevice(PHONES.android);
+    localStorage.setItem(INSTALLED_KEY, '1');
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(document.querySelector('[data-install-slot]')).toBeNull();
+  });
+
   it('drops "Install the app" when the app gets installed another way', async () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     act(() => {

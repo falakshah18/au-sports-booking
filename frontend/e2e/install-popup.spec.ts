@@ -249,6 +249,71 @@ test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
     expect(await promptsCalled(page)).toBe(1);
   });
 
+  test('"Install the app" fills a slot the footer already kept, so nothing moves when the offer comes (28 Dec 2026 CLS)', async ({
+    page,
+  }) => {
+    await open(page, '/login');
+    await page.evaluate(
+      () =>
+        (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document
+          .fonts.ready,
+    );
+    const box = (selector: string) =>
+      page.evaluate((s) => {
+        const doc = (
+          globalThis as unknown as {
+            document: {
+              querySelector: (q: string) => {
+                getBoundingClientRect: () => {
+                  x: number;
+                  y: number;
+                  width: number;
+                  height: number;
+                };
+              } | null;
+            };
+          }
+        ).document;
+        const el = doc.querySelector(s);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      }, selector);
+
+    const button = page.getByRole('button', { name: 'Install the app' });
+    await expect(button).toHaveCount(0);
+    await expect(page.locator('footer [data-install-slot]')).toHaveCount(1);
+    const before = {
+      slot: await box('footer [data-install-slot]'),
+      footer: await box('footer'),
+    };
+    expect(before.slot).not.toBeNull();
+    expect(before.footer).not.toBeNull();
+
+    await fireInstallEvent(page, 'dismissed');
+    await expect(button).toBeVisible();
+    await expect(page.locator('footer [data-install-slot]')).toHaveCount(0);
+    const after = { button: await box('footer button'), footer: await box('footer') };
+    expect(after.button).not.toBeNull();
+    expect(after.footer).not.toBeNull();
+    // The button takes exactly the slot kept for it: same place and size, footer unmoved.
+    expect(Math.abs(after.button!.x - before.slot!.x)).toBeLessThan(1);
+    expect(Math.abs(after.button!.y - before.slot!.y)).toBeLessThan(1);
+    expect(Math.abs(after.button!.width - before.slot!.width)).toBeLessThan(1);
+    expect(Math.abs(after.button!.height - before.slot!.height)).toBeLessThan(1);
+    expect(Math.abs(after.footer!.y - before.footer!.y)).toBeLessThan(1);
+    expect(Math.abs(after.footer!.height - before.footer!.height)).toBeLessThan(1);
+
+    // After the browser dialog is used the button goes, and the slot is kept for the visit.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await button.click();
+    await expect(button).toHaveCount(0);
+    await expect(page.locator('footer [data-install-slot]')).toHaveCount(1);
+    const afterUse = await box('footer');
+    expect(afterUse!.y).toBe(after.footer!.y);
+    expect(afterUse!.height).toBe(after.footer!.height);
+  });
+
   test('the close X hides it for this visit; the sign-in page asks again after a reload', async ({
     page,
   }) => {

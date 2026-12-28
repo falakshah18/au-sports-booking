@@ -69,6 +69,22 @@ export function detectPlatform({ userAgent, maxTouchPoints }: DeviceInfo): Platf
   return { os: 'desktop', browser: chromiumOrOther(ua) };
 }
 
+/**
+ * Does this browser offer installation itself (`beforeinstallprompt`)? Chrome, Edge, Samsung
+ * Internet and Opera on Android and desktop; never an iOS browser (all Safari underneath, with no
+ * install API), Firefox, desktop Safari or an in-app browser.
+ */
+export function offersInstallPrompt(win: Window): boolean {
+  const { os, browser } = detectPlatform({
+    userAgent: win.navigator.userAgent ?? '',
+    maxTouchPoints: win.navigator.maxTouchPoints ?? 0,
+  });
+  return (
+    os !== 'ios' &&
+    (browser === 'chrome' || browser === 'edge' || browser === 'samsung' || browser === 'opera')
+  );
+}
+
 /** The written steps for this platform, or null (the Install button, or nothing at all). */
 export function installGuideFor({ os, browser }: Platform): InstallGuide | null {
   if (os === 'ios') {
