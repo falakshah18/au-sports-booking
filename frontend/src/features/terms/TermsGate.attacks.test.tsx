@@ -357,6 +357,6 @@ describe('history and the Back button', () => {
   it('the gate has no Back arrow and no Home link to leave it by', async () => {
     renderApp('/terms', { persona: 'student_new' });
     await screen.findByRole('button', { name: 'Agree and continue' });
-    expect(screen.queryByRole('link', { name: 'Back' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Back/ })).toBeNull();
   });
 });

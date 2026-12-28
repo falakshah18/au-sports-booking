@@ -35,14 +35,18 @@ function open(queryClient = createQueryClient()) {
   return renderApp('/admin/settings', { persona: 'super_admin', queryClient });
 }
 const length = () =>
-  screen.findByRole<HTMLSelectElement>('combobox', { name: 'Each booking lasts' }, WAIT);
+  screen.findByRole<HTMLInputElement>('spinbutton', { name: 'Each booking lasts' }, WAIT);
 const reminder = () =>
-  screen.getByRole<HTMLSelectElement>('combobox', { name: 'Reminder before access ends' });
+  screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Reminder before access ends' });
 const renewal = () =>
   screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Approved access renews every' });
 const saveBar = () => screen.queryByRole('region', { name: 'Unsaved changes' });
 const saveButton = () => screen.getByRole('button', { name: 'Save changes' });
 const heading = () => screen.getByRole('heading', { level: 1, name: 'Booking rules' });
+async function typeNumber(user: ReturnType<typeof open>['user'], box: HTMLElement, value: string) {
+  await user.clear(box);
+  await user.type(box, value);
+}
 
 /** Ravi saves from his own device: the open page doesn't know yet. */
 function raviSaves(changes: Partial<typeof db.settings>, at: string) {
@@ -77,9 +81,9 @@ describe('Booking rules — a rule changed and changed back is not an edit', () 
   it('60 → 90 → 60: no save bar, nothing kept, no prompt on leaving', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
+    await typeNumber(view.user, slot, '90');
     expect(sessionStorage.getItem(KEY)).not.toBeNull();
-    await view.user.selectOptions(slot, '60');
+    await typeNumber(view.user, slot, '60');
     expect(saveBar()).not.toBeInTheDocument();
     expect(sessionStorage.getItem(KEY)).toBeNull();
     await leave(view.router);
@@ -102,12 +106,12 @@ describe('Booking rules — a rule changed and changed back is not an edit', () 
   it('two Super admins: changed back, leave, Ravi saves 45, come back: 45 shows, nothing "back", nothing to save', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
-    await view.user.selectOptions(slot, '60');
+    await typeNumber(view.user, slot, '90');
+    await typeNumber(view.user, slot, '60');
     await leave(view.router);
     raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
     const again = await comeBack(view);
-    await waitFor(() => expect(again).toHaveValue('45'));
+    await waitFor(() => expect(again).toHaveValue(45));
     expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(saveBar()).not.toBeInTheDocument();
@@ -117,13 +121,13 @@ describe('Booking rules — a rule changed and changed back is not an edit', () 
   it('the same after a reload of the tab', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
-    await view.user.selectOptions(slot, '60');
+    await typeNumber(view.user, slot, '90');
+    await typeNumber(view.user, slot, '60');
     raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
     view.unmount();
     open();
     const again = await length();
-    expect(again).toHaveValue('45');
+    expect(again).toHaveValue(45);
     expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
     expect(saveBar()).not.toBeInTheDocument();
   });
@@ -134,9 +138,9 @@ describe('Booking rules — Reload keeps only what was really changed (editors-7
     const bodies = patchBodies();
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
-    await view.user.selectOptions(slot, '60');
-    await view.user.selectOptions(reminder(), '14');
+    await typeNumber(view.user, slot, '90');
+    await typeNumber(view.user, slot, '60');
+    await typeNumber(view.user, reminder(), '14');
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
     raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
     await view.user.click(saveButton());
@@ -145,8 +149,8 @@ describe('Booking rules — Reload keeps only what was really changed (editors-7
 
     await view.user.click(within(alert).getByRole('button', { name: 'Reload the rules' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(slot).toHaveValue('45');
-    expect(reminder()).toHaveValue('14');
+    expect(slot).toHaveValue(45);
+    expect(reminder()).toHaveValue(14);
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
     await view.user.click(saveButton());
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
@@ -161,22 +165,22 @@ describe('Booking rules — Reload keeps only what was really changed (editors-7
   it('the same when a refetch (not a 409) shows Ravi’s save first', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
-    await view.user.selectOptions(slot, '60');
-    await view.user.selectOptions(reminder(), '14');
+    await typeNumber(view.user, slot, '90');
+    await typeNumber(view.user, slot, '60');
+    await typeNumber(view.user, reminder(), '14');
     raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     const alert = await screen.findByRole('alert');
     await view.user.click(within(alert).getByRole('button', { name: 'Reload the rules' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(slot).toHaveValue('45');
+    expect(slot).toHaveValue(45);
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
   });
 
   it('Ravi saves the same value I picked: it is no longer my edit, and his next change does not bring it back', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
+    await typeNumber(view.user, slot, '90');
     raviSaves({ slot_duration_mins: 90 }, '2026-12-11T14:25:00+05:30');
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     await waitFor(() => expect(saveBar()).not.toBeInTheDocument());
@@ -184,7 +188,7 @@ describe('Booking rules — Reload keeps only what was really changed (editors-7
     await waitFor(() => expect(sessionStorage.getItem(KEY)).toBeNull());
     raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:30:00+05:30');
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
-    await waitFor(() => expect(slot).toHaveValue('45'));
+    await waitFor(() => expect(slot).toHaveValue(45));
     expect(saveBar()).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -192,8 +196,8 @@ describe('Booking rules — Reload keeps only what was really changed (editors-7
   it('Ravi saves one of my two edits: only the other stays, still marked out of date', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
-    await view.user.selectOptions(reminder(), '14');
+    await typeNumber(view.user, slot, '90');
+    await typeNumber(view.user, reminder(), '14');
     raviSaves({ expiry_reminder_days: 14 }, '2026-12-11T14:25:00+05:30');
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     expect(await screen.findByRole('alert')).toHaveTextContent(STALE);
@@ -201,7 +205,7 @@ describe('Booking rules — Reload keeps only what was really changed (editors-7
     await view.user.click(screen.getByRole('button', { name: 'Reload the rules' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
-    expect(slot).toHaveValue('90');
+    expect(slot).toHaveValue(90);
   });
 });
 
@@ -209,7 +213,7 @@ describe('Booking rules — a background refetch that fails', () => {
   it('keeps the rules, the edits, the save bar and the leave guard, and says it could not refresh', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
+    await typeNumber(view.user, slot, '90');
     server.use(http.get(api('/admin/settings'), () => HttpResponse.error()));
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     await waitFor(
@@ -218,7 +222,7 @@ describe('Booking rules — a background refetch that fails', () => {
     );
     expect(screen.queryByText("We couldn't load the booking rules")).not.toBeInTheDocument();
     expect(slot).toBeInTheDocument();
-    expect(slot).toHaveValue('90');
+    expect(slot).toHaveValue(90);
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
     expect(screen.getByText(/Couldn.t refresh/)).toBeVisible();
     const unload = new Event('beforeunload', { cancelable: true });
@@ -229,7 +233,7 @@ describe('Booking rules — a background refetch that fails', () => {
   it('Reload that fails offline keeps the 409 message and Save off', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
+    await typeNumber(view.user, slot, '90');
     raviSaves({ expiry_reminder_days: 14 }, '2026-12-11T14:25:00+05:30');
     await view.user.click(saveButton());
     const alert = await screen.findByRole('alert');
@@ -248,7 +252,7 @@ describe('Booking rules — focus after Reload', () => {
   it('keyboard: Reload the rules moves focus to the page heading, never <body>', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
+    await typeNumber(view.user, slot, '90');
     raviSaves({ expiry_reminder_days: 14 }, '2026-12-11T14:25:00+05:30');
     await view.user.click(saveButton());
     const alert = await screen.findByRole('alert');
@@ -271,7 +275,7 @@ describe('Booking rules — a kept draft that is not a draft', () => {
     sessionStorage.setItem(KEY, raw);
     open();
     const slot = await length();
-    expect(slot).toHaveValue('60');
+    expect(slot).toHaveValue(60);
     expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
     expect(saveBar()).not.toBeInTheDocument();
   });
@@ -303,7 +307,7 @@ describe('Booking rules — break it', () => {
     raviSaves({ slot_duration_mins: 90 }, '2026-12-11T14:25:00+05:30');
     open();
     const slot = await length();
-    expect(slot).toHaveValue('90');
+    expect(slot).toHaveValue(90);
     expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
     expect(saveBar()).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -312,15 +316,15 @@ describe('Booking rules — break it', () => {
 
   it('a restored draft changed back, then a new edit: it is not called "back" again', async () => {
     const view = open();
-    await view.user.selectOptions(await length(), '90');
+    await typeNumber(view.user, await length(), '90');
     await act(() => view.router.navigate('/login?next=%2Fadmin%2Fsettings', { replace: true }));
     view.unmount();
     const again = open();
     const slot = await length();
     expect(screen.getByText(RESTORED)).toBeVisible();
-    await again.user.selectOptions(slot, '60');
+    await typeNumber(again.user, slot, '60');
     expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
-    await again.user.selectOptions(reminder(), '14');
+    await typeNumber(again.user, reminder(), '14');
     expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
   });
 
@@ -344,7 +348,7 @@ describe('Booking rules — break it', () => {
     expect(unload.defaultPrevented).toBe(true);
     fail = false;
     await view.user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await length()).toHaveValue('90');
+    expect(await length()).toHaveValue(90);
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
   });
 });
@@ -359,21 +363,21 @@ describe('Booking rules — a rule changed back after a colleague’s save is sh
     const bodies = patchBodies();
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
+    await typeNumber(view.user, slot, '90');
     raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     expect(await screen.findByRole('alert')).toHaveTextContent(STALE);
-    expect(slot).toHaveValue('90');
+    expect(slot).toHaveValue(90);
     // Set back to where it started: not cut short in the middle of a change (round 5).
-    await view.user.selectOptions(slot, '60');
-    expect(slot).toHaveValue('60');
+    await typeNumber(view.user, slot, '60');
+    expect(slot).toHaveValue(60);
     expect(saveBar()).toHaveTextContent('Reload the rules before saving');
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
     await act(() => view.router.navigate('/login?next=%2Fadmin%2Fsettings', { replace: true }));
     view.unmount();
     open();
     const again = await length();
-    expect(again).toHaveValue('45');
+    expect(again).toHaveValue(45);
     expect(saveBar()).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await waitFor(() => expect(sessionStorage.getItem(KEY)).toBeNull());
@@ -385,17 +389,17 @@ describe('Booking rules — a rule changed back after a colleague’s save is sh
     const bodies = patchBodies();
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
-    await view.user.selectOptions(reminder(), '14');
+    await typeNumber(view.user, slot, '90');
+    await typeNumber(view.user, reminder(), '14');
     raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     const alert = await screen.findByRole('alert');
-    await view.user.selectOptions(slot, '60');
+    await typeNumber(view.user, slot, '60');
     expect(saveBar()).toHaveTextContent('Reload the rules before saving');
     await view.user.click(within(alert).getByRole('button', { name: 'Reload the rules' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(slot).toHaveValue('45');
-    expect(reminder()).toHaveValue('14');
+    expect(slot).toHaveValue(45);
+    expect(reminder()).toHaveValue(14);
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
     await view.user.click(saveButton());
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
@@ -408,35 +412,35 @@ describe('Booking rules — a rule changed back after a colleague’s save is sh
   it('after Reload the rule starts from Ravi’s value: set back to 45 it is no edit, set to 60 it is one', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
+    await typeNumber(view.user, slot, '90');
     raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     await view.user.click(
       within(await screen.findByRole('alert')).getByRole('button', { name: 'Reload the rules' }),
     );
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(slot).toHaveValue('90');
-    await view.user.selectOptions(slot, '60');
+    expect(slot).toHaveValue(90);
+    await typeNumber(view.user, slot, '60');
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
-    await view.user.selectOptions(slot, '45');
+    await typeNumber(view.user, slot, '45');
     expect(saveBar()).not.toBeInTheDocument();
   });
 
   it('a kept draft comes back after Ravi’s save: the rule set back gives way to his value on Reload', async () => {
     const view = open();
-    await view.user.selectOptions(await length(), '90');
+    await typeNumber(view.user, await length(), '90');
     await act(() => view.router.navigate('/login?next=%2Fadmin%2Fsettings', { replace: true }));
     raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
     view.unmount();
     const again = open();
     const slot = await length();
-    expect(slot).toHaveValue('90');
-    await again.user.selectOptions(slot, '60');
-    expect(slot).toHaveValue('60');
+    expect(slot).toHaveValue(90);
+    await typeNumber(again.user, slot, '60');
+    expect(slot).toHaveValue(60);
     expect(saveBar()).toHaveTextContent('Reload the rules before saving');
     await again.user.click(screen.getByRole('button', { name: 'Reload the rules' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(slot).toHaveValue('45');
+    expect(slot).toHaveValue(45);
     expect(saveBar()).not.toBeInTheDocument();
   });
 
@@ -451,7 +455,7 @@ describe('Booking rules — a rule changed back after a colleague’s save is sh
     );
     const view = open();
     const slot = await length();
-    expect(slot).toHaveValue('90');
+    expect(slot).toHaveValue(90);
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
     await view.user.click(saveButton());
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
@@ -506,7 +510,7 @@ describe('Booking rules — typing while a colleague’s save of the same rule s
     const bodies = patchBodies();
     const view = open();
     const box = await staleRenewal(view);
-    await view.user.selectOptions(reminder(), '14');
+    await typeNumber(view.user, reminder(), '14');
     box.focus();
     fireEvent.change(box, { target: { value: '6' } });
     expect(box).toHaveValue(6);
@@ -599,17 +603,17 @@ describe('Booking rules — typing while a colleague’s save of the same rule s
     const view = open();
     await length();
     const select = reminder();
-    await view.user.selectOptions(select, '45');
+    await typeNumber(view.user, select, '45');
     raviSaves({ expiry_reminder_days: 60 }, '2026-12-11T14:25:00+05:30');
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     expect(await screen.findByRole('alert')).toHaveTextContent(STALE);
     // ArrowUp on a closed select in Chrome, Edge and Firefox on Windows: a change per press.
     select.focus();
     fireEvent.change(select, { target: { value: '30' } });
-    expect(select).toHaveValue('30');
+    expect(select).toHaveValue(30);
     expect(screen.getByRole('alert')).toHaveTextContent(STALE);
     fireEvent.change(select, { target: { value: '21' } });
-    expect(select).toHaveValue('21');
+    expect(select).toHaveValue(21);
     expect(screen.getByRole('alert')).toHaveTextContent(STALE);
     expect(saveBar()).toHaveTextContent('Reload the rules before saving');
   });
@@ -618,15 +622,15 @@ describe('Booking rules — typing while a colleague’s save of the same rule s
     const bodies = patchBodies();
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
+    await typeNumber(view.user, slot, '90');
     raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     await screen.findByRole('alert');
-    await view.user.selectOptions(slot, '60');
-    expect(slot).toHaveValue('60');
+    await typeNumber(view.user, slot, '60');
+    expect(slot).toHaveValue(60);
     await view.user.click(screen.getByRole('button', { name: 'Reload the rules' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(slot).toHaveValue('45');
+    expect(slot).toHaveValue(45);
     expect(saveBar()).not.toBeInTheDocument();
     expect(bodies).toEqual([]);
   });
@@ -634,14 +638,14 @@ describe('Booking rules — typing while a colleague’s save of the same rule s
   it('a select set back to where it started gives way when the server changes again', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
+    await typeNumber(view.user, slot, '90');
     raviSaves({ slot_duration_mins: 45 }, '2026-12-11T14:25:00+05:30');
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
     await screen.findByRole('alert');
-    await view.user.selectOptions(slot, '60');
+    await typeNumber(view.user, slot, '60');
     raviSaves({ expiry_reminder_days: 14 }, '2026-12-11T14:30:00+05:30');
     await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.admin.settings }));
-    await waitFor(() => expect(slot).toHaveValue('45'));
+    await waitFor(() => expect(slot).toHaveValue(45));
     expect(saveBar()).not.toBeInTheDocument();
   });
 });

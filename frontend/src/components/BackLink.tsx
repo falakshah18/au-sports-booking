@@ -8,6 +8,11 @@ export interface BackLinkProps {
   fallback: string;
   label?: string;
   className?: string;
+  /**
+   * Always use `fallback`, never the browser's previous entry. For students on the terms page the
+   * previous page can be their profile, not the booking page they are on their way to (#386).
+   */
+  direct?: boolean;
 }
 
 /**
@@ -28,12 +33,13 @@ function canGoBack(navigationType: string): boolean {
  * 2026): returns to the page the person came from inside the app, else goes to `fallback`. It is a
  * real link to `fallback`, so it also works opened in a new tab and without JavaScript routing.
  */
-export function BackLink({ fallback, label = 'Back', className }: BackLinkProps) {
+export function BackLink({ fallback, label = 'Back', className, direct = false }: BackLinkProps) {
   const navigate = useNavigate();
   const navigationType = useNavigationType();
 
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     // A modified click (new tab or window) keeps the link's own behaviour.
+    if (direct) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
       return;
     }

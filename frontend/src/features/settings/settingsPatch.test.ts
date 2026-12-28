@@ -28,6 +28,14 @@ describe('changedSettings', () => {
     );
     expect(changedSettings(server, { max_courts_per_day: 3 })).toEqual({ max_courts_per_day: 3 });
   });
+
+  it('keeps an invalid number box as a change even when the saved value is null', () => {
+    // JSON.stringify(NaN) is "null": without the explicit check this edit looked unchanged and
+    // the invalid box lost its Save bar.
+    expect(changedSettings(server, { max_courts_per_day: Number.NaN })).toEqual({
+      max_courts_per_day: Number.NaN,
+    });
+  });
 });
 
 /* Review of #354, 23 Dec 2026 (H2): a rule changed while a save was on its way is not lost. */

@@ -240,20 +240,23 @@ describe('the agreement comes first when only the privacy notice changed', () =>
 });
 
 describe('the way back from /terms and /privacy', () => {
-  it('goes back to the profile page a student opened /terms from', async () => {
+  it('takes an approved student to the booking page, not back to the profile page (#386)', async () => {
     const { user, router } = renderApp('/profile', { persona: 'student_approved' });
     await user.click(await screen.findByRole('link', { name: /Terms and conditions/ }));
     await screen.findByRole('heading', { level: 1, name: 'Terms and conditions' });
 
-    await user.click(screen.getByRole('link', { name: 'Back' }));
+    await user.click(screen.getByRole('link', { name: 'Back to sports booking' }));
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/book'));
   });
 
   it('falls back to the student home page when /terms was opened directly', async () => {
     renderApp('/terms', { persona: 'student_approved' });
 
-    expect(await screen.findByRole('link', { name: 'Back' })).toHaveAttribute('href', '/book');
+    expect(await screen.findByRole('link', { name: 'Back to sports booking' })).toHaveAttribute(
+      'href',
+      '/book',
+    );
   });
 
   it('takes staff back to the sports office', async () => {
