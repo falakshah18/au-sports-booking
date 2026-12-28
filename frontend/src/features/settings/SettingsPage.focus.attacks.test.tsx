@@ -30,7 +30,9 @@ function open() {
   return renderApp('/admin/settings', { persona: 'super_admin', queryClient: createQueryClient() });
 }
 const length = () =>
-  screen.findByRole<HTMLSelectElement>('combobox', { name: 'Each booking lasts' }, WAIT);
+  screen.findByRole<HTMLInputElement>('spinbutton', { name: 'Each booking lasts' }, WAIT);
+const setBox = (input: HTMLElement, value: string) =>
+  fireEvent.change(input, { target: { value } });
 const heading = () => screen.getByRole('heading', { level: 1, name: 'Booking rules' });
 
 function failGets() {
@@ -108,7 +110,7 @@ describe('Booking rules — the page that could not load', () => {
 describe('Booking rules — banners dismissed from the keyboard', () => {
   it('"Your unsaved changes are back": focus moves to the page heading, not <body>', async () => {
     const view = open();
-    await view.user.selectOptions(await length(), '90');
+    setBox(await length(), '90');
     await act(() => view.router.navigate('/login?next=%2Fadmin%2Fsettings', { replace: true }));
     view.unmount();
     const again = open();
@@ -123,10 +125,7 @@ describe('Booking rules — banners dismissed from the keyboard', () => {
   it('"Saved — please note": focus moves to the page heading, not <body>', async () => {
     const view = open();
     await length();
-    await view.user.selectOptions(
-      screen.getByRole('combobox', { name: 'Different courts per student per day' }),
-      '2',
-    );
+    setBox(screen.getByRole('spinbutton', { name: 'Different courts per student per day' }), '2');
     await view.user.click(screen.getByRole('button', { name: 'Save changes' }));
     const note = (
       await screen.findByText('Saved — please note', undefined, WAIT)
@@ -141,7 +140,7 @@ describe('Booking rules — banners dismissed from the keyboard', () => {
 describe('Booking rules — Reload that fails', () => {
   it('says it still could not refresh, keeps the message, and keeps focus on Reload', async () => {
     const view = open();
-    await view.user.selectOptions(await length(), '90');
+    setBox(await length(), '90');
     db.settings = {
       ...db.settings,
       expiry_reminder_days: 14,
@@ -174,7 +173,7 @@ describe('Booking rules — Save turned off under focus by a refetch (editors-r3
       if (request.method === 'PATCH') patches++;
     });
     const view = open();
-    await view.user.selectOptions(await length(), '90');
+    setBox(await length(), '90');
     const save = screen.getByRole('button', { name: 'Save changes' });
     save.focus();
     db.settings = {
@@ -262,7 +261,7 @@ describe('Booking rules — automatic refetches', () => {
 
   it('"Your unsaved changes are back" going away by itself (Ravi saved the same value) leaves focus on the heading', async () => {
     const view = open();
-    await view.user.selectOptions(await length(), '90');
+    setBox(await length(), '90');
     await act(() => view.router.navigate('/login?next=%2Fadmin%2Fsettings', { replace: true }));
     view.unmount();
     const again = open();
@@ -284,7 +283,7 @@ describe('Booking rules — automatic refetches', () => {
   it('the stale message going away by itself (Ravi saved the same value) moves focus off its Reload to the heading', async () => {
     const view = open();
     const slot = await length();
-    await view.user.selectOptions(slot, '90');
+    setBox(slot, '90');
     db.settings = {
       ...db.settings,
       expiry_reminder_days: 14,
@@ -307,7 +306,7 @@ describe('Booking rules — automatic refetches', () => {
 
   it('the save bar going away by itself (Ravi saved the same value) with focus on Save: focus goes to the heading', async () => {
     const view = open();
-    await view.user.selectOptions(await length(), '90');
+    setBox(await length(), '90');
     const save = screen.getByRole('button', { name: 'Save changes' });
     save.focus();
     db.settings = {
@@ -333,7 +332,7 @@ describe('Booking rules — automatic refetches', () => {
       }),
     );
     const view = open();
-    await view.user.selectOptions(await length(), '90');
+    setBox(await length(), '90');
     const discard = screen.getByRole('button', { name: 'Discard' });
     // Save by mouse in Safari (no focus on Save): focus stays on Discard.
     discard.focus();

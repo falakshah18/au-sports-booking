@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { PillSelect, PillTime, RuleSentence } from './RuleParts';
+import { PillNumber, PillSelect, PillStepper, PillTime, RuleSentence } from './RuleParts';
 
 const OPTIONS = [
   { value: '3', label: '3 months' },
@@ -62,6 +63,62 @@ describe('PillSelect (<ValuePill>, no "Not set yet" state since ADR-012)', () =>
       />,
     );
     expect(screen.getByRole('combobox').className).toMatch(/ring-gold/);
+  });
+});
+
+describe('PillNumber and PillStepper', () => {
+  it('PillStepper steps with +/- buttons using aria-disabled at bounds', async () => {
+    const onChange = vi.fn();
+    const onStep = vi.fn();
+    const { rerender } = render(
+      <PillStepper
+        label="Each booking lasts"
+        value="60"
+        min={15}
+        max={240}
+        step={15}
+        onChange={onChange}
+        onStep={onStep}
+      />,
+    );
+    const user = userEvent.setup();
+    expect(screen.getByRole('spinbutton', { name: 'Each booking lasts' })).toHaveValue(60);
+    await user.click(screen.getByRole('button', { name: 'Decrease Each booking lasts' }));
+    await user.click(screen.getByRole('button', { name: 'Increase Each booking lasts' }));
+    expect(onStep.mock.calls).toEqual([[-1], [1]]);
+
+    rerender(
+      <PillStepper
+        label="Each booking lasts"
+        value="15"
+        min={15}
+        max={240}
+        step={15}
+        onChange={onChange}
+        onStep={onStep}
+      />,
+    );
+    const dec = screen.getByRole('button', { name: 'Decrease Each booking lasts' });
+    expect(dec).toHaveAttribute('aria-disabled', 'true');
+    expect(dec).not.toBeDisabled();
+    await user.click(dec);
+    expect(onStep).toHaveBeenCalledTimes(2);
+  });
+
+  it('PillNumber renders a numeric spinbutton with optional placeholder', () => {
+    render(
+      <PillNumber
+        label="Different courts per student per day"
+        value=""
+        placeholder="Any"
+        min={1}
+        max={20}
+        onChange={vi.fn()}
+      />,
+    );
+    const input = screen.getByRole('spinbutton', { name: 'Different courts per student per day' });
+    expect(input).toHaveAttribute('placeholder', 'Any');
+    expect(input).toHaveValue(null);
   });
 });
 

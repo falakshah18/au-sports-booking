@@ -1,4 +1,4 @@
-import { ChevronDown, CircleAlert } from 'lucide-react';
+import { ChevronDown, CircleAlert, Minus, Plus } from 'lucide-react';
 import { createContext, use, useId, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
@@ -112,6 +112,8 @@ export function PillNumber({
   onChange,
   min,
   max,
+  step = 1,
+  placeholder,
   invalid,
   changed,
 }: {
@@ -120,6 +122,8 @@ export function PillNumber({
   onChange: (value: string) => void;
   min: number;
   max: number;
+  step?: number;
+  placeholder?: string;
   invalid?: boolean;
   changed?: boolean;
 }) {
@@ -132,9 +136,10 @@ export function PillNumber({
       aria-invalid={invalid || undefined}
       aria-describedby={describedBy}
       value={value}
+      placeholder={placeholder}
       min={min}
       max={max}
-      step={1}
+      step={step}
       onChange={(e) => onChange(e.target.value)}
       className={cn(
         pill,
@@ -142,6 +147,88 @@ export function PillNumber({
         changed && 'ring-2 ring-gold ring-offset-1',
       )}
     />
+  );
+}
+
+/**
+ * A stepped whole number inside a rule sentence ("Each booking lasts [-] [60] [+] minutes").
+ * `-` and `+` use `aria-disabled` at bounds so keyboard focus never drops to `<body>`.
+ */
+export function PillStepper({
+  label,
+  value,
+  onChange,
+  onStep,
+  min,
+  max,
+  step,
+  invalid,
+  changed,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  onStep: (direction: -1 | 1) => void;
+  min: number;
+  max: number;
+  step: number;
+  invalid?: boolean;
+  changed?: boolean;
+}) {
+  const describedBy = useDescribedBy(invalid);
+  const parsed = /^\d+$/.test(value) ? Number(value) : null;
+  const atMin = parsed !== null && parsed <= min;
+  const atMax = parsed !== null && parsed >= max;
+  const stepButton =
+    'inline-flex h-11 w-11 shrink-0 items-center justify-center text-ink transition-colors ' +
+    'hover:bg-offwhite active:bg-offwhite ' +
+    'aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+
+  return (
+    <span
+      className={cn(
+        pill,
+        'inline-flex max-w-full min-w-0 items-center overflow-hidden border-control',
+        invalid && 'border-2 border-danger',
+        changed && 'ring-2 ring-gold ring-offset-1',
+      )}
+    >
+      <button
+        type="button"
+        aria-label={`Decrease ${label}`}
+        aria-disabled={atMin}
+        onClick={() => {
+          if (!atMin) onStep(-1);
+        }}
+        className={cn(stepButton, 'border-r border-line')}
+      >
+        <Minus aria-hidden="true" size={16} strokeWidth={2} />
+      </button>
+      <input
+        type="number"
+        inputMode="numeric"
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-16 min-w-0 bg-transparent px-2 py-1.5 text-center font-semibold text-ink tabular-nums"
+      />
+      <button
+        type="button"
+        aria-label={`Increase ${label}`}
+        aria-disabled={atMax}
+        onClick={() => {
+          if (!atMax) onStep(1);
+        }}
+        className={cn(stepButton, 'border-l border-line')}
+      >
+        <Plus aria-hidden="true" size={16} strokeWidth={2} />
+      </button>
+    </span>
   );
 }
 

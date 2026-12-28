@@ -250,6 +250,18 @@ describe('the way back from /terms and /privacy', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
   });
 
+  it('offers a "Back to sports booking" button directly to /book when opened from Profile (#386)', async () => {
+    const { user, router } = renderApp('/profile', { persona: 'student_approved' });
+    await user.click(await screen.findByRole('link', { name: /Terms and conditions/ }));
+    await screen.findByRole('heading', { level: 1, name: 'Terms and conditions' });
+
+    const bookingLink = screen.getByRole('link', { name: 'Back to sports booking' });
+    expect(bookingLink).toHaveAttribute('href', '/book');
+    await user.click(bookingLink);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/book'));
+  });
+
   it('falls back to the student home page when /terms was opened directly', async () => {
     renderApp('/terms', { persona: 'student_approved' });
 
@@ -260,12 +272,14 @@ describe('the way back from /terms and /privacy', () => {
     renderApp('/terms', { persona: 'admin' });
 
     expect(await screen.findByRole('link', { name: 'Back' })).toHaveAttribute('href', '/admin');
+    expect(screen.queryByRole('link', { name: 'Back to sports booking' })).not.toBeInTheDocument();
   });
 
   it('goes back to the waiting page a pending student opened /terms from', async () => {
     renderApp('/terms', { persona: 'student_pending' });
 
     expect(await screen.findByRole('link', { name: 'Back' })).toHaveAttribute('href', '/pending');
+    expect(screen.queryByRole('link', { name: 'Back to sports booking' })).not.toBeInTheDocument();
   });
 
   it('shows no Back while the student cannot leave until they agree (it would bounce)', async () => {
@@ -275,6 +289,7 @@ describe('the way back from /terms and /privacy', () => {
       await screen.findByRole('heading', { level: 2, name: 'Agree to the rules to get started' }),
     ).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Back to sports booking' })).not.toBeInTheDocument();
     // Signing out is still there.
     expect(screen.getByRole('button', { name: /account|menu/i })).toBeVisible();
   });

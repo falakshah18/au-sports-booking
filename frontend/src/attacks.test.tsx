@@ -229,12 +229,12 @@ describe('permissions that change mid-session', () => {
   it('refetches GET /me after a 403 FORBIDDEN_ROLE and leaves the page the role lost', async () => {
     const me = countRequests('GET', '/me');
     const { user, router } = renderApp('/admin/settings', { persona: 'super_admin' });
-    const length = await screen.findByRole('combobox', { name: 'Each booking lasts' });
+    await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
     const meBefore = me.length;
 
     // Another Super admin makes Sonia an Admin while she has Booking rules open.
     db.users.find((u) => u.id === 'u-sonia')!.role = 'admin';
-    await user.selectOptions(length, '90');
+    await user.click(screen.getByRole('button', { name: 'Increase Each booking lasts' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(me.length).toBeGreaterThan(meBefore));

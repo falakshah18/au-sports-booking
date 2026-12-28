@@ -17,6 +17,7 @@ import {
 import { useSession } from '@/auth/useSession';
 import { BackLink } from '@/components/BackLink';
 import { Banner, Button, Checkbox, Skeleton } from '@/components/ui';
+import { buttonClasses } from '@/components/ui/buttonStyles';
 import { useLoadFailure } from '@/lib/useLoadFailure';
 import { TryAgainButton } from '@/components/ui/TryAgainButton';
 import { cn } from '@/lib/cn';
@@ -70,9 +71,20 @@ export default function TermsPage() {
   // comes first, not after a 2,400px page of rules they know (raters, 22 Dec 2026).
   const acceptFirst = agreedBefore && change === 'privacy';
 
+  const startPage = homePathFor(me);
+
   return (
     <article className="mx-auto max-w-[42rem] font-au-body text-ink">
-      {!blocked && <BackLink fallback={homePathFor(me)} className="mb-3" />}
+      {!blocked && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <BackLink fallback={startPage} />
+          {me?.role === 'student' && startPage === '/book' && (
+            <Link to="/book" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+              Back to sports booking
+            </Link>
+          )}
+        </div>
+      )}
       <header className="border-b border-line pb-5">
         <p className="text-sm font-medium text-au-red">Ahmedabad University · Sports</p>
         <h1

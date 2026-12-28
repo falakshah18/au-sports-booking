@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -9,6 +9,9 @@ import { setPersonaId } from '@/mocks/personas';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import SettingsPage, { HOURS_HELP, RENEWAL_HELP } from './SettingsPage';
+
+const setBox = (input: HTMLElement, value: string) =>
+  fireEvent.change(input, { target: { value } });
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
@@ -41,25 +44,22 @@ describe('SettingsPage — Booking rules', () => {
   it('shows the save bar only when something changed', async () => {
     const user = userEvent.setup();
     renderPage();
-    const length = await screen.findByRole('combobox', { name: 'Each booking lasts' });
+    const length = await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
     expect(saveBar()).not.toBeInTheDocument();
 
-    await user.selectOptions(length, '90');
+    setBox(length, '90');
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
 
     // Changing it back means nothing changed.
-    await user.selectOptions(length, '60');
+    setBox(length, '60');
     expect(saveBar()).not.toBeInTheDocument();
 
-    await user.selectOptions(length, '90');
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'How far ahead students can book' }),
-      '2',
-    );
+    setBox(length, '90');
+    setBox(screen.getByRole('spinbutton', { name: 'How far ahead students can book' }), '2');
     expect(saveBar()).toHaveTextContent('You changed 2 rules');
     await user.click(screen.getByRole('button', { name: 'Discard' }));
     expect(saveBar()).not.toBeInTheDocument();
-    expect(length).toHaveValue('60');
+    expect(length).toHaveValue(60);
     // The Discard button unmounts with the bar: focus must stay on the page, not <body>.
     expect(screen.getByRole('heading', { level: 1, name: 'Booking rules' })).toHaveFocus();
   });
@@ -100,15 +100,15 @@ describe('SettingsPage — Booking rules', () => {
     );
     const user = userEvent.setup();
     renderPage();
-    const length = await screen.findByRole('combobox', { name: 'Each booking lasts' });
+    const length = await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
 
-    await user.selectOptions(length, '90');
+    setBox(length, '90');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect(
       await screen.findByText('3 bookings later today keep their original times.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Each booking lasts' })).toHaveValue('90');
+    expect(screen.getByRole('spinbutton', { name: 'Each booking lasts' })).toHaveValue(90);
     expect(saveBar()).not.toBeInTheDocument();
   });
 
@@ -117,9 +117,9 @@ describe('SettingsPage — Booking rules', () => {
     renderPage();
     // A rule between two settings, as the API checks it (settings_rules.py): the late booking
     // cutoff must be shorter than a game.
-    const late = await screen.findByRole('combobox', { name: /Late booking/ });
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Each booking lasts' }), '30');
-    await user.selectOptions(late, '30');
+    const late = await screen.findByRole('spinbutton', { name: /Late booking/ });
+    setBox(screen.getByRole('spinbutton', { name: 'Each booking lasts' }), '30');
+    setBox(late, '30');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(
       await screen.findByText(
@@ -132,7 +132,7 @@ describe('SettingsPage — Booking rules', () => {
 
   it('has no no-show rule any more', async () => {
     renderPage();
-    await screen.findByRole('combobox', { name: 'Each booking lasts' });
+    await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
     expect(screen.queryByText(/no-show/i)).not.toBeInTheDocument();
   });
 });
@@ -140,7 +140,7 @@ describe('SettingsPage — Booking rules', () => {
 describe('SettingsPage — terms live on their own page', () => {
   it('has no terms text box: the rules students accept are edited on Rules & regulations', async () => {
     renderPage();
-    await screen.findByRole('combobox', { name: 'Each booking lasts' });
+    await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
     expect(
       screen.queryByRole('textbox', { name: /Terms students accept/ }),
     ).not.toBeInTheDocument();
@@ -228,8 +228,8 @@ describe('SettingsPage — "Approved access renews every" (ADR-012, 1 to 60 mont
       const user = userEvent.setup();
       renderPage();
       await access();
-      const length = screen.getByRole('combobox', { name: 'Each booking lasts' });
-      await user.selectOptions(length, '90');
+      const length = screen.getByRole('spinbutton', { name: 'Each booking lasts' });
+      setBox(length, '90');
       await user.click(screen.getByRole('button', { name: 'Save changes' }));
       // Only the changed rule is sent, so the bad stored value is not echoed back.
       expect(
@@ -257,5 +257,85 @@ describe('SettingsPage — "Approved access renews every" (ADR-012, 1 to 60 mont
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
     expect(patches).toBe(1);
     server.events.removeAllListeners();
+  });
+});
+
+describe('SettingsPage — stepper and number text boxes (#387, #388, #389, #390)', () => {
+  it('steps "Each booking lasts" by 15 mins with +/- and rejects non-15 steps (#387)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const box = await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
+    expect(box).toHaveValue(60);
+
+    await user.click(screen.getByRole('button', { name: 'Increase Each booking lasts' }));
+    expect(box).toHaveValue(75);
+    await user.click(screen.getByRole('button', { name: 'Decrease Each booking lasts' }));
+    await user.click(screen.getByRole('button', { name: 'Decrease Each booking lasts' }));
+    expect(box).toHaveValue(45);
+
+    setBox(box, '20');
+    expect(
+      await screen.findByText('Each booking must last 15 to 240 minutes, in 15-minute steps.'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  it('uses a 0-30 number box for advance booking days and explains 0 below (#388)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const box = await screen.findByRole('spinbutton', { name: 'How far ahead students can book' });
+    expect(box).toHaveValue(0);
+    expect(screen.getByText('Use 0 so students can only book on the same day.')).toBeVisible();
+
+    setBox(box, '31');
+    expect(await screen.findByText('Students can book 0 to 30 days ahead.')).toBeVisible();
+
+    setBox(box, '5');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
+    expect(db.settings.advance_booking_days).toBe(5);
+  });
+
+  it('uses number boxes for daily quota, different courts, cutoffs, and reminders (#389)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const quota = await screen.findByRole('spinbutton', { name: 'Bookings per student per day' });
+    const courts = screen.getByRole('spinbutton', { name: 'Different courts per student per day' });
+    const walkIn = screen.getByRole('spinbutton', {
+      name: 'Late booking: minutes that must be left',
+    });
+    const cancel = screen.getByRole('spinbutton', {
+      name: 'Self-cancelling ends this long before the start',
+    });
+    const reminder = screen.getByRole('spinbutton', { name: 'Reminder before access ends' });
+
+    expect(quota).toHaveValue(1);
+    expect(courts).toHaveValue(null);
+    expect(walkIn).toHaveValue(15);
+    expect(cancel).toHaveValue(30);
+    expect(reminder).toHaveValue(30);
+
+    setBox(quota, '4');
+    setBox(courts, '2');
+    setBox(reminder, '21');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
+    expect(db.settings).toMatchObject({
+      default_daily_quota: 4,
+      max_courts_per_day: 2,
+      expiry_reminder_days: 21,
+    });
+  });
+
+  it('removes "A repeating block can last up to" from Booking rules (#390)', async () => {
+    renderPage();
+    await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
+    expect(screen.queryByText(/A repeating block can last up to/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('combobox', { name: 'Longest repeating block' }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -61,13 +61,15 @@ function renderPage() {
 const saveBar = () => screen.queryByRole('region', { name: 'Unsaved changes' });
 const saveButton = () => screen.getByRole('button', { name: 'Save changes' });
 const length = () =>
-  screen.getByRole<HTMLSelectElement>('combobox', { name: 'Each booking lasts' });
+  screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Each booking lasts' });
 const ahead = () =>
-  screen.getByRole<HTMLSelectElement>('combobox', { name: 'How far ahead students can book' });
+  screen.getByRole<HTMLInputElement>('spinbutton', { name: 'How far ahead students can book' });
 const reminder = () =>
-  screen.getByRole<HTMLSelectElement>('combobox', { name: 'Reminder before access ends' });
+  screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Reminder before access ends' });
 const renewal = () =>
   screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Approved access renews every' });
+const setBox = (input: HTMLElement, value: string) =>
+  fireEvent.change(input, { target: { value } });
 
 /** Every PATCH body sent, in order. */
 function patchBodies() {
@@ -109,8 +111,8 @@ function raviSaves() {
 
 async function openWithSlotEdit() {
   const view = renderPage();
-  await screen.findByRole('combobox', { name: 'Each booking lasts' });
-  await view.user.selectOptions(length(), '90');
+  await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
+  setBox(length(), '90');
   return view;
 }
 
@@ -122,11 +124,11 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(STALE);
 
     // More edits, of another rule and of the same one: still stale, Save still off.
-    await user.selectOptions(ahead(), '2');
+    setBox(ahead(), '2');
     expect(screen.getByRole('alert')).toHaveTextContent(STALE);
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
     expect(saveBar()).toHaveTextContent('Reload the rules before saving');
-    await user.selectOptions(length(), '120');
+    setBox(length(), '120');
     expect(screen.getByRole('alert')).toHaveTextContent(STALE);
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
 
@@ -134,9 +136,9 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
       within(screen.getByRole('alert')).getByRole('button', { name: 'Reload the rules' }),
     );
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(length()).toHaveValue('120');
-    expect(ahead()).toHaveValue('2');
-    expect(reminder()).toHaveValue('14');
+    expect(length()).toHaveValue(120);
+    expect(ahead()).toHaveValue(2);
+    expect(reminder()).toHaveValue(14);
     expect(saveButton()).not.toHaveAttribute('aria-disabled');
     await user.click(saveButton());
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
@@ -154,7 +156,7 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
     await user.click(saveButton());
     await screen.findByRole('alert');
     for (const days of ['2', '3', '7']) {
-      await user.selectOptions(ahead(), days);
+      setBox(ahead(), days);
       fireEvent.click(saveButton());
     }
     expect(bodies).toHaveLength(1);
@@ -165,11 +167,11 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
     raviSaves();
     await user.click(saveButton());
     await screen.findByRole('alert');
-    await user.selectOptions(length(), '60');
+    setBox(length(), '60');
     // Nothing changed now: no save bar and no message.
     expect(saveBar()).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    await user.selectOptions(length(), '45');
+    setBox(length(), '45');
     expect(screen.getByRole('alert')).toHaveTextContent(STALE);
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
@@ -181,7 +183,7 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
     await screen.findByRole('alert');
     await user.click(screen.getByRole('button', { name: 'Discard' }));
     expect(saveBar()).not.toBeInTheDocument();
-    await user.selectOptions(ahead(), '2');
+    setBox(ahead(), '2');
     expect(screen.getByRole('alert')).toHaveTextContent(STALE);
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
@@ -196,7 +198,7 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
     await user.click(saveButton());
     expect(await screen.findByText('Not saved')).toBeInTheDocument();
     fail = false;
-    await user.selectOptions(ahead(), '2');
+    setBox(ahead(), '2');
     expect(screen.queryByText('Not saved')).not.toBeInTheDocument();
     expect(saveButton()).not.toHaveAttribute('aria-disabled');
     await user.click(saveButton());
@@ -209,7 +211,7 @@ describe('Booking rules — a 409 stays until Reload (H1)', () => {
     const { user } = await openWithSlotEdit();
     await user.click(saveButton());
     await waitFor(() => expect(saveButton()).toHaveAttribute('aria-busy', 'true'));
-    await user.selectOptions(ahead(), '2');
+    setBox(ahead(), '2');
     expect(saveButton()).toHaveAttribute('aria-busy', 'true');
     fireEvent.click(saveButton());
     fireEvent.click(saveButton());
@@ -228,7 +230,8 @@ describe('Booking rules — an edit made while saving is kept (H2)', () => {
     await user.click(saveButton());
     await waitFor(() => expect(saveButton()).toHaveAttribute('aria-busy', 'true'));
 
-    await user.selectOptions(ahead(), '2');
+    ahead().focus();
+    setBox(ahead(), '2');
     release();
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
     await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-busy'));
@@ -236,8 +239,8 @@ describe('Booking rules — an edit made while saving is kept (H2)', () => {
     // The first save went through; the later edit is still there, unsaved, and can be saved.
     expect(db.settings.slot_duration_mins).toBe(90);
     expect(db.settings.advance_booking_days).not.toBe(2);
-    expect(length()).toHaveValue('90');
-    expect(ahead()).toHaveValue('2');
+    expect(length()).toHaveValue(90);
+    expect(ahead()).toHaveValue(2);
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     // Focus stays in the rule being edited; it is not pulled to the heading.
@@ -259,11 +262,11 @@ describe('Booking rules — an edit made while saving is kept (H2)', () => {
     const { user } = await openWithSlotEdit();
     await user.click(saveButton());
     await waitFor(() => expect(saveButton()).toHaveAttribute('aria-busy', 'true'));
-    await user.selectOptions(length(), '120');
+    setBox(length(), '120');
     release();
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
     expect(db.settings.slot_duration_mins).toBe(90);
-    await waitFor(() => expect(length()).toHaveValue('120'));
+    await waitFor(() => expect(length()).toHaveValue(120));
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
   });
 
@@ -272,12 +275,12 @@ describe('Booking rules — an edit made while saving is kept (H2)', () => {
     const { user } = await openWithSlotEdit();
     await user.click(saveButton());
     await waitFor(() => expect(saveButton()).toHaveAttribute('aria-busy', 'true'));
-    await user.selectOptions(length(), '60');
+    setBox(length(), '60');
     release();
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
     expect(db.settings.slot_duration_mins).toBe(90);
     await waitFor(() => expect(saveBar()).toHaveTextContent('You changed 1 rule'));
-    expect(length()).toHaveValue('60');
+    expect(length()).toHaveValue(60);
   });
 
   it('a rule put back to its old value while saving, then another rule changed: both stay as changes (round 5)', async () => {
@@ -285,14 +288,14 @@ describe('Booking rules — an edit made while saving is kept (H2)', () => {
     const { user } = await openWithSlotEdit();
     await user.click(saveButton());
     await waitFor(() => expect(saveButton()).toHaveAttribute('aria-busy', 'true'));
-    await user.selectOptions(length(), '60');
-    await user.selectOptions(reminder(), '14');
+    setBox(length(), '60');
+    setBox(reminder(), '14');
     release();
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
     expect(db.settings.slot_duration_mins).toBe(90);
     await waitFor(() => expect(saveBar()).toHaveTextContent('You changed 2 rules'));
-    expect(length()).toHaveValue('60');
-    expect(reminder()).toHaveValue('14');
+    expect(length()).toHaveValue(60);
+    expect(reminder()).toHaveValue(14);
   });
 
   it('the renewal box typed into while saving keeps what was typed', async () => {
@@ -335,7 +338,7 @@ describe('Booking rules — an edit made while saving is kept (H2)', () => {
       const { user } = await openWithSlotEdit();
       await user.click(saveButton());
       await waitFor(() => expect(saveButton()).toHaveAttribute('aria-busy', 'true'));
-      await user.selectOptions(ahead(), '2');
+      setBox(ahead(), '2');
       release();
       expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
       await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-busy'));
