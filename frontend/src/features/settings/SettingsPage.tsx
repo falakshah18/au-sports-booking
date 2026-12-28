@@ -15,12 +15,14 @@ import { formatLongDate, formatTime, hhmmToMinutes } from '@/lib/time';
 import { useSessionDraft } from '@/lib/useSessionDraft';
 import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
-  parseValidityMonths,
-  VALIDITY_MAX,
-  VALIDITY_MIN,
-  VALIDITY_RANGE_ERROR,
-} from './validityMonths';
-import { PillNumber, PillSelect, PillTime, RuleSentence, type PillOption } from './RuleParts';
+  isNumericSettingKey,
+  NUMERIC_RULES,
+  NUMERIC_SETTINGS,
+  parseSettingNumber,
+  settingNumberError,
+  type NumericSettingKey,
+} from './numericRules';
+import { PillNumber, PillSelect, PillStepper, PillTime, RuleSentence } from './RuleParts';
 import { changedSettings, editsLeftAfterSave } from './settingsPatch';
 import { KeepFocus } from '@/components/ui/KeepFocus';
 import { StickySaveBar } from './StickySaveBar';
@@ -34,27 +36,6 @@ type Key = keyof SettingsPatch;
 const RULE_OF: Partial<Record<Key, string>> = {
   closing_time: 'opening_time',
 };
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-/** Options for a number setting; keeps an unusual current value selectable. */
-function numberOptions(
-  values: readonly number[],
-  current: number | null,
-  label: (n: number) => string,
-  /** Label of the extra empty option (`null`, e.g. "any number of"); none when left out. */
-  emptyLabel?: string,
-): PillOption[] {
-  const list = [...values];
-  if (current !== null && !list.includes(current)) list.push(current);
-  list.sort((a, b) => a - b);
-  return [
-    ...(emptyLabel !== undefined ? [{ value: '', label: emptyLabel }] : []),
-    ...list.map((n) => ({ value: String(n), label: label(n) })),
-  ];
-}
-
-const toNumber = (value: string) => (value === '' ? null : Number(value));
 
 /** "8:00" (12-hour, no AM/PM) for slot examples. */
 function clock(minutes: number) {
@@ -102,8 +83,8 @@ export const RENEWAL_HELP =
  */
 interface SettingsDraft {
   edits: SettingsPatch;
-  /** The renewal box as typed (null: show the value); kept apart so "" or "61" can be shown. */
-  validityText: string | null;
+  /** Each number box as typed while it is an edit, so "" or "61" comes back as typed. */
+  texts: Partial<Record<NumericSettingKey, string>>;
   base: string | null;
   /**
    * Each edited rule's value when it was first changed: a rule set back to it is no edit, even
@@ -112,9 +93,14 @@ interface SettingsDraft {
    * kept before then.
    */
   from?: SettingsPatch;
+  /**
+   * The renewal box's text in a draft kept before every number box kept its text. Read once and
+   * moved into `texts`; no longer written.
+   */
+  validityText?: string | null;
 }
 
-const EMPTY_DRAFT: SettingsDraft = { edits: {}, validityText: null, base: null };
+const EMPTY_DRAFT: SettingsDraft = { edits: {}, texts: {}, base: null };
 
 const isObject = (value: unknown): value is object =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -122,14 +108,38 @@ const isObject = (value: unknown): value is object =>
 /** A kept draft as this page writes it (sessionStorage can hold anything). */
 function isSettingsDraft(value: unknown): value is SettingsDraft {
   if (!isObject(value)) return false;
-  const { edits, validityText, base, from } = value as Partial<
+  const { edits, texts, validityText, base, from } = value as Partial<
     Record<keyof SettingsDraft, unknown>
   >;
   return (
     isObject(edits) &&
+    (texts === undefined ||
+      (isObject(texts) && Object.values(texts).every((text) => typeof text === 'string'))) &&
     (validityText === undefined || validityText === null || typeof validityText === 'string') &&
     (base === null || typeof base === 'string') &&
     (from === undefined || isObject(from))
+  );
+}
+
+/** The text each number box kept, with a draft from before this change read through `texts`. */
+function draftTexts(draft: SettingsDraft): Partial<Record<NumericSettingKey, string>> {
+  const texts = { ...draft.texts };
+  if (texts.verification_validity_months === undefined && draft.validityText != null) {
+    texts.verification_validity_months = draft.validityText;
+  }
+  return texts;
+}
+
+/** Only the number texts of the rules still edited (a rule set back loses its typed text). */
+function keptTexts(
+  draft: SettingsDraft,
+  edits: SettingsPatch,
+): Partial<Record<NumericSettingKey, string>> {
+  const texts = draftTexts(draft);
+  return Object.fromEntries(
+    Object.keys(edits)
+      .filter((key): key is NumericSettingKey => isNumericSettingKey(key))
+      .flatMap((key) => (texts[key] === undefined ? [] : [[key, texts[key]]])),
   );
 }
 
@@ -155,7 +165,10 @@ function settled(draft: SettingsDraft, server: Settings, final = true): Settings
   const edits = Object.fromEntries(
     Object.entries(changedSettings(server, draft.edits)).filter(
       ([key, value]) =>
-        !final || !(key in from) || JSON.stringify(value) !== JSON.stringify(from[key]),
+        // The repeating-block limit is no longer a rule on this page: a draft kept before its
+        // removal must not leave an invisible change and a save bar behind.
+        key !== 'max_block_series_days' &&
+        (!final || !(key in from) || JSON.stringify(value) !== JSON.stringify(from[key])),
     ),
   ) as SettingsPatch;
   const keys = Object.keys(edits);
@@ -163,11 +176,12 @@ function settled(draft: SettingsDraft, server: Settings, final = true): Settings
   return {
     ...draft,
     edits,
+    texts: keptTexts(draft, edits),
     from: valuesOf(
       from,
       keys.filter((key) => key in from),
     ),
-    validityText: 'verification_validity_months' in edits ? draft.validityText : null,
+    validityText: undefined,
   };
 }
 
@@ -197,7 +211,7 @@ function draftAfterSave(
   if (Object.keys(edits).length === 0) return null;
   return {
     edits,
-    validityText: 'verification_validity_months' in edits ? draft.validityText : null,
+    texts: keptTexts(draft, edits),
     base: saved.updated_at,
     from: valuesOf(saved, Object.keys(edits)),
   };
@@ -356,12 +370,29 @@ export default function SettingsPage() {
       (saving ? keptDraft : settled(keptDraft, server, touchedOn !== server.updated_at))) ??
     EMPTY_DRAFT;
   const { edits } = draft;
-  /** The renewal box as typed, while it is an edit. */
-  const validityText = 'verification_validity_months' in edits ? draft.validityText : null;
   const value: Settings = { ...server, ...edits };
   const changedKeys = Object.keys(changedSettings(server, edits)) as Key[];
   const changedRules = new Set(changedKeys.map((key) => RULE_OF[key] ?? key)).size;
   const isChanged = (...keys: Key[]) => keys.some((k) => changedKeys.includes(k));
+  const texts = draftTexts(draft);
+  /** The number box as typed, while it is an edit; otherwise the value the server has. */
+  function textOf(key: NumericSettingKey): string {
+    if (key in edits) {
+      const typed = texts[key];
+      if (typed !== undefined) return typed;
+      const current = edits[key];
+      if (typeof current === 'number') return Number.isNaN(current) ? '' : String(current);
+      return current === null ? '' : String(current);
+    }
+    const current = server[key];
+    return current === null ? '' : String(current);
+  }
+  const numericErrors: Partial<Record<NumericSettingKey, string>> = {};
+  for (const key of NUMERIC_SETTINGS) {
+    if (!(key in edits)) continue;
+    const error = settingNumberError(key, textOf(key));
+    if (error) numericErrors[key] = error;
+  }
   /** The version the edits started on; a newer one on the server means someone saved since. */
   const basedOn = draft.base ?? server.updated_at;
   const stale = changedRules > 0 && (stale409 || basedOn !== server.updated_at);
@@ -410,6 +441,14 @@ export default function SettingsPage() {
     update({ edits: { ...edits, [key]: next } });
   }
 
+  function setNumeric(key: NumericSettingKey, text: string) {
+    const parsed = parseSettingNumber(key, text);
+    update({
+      edits: { ...edits, [key]: parsed.valid ? parsed.value : Number.NaN },
+      texts: { ...texts, [key]: text },
+    });
+  }
+
   function discard() {
     clearRefusal();
     kept.clear();
@@ -449,23 +488,12 @@ export default function SettingsPage() {
   const hoursError = hoursProblem(value.opening_time, value.closing_time);
   const orderError = hoursError === ORDER_ERROR;
 
-  const validityError =
-    validityText !== null && parseValidityMonths(validityText) === null
-      ? VALIDITY_RANGE_ERROR
-      : undefined;
-
-  function setValidity(text: string) {
-    const months = parseValidityMonths(text);
-    // Not a valid number: keep the save bar up (Save is refused below) without a value to send.
-    update({
-      validityText: text,
-      edits: { ...edits, verification_validity_months: months ?? Number.NaN },
-    });
-  }
+  const validityError = numericErrors.verification_validity_months;
+  const hasNumericError = Object.keys(numericErrors).length > 0;
 
   function onSave() {
     // The save bar disables Save while a value is invalid or stale; this is the guard behind it.
-    if (hoursError || validityError || stale) return;
+    if (hoursError || hasNumericError || stale) return;
     // One PATCH per tap, decided now: isPending only arrives a task later (raters, 22 Dec 2026).
     flight.run((done) => {
       sending.current = true;
@@ -484,14 +512,18 @@ export default function SettingsPage() {
   const open = hhmmToMinutes(value.opening_time);
   const close = hhmmToMinutes(value.closing_time);
   const slot = value.slot_duration_mins;
+  const slotIsNumber = Number.isFinite(slot);
   const slotExample =
-    close - open >= slot * 2
+    slotIsNumber && close - open >= slot * 2
       ? `Courts will show times like ${clock(open)}–${clock(open + slot)}, ${clock(open + slot)}–${clock(open + 2 * slot)} … ` +
         ((close - open) % slot >= value.walk_in_cutoff_mins && (close - open) % slot > 0
           ? 'A shorter last slot is added because time is left over.'
           : 'A shorter last slot is added if time is left over.')
       : undefined;
-  const lateExample = `Example: a ${clock(14 * 60)}–${clock(14 * 60 + slot)} PM game can still be booked until ${clock(14 * 60 + slot - value.walk_in_cutoff_mins)} PM.`;
+  const lateExample =
+    slotIsNumber && Number.isFinite(value.walk_in_cutoff_mins)
+      ? `Example: a ${clock(14 * 60)}–${clock(14 * 60 + slot)} PM game can still be booked until ${clock(14 * 60 + slot - value.walk_in_cutoff_mins)} PM.`
+      : undefined;
 
   return (
     <div className="min-w-0">
@@ -635,46 +667,51 @@ export default function SettingsPage() {
             </span>
           </RuleSentence>
 
-          <RuleSentence help={slotExample}>
+          <RuleSentence help={slotExample} error={numericErrors.slot_duration_mins}>
             <span>Each booking lasts</span>
-            <PillSelect
+            <PillStepper
               label="Each booking lasts"
-              value={String(value.slot_duration_mins)}
-              options={numberOptions(
-                [30, 45, 60, 90, 120],
-                value.slot_duration_mins,
-                (n) => `${n} minutes`,
-              )}
-              onChange={(v) => set('slot_duration_mins', Number(v))}
+              value={textOf('slot_duration_mins')}
+              min={NUMERIC_RULES.slot_duration_mins.min}
+              max={NUMERIC_RULES.slot_duration_mins.max}
+              step={15}
+              inputStep={NUMERIC_RULES.slot_duration_mins.step}
+              onChange={(v) => setNumeric('slot_duration_mins', v)}
+              invalid={numericErrors.slot_duration_mins !== undefined}
               changed={isChanged('slot_duration_mins')}
             />
+            <span>minutes</span>
           </RuleSentence>
 
-          <RuleSentence>
-            <span>Students can book</span>
-            <PillSelect
+          <RuleSentence
+            help="0 means bookings open on the same day only."
+            error={numericErrors.advance_booking_days}
+          >
+            <span>Students can book up to</span>
+            <PillNumber
               label="How far ahead students can book"
-              value={String(value.advance_booking_days)}
-              options={numberOptions([0, 1, 2, 3, 7], value.advance_booking_days, (n) =>
-                n === 0 ? 'on the same day only' : `up to ${plural(n, 'day')} ahead`,
-              )}
-              onChange={(v) => set('advance_booking_days', Number(v))}
+              value={textOf('advance_booking_days')}
+              min={NUMERIC_RULES.advance_booking_days.min}
+              max={NUMERIC_RULES.advance_booking_days.max}
+              onChange={(v) => setNumeric('advance_booking_days', v)}
+              invalid={numericErrors.advance_booking_days !== undefined}
               changed={isChanged('advance_booking_days')}
             />
+            <span>days ahead</span>
           </RuleSentence>
 
-          <RuleSentence>
+          <RuleSentence error={numericErrors.default_daily_quota}>
             <span>Each student can book up to</span>
-            <PillSelect
+            <PillNumber
               label="Bookings per student per day"
-              value={String(value.default_daily_quota)}
-              options={numberOptions([1, 2, 3, 4, 5, 6], value.default_daily_quota, (n) =>
-                plural(n, 'time'),
-              )}
-              onChange={(v) => set('default_daily_quota', Number(v))}
+              value={textOf('default_daily_quota')}
+              min={NUMERIC_RULES.default_daily_quota.min}
+              max={NUMERIC_RULES.default_daily_quota.max}
+              onChange={(v) => setNumeric('default_daily_quota', v)}
+              invalid={numericErrors.default_daily_quota !== undefined}
               changed={isChanged('default_daily_quota')}
             />
-            <span>a day</span>
+            <span>times a day</span>
             <PillSelect
               label="The daily limit counts"
               value={value.quota_scope}
@@ -687,35 +724,36 @@ export default function SettingsPage() {
             />
           </RuleSentence>
 
-          <RuleSentence help="Counts different courts or tables in a day, across all sports.">
+          <RuleSentence
+            help="Counts different courts or tables in a day, across all sports. Leave empty for no limit."
+            error={numericErrors.max_courts_per_day}
+          >
             <span>Each student can play on</span>
-            <PillSelect
+            <PillNumber
               label="Different courts per student per day"
-              value={value.max_courts_per_day === null ? '' : String(value.max_courts_per_day)}
-              options={numberOptions(
-                [1, 2, 3, 4],
-                value.max_courts_per_day,
-                (n) => `up to ${n}`,
-                'any number of',
-              )}
-              onChange={(v) => set('max_courts_per_day', toNumber(v))}
+              value={textOf('max_courts_per_day')}
+              min={NUMERIC_RULES.max_courts_per_day.min}
+              max={NUMERIC_RULES.max_courts_per_day.max}
+              placeholder="any"
+              onChange={(v) => setNumeric('max_courts_per_day', v)}
+              invalid={numericErrors.max_courts_per_day !== undefined}
               changed={isChanged('max_courts_per_day')}
             />
             <span>different courts a day</span>
           </RuleSentence>
 
-          <RuleSentence help={lateExample}>
+          <RuleSentence help={lateExample} error={numericErrors.walk_in_cutoff_mins}>
             <span>Students can join a game that has started if at least</span>
-            <PillSelect
+            <PillNumber
               label="Late booking: minutes that must be left"
-              value={String(value.walk_in_cutoff_mins)}
-              options={numberOptions([0, 5, 10, 15, 20, 30], value.walk_in_cutoff_mins, (n) =>
-                plural(n, 'minute'),
-              )}
-              onChange={(v) => set('walk_in_cutoff_mins', Number(v))}
+              value={textOf('walk_in_cutoff_mins')}
+              min={NUMERIC_RULES.walk_in_cutoff_mins.min}
+              max={NUMERIC_RULES.walk_in_cutoff_mins.max}
+              onChange={(v) => setNumeric('walk_in_cutoff_mins', v)}
+              invalid={numericErrors.walk_in_cutoff_mins !== undefined}
               changed={isChanged('walk_in_cutoff_mins')}
             />
-            <span>are left</span>
+            <span>minutes are left</span>
           </RuleSentence>
         </Section>
 
@@ -736,25 +774,21 @@ export default function SettingsPage() {
           </RuleSentence>
 
           {value.enable_self_cancellation && (
-            <RuleSentence help="They can always undo a new booking within 3 minutes of making it.">
+            <RuleSentence
+              help="They can always undo a new booking within 3 minutes of making it."
+              error={numericErrors.self_cancel_cutoff_mins}
+            >
               <span>Students can cancel until</span>
-              <PillSelect
+              <PillNumber
                 label="Self-cancelling ends this long before the start"
-                value={String(value.self_cancel_cutoff_mins)}
-                options={numberOptions(
-                  [0, 15, 30, 45, 60, 120, 180],
-                  value.self_cancel_cutoff_mins,
-                  (n) =>
-                    n === 0
-                      ? 'the moment'
-                      : n >= 60 && n % 60 === 0
-                        ? plural(n / 60, 'hour')
-                        : `${n} minutes`,
-                )}
-                onChange={(v) => set('self_cancel_cutoff_mins', Number(v))}
+                value={textOf('self_cancel_cutoff_mins')}
+                min={NUMERIC_RULES.self_cancel_cutoff_mins.min}
+                max={NUMERIC_RULES.self_cancel_cutoff_mins.max}
+                onChange={(v) => setNumeric('self_cancel_cutoff_mins', v)}
+                invalid={numericErrors.self_cancel_cutoff_mins !== undefined}
                 changed={isChanged('self_cancel_cutoff_mins')}
               />
-              <span>before the start</span>
+              <span>minutes before the start</span>
             </RuleSentence>
           )}
         </Section>
@@ -764,67 +798,47 @@ export default function SettingsPage() {
             <span>Approved access renews every</span>
             <PillNumber
               label="Approved access renews every"
-              value={validityText ?? String(server.verification_validity_months ?? '')}
-              min={VALIDITY_MIN}
-              max={VALIDITY_MAX}
-              onChange={setValidity}
+              value={textOf('verification_validity_months')}
+              min={NUMERIC_RULES.verification_validity_months.min}
+              max={NUMERIC_RULES.verification_validity_months.max}
+              onChange={(v) => setNumeric('verification_validity_months', v)}
               invalid={validityError !== undefined}
               changed={isChanged('verification_validity_months')}
             />
-            <span>
-              {parseValidityMonths(validityText ?? String(server.verification_validity_months)) ===
-              1
-                ? 'month'
-                : 'months'}
-            </span>
+            <span>{value.verification_validity_months === 1 ? 'month' : 'months'}</span>
           </RuleSentence>
 
-          <RuleSentence>
+          <RuleSentence error={numericErrors.expiry_reminder_days}>
             <span>Remind students</span>
-            <PillSelect
+            <PillNumber
               label="Reminder before access ends"
-              value={String(value.expiry_reminder_days)}
-              options={numberOptions([7, 14, 21, 30, 45, 60], value.expiry_reminder_days, (n) =>
-                plural(n, 'day'),
-              )}
-              onChange={(v) => set('expiry_reminder_days', Number(v))}
+              value={textOf('expiry_reminder_days')}
+              min={NUMERIC_RULES.expiry_reminder_days.min}
+              max={NUMERIC_RULES.expiry_reminder_days.max}
+              onChange={(v) => setNumeric('expiry_reminder_days', v)}
+              invalid={numericErrors.expiry_reminder_days !== undefined}
               changed={isChanged('expiry_reminder_days')}
             />
-            <span>before their access ends</span>
+            <span>days before their access ends</span>
           </RuleSentence>
         </Section>
 
         <Section icon={Ban} title="Blocking courts">
-          <RuleSentence help={`For example ${clock(16 * 60)}–${clock(16 * 60 + 90)} PM.`}>
-            <span>Blocks start and end on</span>
-            <PillSelect
+          <RuleSentence
+            help={`For example ${clock(16 * 60)}–${clock(16 * 60 + 90)} PM.`}
+            error={numericErrors.block_granularity_mins}
+          >
+            <span>Blocks start and end in steps of</span>
+            <PillNumber
               label="Block times step"
-              value={String(value.block_granularity_mins)}
-              options={numberOptions([5, 10, 15, 30, 60], value.block_granularity_mins, (n) =>
-                n === 60 ? 'the hour' : `${n}-minute steps`,
-              )}
-              onChange={(v) => set('block_granularity_mins', Number(v))}
+              value={textOf('block_granularity_mins')}
+              min={NUMERIC_RULES.block_granularity_mins.min}
+              max={NUMERIC_RULES.block_granularity_mins.max}
+              onChange={(v) => setNumeric('block_granularity_mins', v)}
+              invalid={numericErrors.block_granularity_mins !== undefined}
               changed={isChanged('block_granularity_mins')}
             />
-          </RuleSentence>
-          <RuleSentence help="Stops a typo from closing a court for years.">
-            <span>A repeating block can last up to</span>
-            <PillSelect
-              label="Longest repeating block"
-              value={String(value.max_block_series_days)}
-              options={numberOptions(
-                [28, 56, 91, 122, 183, 274, 366],
-                value.max_block_series_days,
-                (n) =>
-                  n === 366
-                    ? 'a year'
-                    : n >= 90
-                      ? `${Math.round(n / 30.4)} months`
-                      : plural(Math.round(n / 7), 'week'),
-              )}
-              onChange={(v) => set('max_block_series_days', Number(v))}
-              changed={isChanged('max_block_series_days')}
-            />
+            <span>minutes</span>
           </RuleSentence>
         </Section>
       </div>
@@ -834,7 +848,7 @@ export default function SettingsPage() {
         noun="rule"
         saving={save.isPending}
         blockedReason={
-          hoursError || validityError
+          hoursError || hasNumericError
             ? 'Fix the highlighted rule before saving.'
             : stale
               ? 'Reload the rules before saving (see the message at the top).'

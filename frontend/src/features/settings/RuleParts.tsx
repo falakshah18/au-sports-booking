@@ -1,4 +1,4 @@
-import { ChevronDown, CircleAlert } from 'lucide-react';
+import { ChevronDown, CircleAlert, Minus, Plus } from 'lucide-react';
 import { createContext, use, useId, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
@@ -112,6 +112,8 @@ export function PillNumber({
   onChange,
   min,
   max,
+  step = 1,
+  placeholder,
   invalid,
   changed,
 }: {
@@ -120,6 +122,9 @@ export function PillNumber({
   onChange: (value: string) => void;
   min: number;
   max: number;
+  /** The browser's arrow-key step; the API's own accepted step is checked by the page. */
+  step?: number;
+  placeholder?: string;
   invalid?: boolean;
   changed?: boolean;
 }) {
@@ -134,7 +139,8 @@ export function PillNumber({
       value={value}
       min={min}
       max={max}
-      step={1}
+      step={step}
+      placeholder={placeholder}
       onChange={(e) => onChange(e.target.value)}
       className={cn(
         pill,
@@ -142,6 +148,85 @@ export function PillNumber({
         changed && 'ring-2 ring-gold ring-offset-1',
       )}
     />
+  );
+}
+
+/**
+ * The same number box with − and + buttons. The buttons move by `step` (15 minutes on "Each
+ * booking lasts"); the box itself still accepts any value the API allows. At a limit the button
+ * stays focusable and is announced as unavailable, so pressing it does not drop focus to <body>.
+ */
+export function PillStepper({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  step,
+  inputStep = 1,
+  invalid,
+  changed,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  min: number;
+  max: number;
+  step: number;
+  /** The browser's arrow-key step; the box itself accepts any API-valid number. */
+  inputStep?: number;
+  invalid?: boolean;
+  changed?: boolean;
+}) {
+  const numeric = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  const unavailable = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+  const atMin = !Number.isFinite(numeric) || numeric <= min;
+  const atMax = !Number.isFinite(numeric) || numeric >= max;
+  const move = (delta: number) => {
+    if (!Number.isFinite(numeric)) return;
+    onChange(String(Math.min(max, Math.max(min, numeric + delta))));
+  };
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+      <button
+        type="button"
+        aria-label={`Decrease ${label}`}
+        aria-disabled={atMin || undefined}
+        className={cn(
+          'inline-flex min-h-11 min-w-11 items-center justify-center rounded-au border border-control bg-white text-ink hover:border-slate',
+          unavailable,
+        )}
+        onClick={() => {
+          if (!atMin) move(-step);
+        }}
+      >
+        <Minus aria-hidden="true" size={18} strokeWidth={2} />
+      </button>
+      <PillNumber
+        label={label}
+        value={value}
+        onChange={onChange}
+        min={min}
+        max={max}
+        step={inputStep}
+        invalid={invalid}
+        changed={changed}
+      />
+      <button
+        type="button"
+        aria-label={`Increase ${label}`}
+        aria-disabled={atMax || undefined}
+        className={cn(
+          'inline-flex min-h-11 min-w-11 items-center justify-center rounded-au border border-control bg-white text-ink hover:border-slate',
+          unavailable,
+        )}
+        onClick={() => {
+          if (!atMax) move(step);
+        }}
+      >
+        <Plus aria-hidden="true" size={18} strokeWidth={2} />
+      </button>
+    </span>
   );
 }
 

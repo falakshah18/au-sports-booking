@@ -25,6 +25,7 @@ import { acceptTerms } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useTerms } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
+import { isStaffRole } from '@/lib/api/types';
 import type { Me } from '@/lib/api/types';
 import { formatLongDate } from '@/lib/time';
 
@@ -50,9 +51,11 @@ export const PRIVACY_NOTICE_PATH = '/privacy';
  * notice brings everyone back here before their next booking (`terms.must_accept`), the gate says
  * what changed and links to the notice, and `POST /me/terms` sends the notice version too.
  *
- * "Back" (22 Dec 2026) returns to the page the person came from, else to their home page. It is
- * left out while a student cannot leave until they agree (`owesTerms`): every other page would
- * send them straight back here. The account menu (Sign out) stays.
+ * "Back" (22 Dec 2026) returns to the page the person came from, else to their home page. For an
+ * approved student it now reads "Back to sports booking" and goes straight to `/book` (#386):
+ * coming here from profile used to send them back to profile, not to the booking page they were
+ * on their way to. It is left out while a student cannot leave until they agree (`owesTerms`):
+ * every other page would send them straight back here. The account menu (Sign out) stays.
  */
 export default function TermsPage() {
   const terms = useTerms();
@@ -72,7 +75,17 @@ export default function TermsPage() {
 
   return (
     <article className="mx-auto max-w-[42rem] font-au-body text-ink">
-      {!blocked && <BackLink fallback={homePathFor(me)} className="mb-3" />}
+      {!blocked &&
+        (me && isStaffRole(me.role) ? (
+          <BackLink fallback={homePathFor(me)} className="mb-3" />
+        ) : (
+          <BackLink
+            direct
+            fallback={homePathFor(me)}
+            label={homePathFor(me) === '/book' ? 'Back to sports booking' : 'Back'}
+            className="mb-3"
+          />
+        ))}
       <header className="border-b border-line pb-5">
         <p className="text-sm font-medium text-au-red">Ahmedabad University · Sports</p>
         <h1

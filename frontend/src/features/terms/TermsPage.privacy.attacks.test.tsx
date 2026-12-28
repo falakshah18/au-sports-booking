@@ -232,13 +232,13 @@ describe('the way back cannot be pointed elsewhere', () => {
   it('ignores a hostile ?next= (Back goes home, not to the link)', async () => {
     renderApp('/terms?next=https://evil.example/phish', { persona: 'student_approved' });
 
-    const back = await screen.findByRole('link', { name: 'Back' });
+    const back = await screen.findByRole('link', { name: 'Back to sports booking' });
     expect(back).toHaveAttribute('href', '/book');
   });
 
   it('goes to the home page, not out of the app, when /terms was the first page opened', async () => {
     const { user, router } = renderApp('/terms', { persona: 'student_approved' });
-    await user.click(await screen.findByRole('link', { name: 'Back' }));
+    await user.click(await screen.findByRole('link', { name: 'Back to sports booking' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/book'));
   });
@@ -246,7 +246,7 @@ describe('the way back cannot be pointed elsewhere', () => {
   it('leaves a modified click (new tab) to the browser', async () => {
     const { user, router } = renderApp('/profile', { persona: 'student_approved' });
     await user.click(await screen.findByRole('link', { name: /Terms and conditions/ }));
-    const back = await screen.findByRole('link', { name: 'Back' });
+    const back = await screen.findByRole('link', { name: 'Back to sports booking' });
 
     fireEvent.click(back, { ctrlKey: true });
 
@@ -258,7 +258,7 @@ describe('the way back cannot be pointed elsewhere', () => {
     for (const persona of ['student_new', 'student_approved'] as const) {
       const view = renderApp('/terms', { persona });
       await screen.findByRole('button', { name: 'Agree and continue' });
-      expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Back/ })).not.toBeInTheDocument();
       view.unmount();
     }
   });

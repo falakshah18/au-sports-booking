@@ -4,7 +4,12 @@ import type { Settings, SettingsPatch } from '@/lib/api/types';
 export function changedSettings(server: Settings, edits: SettingsPatch): SettingsPatch {
   const patch: Record<string, unknown> = {};
   for (const key of Object.keys(edits) as Array<keyof SettingsPatch>) {
-    if (JSON.stringify(edits[key]) !== JSON.stringify(server[key])) patch[key] = edits[key];
+    const value: unknown = edits[key];
+    // An invalid number box is `NaN`: it is not what the server has, even when the server has
+    // `null` (JSON would make both "null" and hide the error behind a disabled Save that vanished).
+    if (Number.isNaN(value) || JSON.stringify(value) !== JSON.stringify(server[key])) {
+      patch[key] = edits[key];
+    }
   }
   return patch;
 }

@@ -56,6 +56,14 @@ function renderPage(queryClient = createTestQueryClient()) {
 
 const saveBar = () => screen.queryByRole('region', { name: 'Unsaved changes' });
 const saveButton = () => screen.getByRole('button', { name: 'Save changes' });
+async function typeNumber(
+  user: ReturnType<typeof userEvent.setup>,
+  box: HTMLElement,
+  value: string,
+) {
+  await user.clear(box);
+  await user.type(box, value);
+}
 const opening = () => screen.findByLabelText('Courts are open from');
 const closing = () => screen.findByLabelText('Courts close at');
 
@@ -130,8 +138,9 @@ describe('Booking rules — two Super admins (optimistic concurrency)', () => {
     const opened = db.settings.updated_at;
     const bodies = patchBodies();
     const { user } = renderPage();
-    await user.selectOptions(
-      await screen.findByRole('combobox', { name: 'Each booking lasts' }),
+    await typeNumber(
+      user,
+      await screen.findByRole('spinbutton', { name: 'Each booking lasts' }),
       '90',
     );
     await user.click(saveButton());
@@ -141,8 +150,8 @@ describe('Booking rules — two Super admins (optimistic concurrency)', () => {
 
   it('someone saved first: 409, the edits stay, it says who, Reload keeps the edits', async () => {
     const { user } = renderPage();
-    const length = await screen.findByRole('combobox', { name: 'Each booking lasts' });
-    await user.selectOptions(length, '90');
+    const length = await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
+    await typeNumber(user, length, '90');
     // Ravi saves another rule in his own tab meanwhile.
     db.settings = {
       ...db.settings,
@@ -156,7 +165,7 @@ describe('Booking rules — two Super admins (optimistic concurrency)', () => {
     expect(banner).toHaveTextContent('Someone else changed the booking rules');
     expect(banner).toHaveTextContent('Ravi Desai');
     expect(banner).toHaveFocus();
-    expect(length).toHaveValue('90');
+    expect(length).toHaveValue(90);
     expect(saveBar()).toBeInTheDocument();
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
     expect(db.settings.slot_duration_mins).toBe(60);
@@ -164,8 +173,8 @@ describe('Booking rules — two Super admins (optimistic concurrency)', () => {
     await user.click(within(banner).getByRole('button', { name: 'Reload the rules' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     // Ravi's rule shows his value; my edit is still there and can now be saved.
-    expect(screen.getByRole('combobox', { name: 'Reminder before access ends' })).toHaveValue('14');
-    expect(length).toHaveValue('90');
+    expect(screen.getByRole('spinbutton', { name: 'Reminder before access ends' })).toHaveValue(14);
+    expect(length).toHaveValue(90);
     await user.click(saveButton());
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
     expect(db.settings.slot_duration_mins).toBe(90);
@@ -174,8 +183,8 @@ describe('Booking rules — two Super admins (optimistic concurrency)', () => {
 
   it('editing after a 409 keeps the warning and Save off until Reload', async () => {
     const { user } = renderPage();
-    const length = await screen.findByRole('combobox', { name: 'Each booking lasts' });
-    await user.selectOptions(length, '90');
+    const length = await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
+    await typeNumber(user, length, '90');
     db.settings = {
       ...db.settings,
       expiry_reminder_days: 14,
@@ -186,15 +195,16 @@ describe('Booking rules — two Super admins (optimistic concurrency)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed');
 
     // A further edit must not hide the 409 and re-enable Save with the stale base.
-    await user.selectOptions(length, '120');
+    await typeNumber(user, length, '120');
     expect(screen.getByRole('alert')).toHaveTextContent('Someone else changed');
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('a refetch that shows a newer save while editing warns before Save is tried', async () => {
     const { user, queryClient } = renderPage();
-    await user.selectOptions(
-      await screen.findByRole('combobox', { name: 'Each booking lasts' }),
+    await typeNumber(
+      user,
+      await screen.findByRole('spinbutton', { name: 'Each booking lasts' }),
       '90',
     );
     db.settings = {
@@ -212,15 +222,16 @@ describe('Booking rules — leaving with unsaved edits', () => {
   it('a link away asks first; Keep editing stays, Leave goes', async () => {
     const errors = vi.spyOn(console, 'error');
     const { user, router } = renderPage();
-    await user.selectOptions(
-      await screen.findByRole('combobox', { name: 'Each booking lasts' }),
+    await typeNumber(
+      user,
+      await screen.findByRole('spinbutton', { name: 'Each booking lasts' }),
       '90',
     );
     await act(() => router.navigate('/admin'));
     const dialog = await screen.findByRole('alertdialog', { name: 'Leave without saving?' });
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     expect(router.state.location.pathname).toBe('/admin/settings');
-    expect(screen.getByRole('combobox', { name: 'Each booking lasts' })).toHaveValue('90');
+    expect(screen.getByRole('spinbutton', { name: 'Each booking lasts' })).toHaveValue(90);
 
     await act(() => router.navigate('/admin'));
     await user.click(
@@ -231,7 +242,7 @@ describe('Booking rules — leaving with unsaved edits', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
     // Leaving on purpose drops the kept draft.
     await act(() => router.navigate('/admin/settings'));
-    expect(await screen.findByRole('combobox', { name: 'Each booking lasts' })).toHaveValue('60');
+    expect(await screen.findByRole('spinbutton', { name: 'Each booking lasts' })).toHaveValue(60);
     expect(saveBar()).not.toBeInTheDocument();
     // Leaving went once: no "Invalid blocker state transition" thrown during render (23 Dec 2026).
     expect(blockerErrors(errors)).toEqual([]);
@@ -242,8 +253,9 @@ describe('Booking rules — leaving with unsaved edits', () => {
     const { user, router } = renderPage();
     await act(() => router.navigate('/admin'));
     await act(() => router.navigate('/admin/settings'));
-    await user.selectOptions(
-      await screen.findByRole('combobox', { name: 'Each booking lasts' }),
+    await typeNumber(
+      user,
+      await screen.findByRole('spinbutton', { name: 'Each booking lasts' }),
       '90',
     );
     await act(() => router.navigate(-1));
@@ -253,7 +265,7 @@ describe('Booking rules — leaving with unsaved edits', () => {
 
   it('nothing changed: leaving is not asked about', async () => {
     const { router } = renderPage();
-    await screen.findByRole('combobox', { name: 'Each booking lasts' });
+    await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
     await act(() => router.navigate('/admin'));
     expect(router.state.location.pathname).toBe('/admin');
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -261,11 +273,11 @@ describe('Booking rules — leaving with unsaved edits', () => {
 
   it('closing or reloading the tab asks the browser to confirm while there are edits', async () => {
     const { user } = renderPage();
-    const length = await screen.findByRole('combobox', { name: 'Each booking lasts' });
+    const length = await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
     const clean = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(clean);
     expect(clean.defaultPrevented).toBe(false);
-    await user.selectOptions(length, '90');
+    await typeNumber(user, length, '90');
     const dirty = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(dirty);
     expect(dirty.defaultPrevented).toBe(true);
@@ -273,8 +285,9 @@ describe('Booking rules — leaving with unsaved edits', () => {
 
   it('a session that ends is not blocked, and the draft comes back after signing in', async () => {
     const { user, router } = renderPage();
-    await user.selectOptions(
-      await screen.findByRole('combobox', { name: 'Each booking lasts' }),
+    await typeNumber(
+      user,
+      await screen.findByRole('spinbutton', { name: 'Each booking lasts' }),
       '90',
     );
     // useSessionEvents sends a 401 to /login?next=… with replace.
@@ -283,7 +296,7 @@ describe('Booking rules — leaving with unsaved edits', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 
     await act(() => router.navigate('/admin/settings'));
-    expect(await screen.findByRole('combobox', { name: 'Each booking lasts' })).toHaveValue('90');
+    expect(await screen.findByRole('spinbutton', { name: 'Each booking lasts' })).toHaveValue(90);
     expect(screen.getByText(/We kept the changes you hadn.t saved/)).toBeInTheDocument();
     expect(saveBar()).toHaveTextContent('You changed 1 rule');
   });
@@ -293,8 +306,9 @@ describe('Booking rules — break it', () => {
   it('a triple tap on Save sends one PATCH', async () => {
     const bodies = patchBodies();
     const { user } = renderPage();
-    await user.selectOptions(
-      await screen.findByRole('combobox', { name: 'Each booking lasts' }),
+    await typeNumber(
+      user,
+      await screen.findByRole('spinbutton', { name: 'Each booking lasts' }),
       '90',
     );
     const save = saveButton();
@@ -307,8 +321,9 @@ describe('Booking rules — break it', () => {
 
   it('after a save, focus lands on the page heading, not <body>', async () => {
     const { user } = renderPage();
-    await user.selectOptions(
-      await screen.findByRole('combobox', { name: 'Each booking lasts' }),
+    await typeNumber(
+      user,
+      await screen.findByRole('spinbutton', { name: 'Each booking lasts' }),
       '90',
     );
     await user.click(saveButton());
@@ -321,11 +336,11 @@ describe('Booking rules — break it', () => {
   it('a save that fails offline says so and keeps the edits', async () => {
     server.use(http.patch(api('/admin/settings'), () => HttpResponse.error()));
     const { user } = renderPage();
-    const length = await screen.findByRole('combobox', { name: 'Each booking lasts' });
-    await user.selectOptions(length, '90');
+    const length = await screen.findByRole('spinbutton', { name: 'Each booking lasts' });
+    await typeNumber(user, length, '90');
     await user.click(saveButton());
     expect(await screen.findByText('Not saved')).toBeInTheDocument();
-    expect(length).toHaveValue('90');
+    expect(length).toHaveValue(90);
     expect(saveButton()).not.toHaveAttribute('aria-busy');
   });
 });
