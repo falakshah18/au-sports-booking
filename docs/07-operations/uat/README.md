@@ -10,7 +10,7 @@ Codes such as A3, F6, G30, H23 or R3 name the product decisions of 12-14 Dec 202
 
 | File | What it is |
 |---|---|
-| [scripts-student.md](./scripts-student.md) | S-01 to S-16 |
+| [scripts-student.md](./scripts-student.md) | S-01 to S-17 (S-17, the privacy notice change, added 22 Dec 2026) |
 | [scripts-admin.md](./scripts-admin.md) | AD-01 to AD-09 (AD-09, the privacy notice, added 22 Dec 2026) |
 | [scripts-super-admin.md](./scripts-super-admin.md) | A-01 to A-10 (A-03 and A-08 removed 14 Dec 2026; A-02 is Sports & courts again since 18 Dec 2026; A-10, the privacy notice, added 22 Dec 2026), E-01 to E-04 (emails) |
 | [findings.md](./findings.md) | Findings log, `[UAT]` issue convention, and the timing records |
@@ -78,7 +78,7 @@ Write the device in each row of the scripts (the column is there for that).
 ## Sessions
 
 - Session 1 (about 90 min): onboarding and renewal (S-01 to S-04, S-14 to S-16, AD-01 to AD-03, A-01, A-02), booking (S-05 to S-13).
-- Session 2 (about 90 min): Today and cancelling a booking (AD-04, AD-07), blocks (AD-05, A-05), rules, courts and the privacy notice (A-02, A-04, A-09, A-10, AD-09), staff and history (AD-06, AD-08, A-01, A-06), emails (E-01 to E-04), A-07 rehearsal.
+- Session 2 (about 90 min): Today and cancelling a booking (AD-04, AD-07), blocks (AD-05, A-05), rules, courts and the privacy notice (A-02, A-04, A-09, A-10, AD-09), staff and history (AD-06, AD-08, A-01, A-06), emails (E-01 to E-04), A-07 rehearsal. S-17 follows A-10 only when a real approved notice change is published, or on a separate test setup (never publish test wording on the live site).
 - Then 3-5 days of free use. Participants send feedback with the form below.
 - A team member observes and notes where people hesitate. Help only when someone is stuck, and write down that help was given.
 
