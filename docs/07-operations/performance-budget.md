@@ -17,7 +17,7 @@ Run it locally: `pnpm build && pnpm check:budget` (or `node scripts/check-budget
 | Fonts | at most 5 woff2 files (6 from 21 to 23 Dec 2026, while the reading pages used Roboto 400), latin subset only: Source Sans 3 400/600/700 (UI) and Playfair Display 400/700 (titles); the terms and privacy pages and the privacy editor use the body font (`--font-au-body`) since 23 Dec 2026; Source Sans 3 400 and 600 preloaded from `index.html`, each preload pointing at an emitted file | check-budget |
 | `heic2any`, `browser-image-compression`, Recharts, MSW not in any first-visit graph; `@react-oauth/google` only in the `/login` one | none | check-budget (by chunk name and by a string from the library's code, so an inlined copy is caught too); MSW also by `check:dist` |
 | Today board response (`GET /api/v1/admin/bookings/today`), V1 whole courts, 10 courts x 12 slots, full player objects | ~150 KB **raw JSON** (no gzip under `/api`; decision E5, #63); measured 77,295 bytes on main | backend test `test_a_v1_whole_court_board_meets_the_150_kb_target` (revisit if shared courts are used, #153) |
-| Lighthouse mobile, slow 4G, `/login` and `/book`: Performance 90+, LCP 2.5 s or less, CLS 0.1 or less, TBT 200 ms or less | see left | manual — 28 Dec 2026: `/book` met; `/login` CLS 0.17 before the fix, 0 in the local production build after it (live re-run after deploy pending) |
+| Lighthouse mobile, slow 4G, `/login` and `/book`: Performance 90+, LCP 2.5 s or less, CLS 0.1 or less, TBT 200 ms or less | see left | manual — 28 Dec 2026: `/book` met; `/login` failed CLS (0.17) before the fix. 29 Dec 2026 live re-run after the fix deployed: `/login` met all four (CLS 0.0027) |
 | `GET /slots` p95 under 200 ms, `POST /bookings` p95 under 300 ms (NFR-03) | see left | load test (#102), PENDING |
 
 "First visit to a route" = the entry chunk, the modulepreloads in `index.html`, the route's lazy chunk and everything those import statically. `/login` also counts the `GoogleSignInButton` chunk it loads on render. A chunk reached only through `import()` (for example `browser-image-compression` from the photos step) is not counted. If a route's page chunk cannot be found, the check fails rather than passing quietly.
@@ -80,7 +80,21 @@ The production build with the fix, served with `pnpm preview` (`http://localhost
 | Target | 90+ | 2.5 s or less | 0.1 or less | 200 ms or less |
 | Result | pass | pass | pass | pass |
 
-A Chrome 159 probe that dispatched `beforeinstallprompt` after load at 412 × 823, 390 × 844, 360 × 800, 320 × 568, 1024 × 600 and 1366 × 768 measured the button taking the exact reserved slot (77.13 × 20 px, same x and y) with no layout-shift entry and no movement of the headline, card or footer. On 412 × 823 before the fix the synthetic event shifted the card and footer up 44 px; with the fix the footer stays at y 593 and the headline at y 254.73. The live-site `/login` re-run is done after the fix is deployed and recorded here.
+A Chrome 159 probe that dispatched `beforeinstallprompt` after load at 412 × 823, 390 × 844, 360 × 800, 320 × 568, 1024 × 600 and 1366 × 768 measured the button taking the exact reserved slot (77.13 × 20 px, same x and y) with no layout-shift entry and no movement of the headline, card or footer. On 412 × 823 before the fix the synthetic event shifted the card and footer up 44 px; with the fix the footer stays at y 593 and the headline at y 254.73. The live-site `/login` re-run after the fix was deployed is recorded below.
+
+### `/login` after the fix (live site, 29 Dec 2026, 00:40 IST)
+
+The fix was merged as `a6634412` and its deploy workflow succeeded on 28 Dec 2026 (run started 18:47 UTC, finished 18:51 UTC); the live `/login` page loads `LoginPage-T9ayIMXx.js`, which contains `data-install-slot`. Three fresh headless profiles ran the same Lighthouse command against `https://sportsbooking-ahduni.web.app/login` (signed out) at 00:40 IST:
+
+| Run | Performance | LCP | CLS | TBT |
+| --- | --- | --- | --- | --- |
+| 1 | 92 | 3.1 s | 0.0027 | 20 ms |
+| 2 | 97 | 2.3 s | 0.0027 | 10 ms |
+| 3 | 92 | 3.1 s | 0.0027 | 0 ms |
+| Target | 90+ | 2.5 s or less | 0.1 or less | 200 ms or less |
+| Result | pass | pass | pass | pass |
+
+The remaining 0.0027 is the Google button iframe settling from 4 px to 44 px, the same small shift seen before the fix; the 0.1703 footer jump is gone in every run. API p95 and the real-device runs are still pending (see below and [real-device-testing.md](./real-device-testing.md)).
 
 Raw results are not committed (one JSON per run, kept outside the repository).
 
@@ -116,7 +130,6 @@ No size budget is exceeded on main or on the integration build.
 
 ## Not measured yet
 
-- Lighthouse live re-run of `/login` after the `/login` CLS fix is deployed. `/book` meets all four targets on the live site; `/login` failed CLS (0.1703) before the fix and measured 0 in the local production build after it.
 - Bundle visualiser report. Issue #93 asks for a `rollup-plugin-visualizer` report in the PR; it needs a new dev dependency and was not added. The `check-budget` output above is the recorded measurement, and it already fails if any of the lazy-only libraries lands in an initial chunk.
 - API timing (`GET /slots`, `POST /bookings`, 10 virtual users). The k6 rush test is #102 (PR #248); run its slots and booking scenarios on an idle stack.
 - nginx headers on the running stack (the same headers are set by `firebase.json` on Firebase Hosting, kept in step by `backend/tests/unit/test_firebase_config.py`). Static reading of `deploy/nginx/conf.d/default.conf` and `nginx.conf` shows hashed assets get `public, max-age=31536000, immutable`, `index.html` gets `no-cache`, and gzip is on for static text types and off for the API. Confirm with `curl -I` against the compose stack.
