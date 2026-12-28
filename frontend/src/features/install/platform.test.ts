@@ -5,6 +5,7 @@ import {
   detectPlatform,
   installGuideFor,
   isRunningInstalled,
+  offersInstallPrompt,
   type InstallGuide,
   type Platform,
 } from './platform';
@@ -44,6 +45,32 @@ describe('detectPlatform and installGuideFor', () => {
     const detected = detectPlatform({ userAgent: UA[name], maxTouchPoints });
     expect(detected).toEqual(platform);
     expect(installGuideFor(detected)).toBe(guide);
+  });
+
+  it.each<[keyof typeof UA, number, boolean]>([
+    // Browsers that fire `beforeinstallprompt` themselves.
+    ['androidChrome', 5, true],
+    ['samsungInternet', 5, true],
+    ['androidEdge', 5, true],
+    ['androidOpera', 5, true],
+    ['windowsChrome', 0, true],
+    ['windowsEdge', 0, true],
+    // No install API (iOS) or no prompt (Firefox, desktop Safari, in-app browsers).
+    ['iphoneSafari', 5, false],
+    ['ipadSafari', 5, false],
+    ['iphoneChrome', 5, false],
+    ['iphoneEdge', 5, false],
+    ['iphoneOpera', 5, false],
+    ['androidFirefox', 5, false],
+    ['macSafari', 0, false],
+    ['windowsFirefox', 0, false],
+    ['instagramIphone', 5, false],
+    ['instagramAndroid', 5, false],
+  ])('offersInstallPrompt for %s: %s', (name, maxTouchPoints, expected) => {
+    const win = {
+      navigator: { userAgent: UA[name], maxTouchPoints },
+    } as unknown as Window;
+    expect(offersInstallPrompt(win)).toBe(expected);
   });
 
   it('reads a Mac with one touch point (a trackpad quirk) as a Mac, not an iPad', () => {

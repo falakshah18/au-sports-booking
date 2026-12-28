@@ -1,6 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { installMemory } from './installMemory';
-import { currentInstallGuide, isRunningInstalled, type InstallGuide } from './platform';
+import {
+  currentInstallGuide,
+  isRunningInstalled,
+  offersInstallPrompt,
+  type InstallGuide,
+} from './platform';
 
 /**
  * Installing the app (the "Install the app" popup and the sign-in footer link). Chrome, Edge,
@@ -230,6 +235,25 @@ export function useInstallGuide(): InstallGuide | null {
     typeof window === 'undefined' ? null : currentInstallGuide(window),
   );
   return useAppInstalled() ? null : guide;
+}
+
+/**
+ * May this browser still fire `beforeinstallprompt` for the app? True from the first render on
+ * Chrome, Edge, Samsung Internet and Opera in a normal tab, until the app is known to be
+ * installed. False where nothing will come: iPhones and iPads (written steps show at once),
+ * Firefox, desktop Safari, in-app browsers and the installed app. Read once on mount: the sign-in
+ * footer keeps the room for "Install the app" while this is true, so the link arriving (or going
+ * after a prompt) moves nothing, and the room must not depend on a later answer.
+ */
+export function useInstallOfferExpected(): boolean {
+  const [expected] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      offersInstallPrompt(window) &&
+      !isRunningInstalled(window) &&
+      !installMemory.isInstalled(),
+  );
+  return expected;
 }
 
 /**

@@ -9,6 +9,7 @@ import { Banner, Button } from '@/components/ui';
 import {
   requestInstallSheet,
   useInstallGuide,
+  useInstallOfferExpected,
   useInstallPrompt,
 } from '@/features/install/installPrompt';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
@@ -147,6 +148,9 @@ export default function LoginPage() {
   // without an install API: the popup with the Add to Home Screen steps.
   const install = useInstallPrompt();
   const installGuide = useInstallGuide();
+  // Chrome, Edge, Samsung Internet, Opera: "Install the app" arrives with the browser's own
+  // beforeinstallprompt, so the footer keeps its place from the first paint (see the row below).
+  const installExpected = useInstallOfferExpected();
   const [notice, setNotice] = useState<string | null>(null);
   // Set from the developer form's submit until the request settles: `isPending` only arrives with a
   // later render, so a double-click would otherwise send two sign-ins.
@@ -418,7 +422,7 @@ export default function LoginPage() {
                 >
                   Sports at Ahmedabad University
                 </a>
-                {(install || installGuide) && (
+                {install || installGuide ? (
                   <button
                     type="button"
                     onClick={(event) => {
@@ -442,6 +446,21 @@ export default function LoginPage() {
                   >
                     Install the app
                   </button>
+                ) : (
+                  installExpected && (
+                    // The slot "Install the app" will take: invisible, same word and classes, so
+                    // the row wraps exactly as it will with the link. Without it the link arriving
+                    // after first paint pushed the card and footer up 44px on a phone (Lighthouse
+                    // CLS 0.1703 against the 0.1 budget, 28 Dec 2026). Kept while the prompt is
+                    // used or the app installed, so the footer does not jump then either.
+                    <span
+                      aria-hidden="true"
+                      data-install-slot=""
+                      className={`${linkClass} invisible`}
+                    >
+                      Install the app
+                    </span>
+                  )
                 )}
                 <div className="flex shrink-0 items-baseline gap-2.5 whitespace-nowrap">
                   <Link ref={privacyLink} to="/privacy" className={linkClass}>

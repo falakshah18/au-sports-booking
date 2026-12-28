@@ -17,12 +17,74 @@ Run it locally: `pnpm build && pnpm check:budget` (or `node scripts/check-budget
 | Fonts | at most 5 woff2 files (6 from 21 to 23 Dec 2026, while the reading pages used Roboto 400), latin subset only: Source Sans 3 400/600/700 (UI) and Playfair Display 400/700 (titles); the terms and privacy pages and the privacy editor use the body font (`--font-au-body`) since 23 Dec 2026; Source Sans 3 400 and 600 preloaded from `index.html`, each preload pointing at an emitted file | check-budget |
 | `heic2any`, `browser-image-compression`, Recharts, MSW not in any first-visit graph; `@react-oauth/google` only in the `/login` one | none | check-budget (by chunk name and by a string from the library's code, so an inlined copy is caught too); MSW also by `check:dist` |
 | Today board response (`GET /api/v1/admin/bookings/today`), V1 whole courts, 10 courts x 12 slots, full player objects | ~150 KB **raw JSON** (no gzip under `/api`; decision E5, #63); measured 77,295 bytes on main | backend test `test_a_v1_whole_court_board_meets_the_150_kb_target` (revisit if shared courts are used, #153) |
-| Lighthouse mobile, slow 4G, `/login` and `/book`: Performance 90+, LCP 2.5 s or less, CLS 0.1 or less, TBT 200 ms or less | see left | manual, PENDING |
+| Lighthouse mobile, slow 4G, `/login` and `/book`: Performance 90+, LCP 2.5 s or less, CLS 0.1 or less, TBT 200 ms or less | see left | manual — 28 Dec 2026: `/book` met; `/login` CLS 0.17 before the fix, 0 in the local production build after it (live re-run after deploy pending) |
 | `GET /slots` p95 under 200 ms, `POST /bookings` p95 under 300 ms (NFR-03) | see left | load test (#102), PENDING |
 
 "First visit to a route" = the entry chunk, the modulepreloads in `index.html`, the route's lazy chunk and everything those import statically. `/login` also counts the `GoogleSignInButton` chunk it loads on render. A chunk reached only through `import()` (for example `browser-image-compression` from the photos step) is not counted. If a route's page chunk cannot be found, the check fails rather than passing quietly.
 
-## Measured sizes (14 Dec 2026, `VITE_USE_MOCKS=false`)
+## Measured sizes (28 Dec 2026, `00d4ef9a` plus the `/login` CLS fix)
+
+Run in a clean worktree at `00d4ef9ac9a35ad5e08e6e22f400aace72ff61e7` with the `/login` install-slot fix applied (production build, `VITE_USE_MOCKS=false`) with `pnpm build && pnpm check:budget` on Node 26.15.1. The script printed `Performance budget met.`:
+
+| Item | Budget | Measured 28 Dec 2026 |
+| --- | --- | --- |
+| `/login` JS (gzip) | 200 KB | 161.9 KB (5 chunks; raw 503.6 KB, brotli 138.9 KB) |
+| `/book` JS (gzip) | 200 KB | 182.4 KB (12 chunks; raw 558.6 KB, brotli 157.6 KB) |
+| `/admin` JS (gzip) | 250 KB | 160.9 KB (10 chunks; raw 498.9 KB, brotli 138.1 KB) |
+| CSS (gzip) | 35 KB | 18.0 KB (1 file) |
+| woff2 files in `dist/` | 5 | 5 (92.0 KB) |
+
+All size budgets are met; both font preloads resolve and no lazy-only library is in a first-visit graph (`check:budget` checks these).
+
+## Lighthouse (28 Dec 2026)
+
+Lighthouse 13.9.1 with headless Chrome 159.0.8154.113 on a Windows 11 laptop (AMD Ryzen 7 8840HS, 14 GB RAM) with no other jobs running. Mobile preset, simulated slow 4G (Lighthouse's default simulated mobile throttling), `--only-categories=performance`, a fresh browser profile per run. The live runs were against the deployed site `https://sportsbooking-ahduni.web.app` (`main` `5c9f5734`; no frontend source changed between it and `00d4ef9a`).
+
+### Live site before the `/login` fix (21:12–21:15 IST)
+
+**`/login`** (signed out):
+
+| Run | Performance | LCP | CLS | TBT |
+| --- | --- | --- | --- | --- |
+| 1 | 90 | 2.23 s | 0.1703 | 80 ms |
+| 2 | 91 | 2.13 s | 0.1703 | 77 ms |
+| 3 | 90 | 2.08 s | 0.1703 | 98 ms |
+| Target | 90+ | 2.5 s or less | 0.1 or less | 200 ms or less |
+| Result | pass (at the limit) | pass | **FAIL** | pass |
+
+The CLS failure was the same in every run. When the browser fires `beforeinstallprompt` (Chrome, Edge, Samsung Internet or Opera once the app can be installed), the sign-in page added the "Install the app" button to its footer after the first render. On a narrow phone the footer wrapped to one extra 44 px row, so the card and footer block shifted up 44 px (on 412 × 823: y 268 → 224, height 555 → 599) = 0.1703. The Google button's iframe growing from 4 px to 44 px adds 0.0025. Reproduced in a standalone Chrome probe: dispatching `beforeinstallprompt` after load produced exactly 0.1703; without it only the 0.0025 shift happened.
+
+**Fixed 28 Dec 2026.** On browsers that fire `beforeinstallprompt`, the footer renders an invisible slot for "Install the app" (same text and classes, `aria-hidden`) from the first render; the real button fills that slot when the browser offers installation and leaves the slot in place after the prompt or once installed. No slot is reserved where installation is never offered that way (iOS written steps show at once; Firefox, desktop Safari, in-app browsers and the installed app). The footer keeps its height and the card does not move.
+
+**`/book`** (signed in, 21:14–21:15 IST, before the fix):
+
+Production has no test student, so the page was loaded with the existing test staff session (`falak.s1@ahduni.edu.in`, Super admin with booking access). Each run's own fresh profile held only that session cookie (no HTTP cache or service worker); all six API calls answered 200 (`/me`, `/slots/summary`, `/sports`, `/me/quota/today`, `/me/bookings`, `/slots?sport_id=1`) and the page stayed on `/book`. The runs were after today's booking hours had ended, so the grid showed no remaining times (the tiles, images and court grid still load).
+
+| Run | Performance | LCP | CLS | TBT |
+| --- | --- | --- | --- | --- |
+| 1 | 97 | 1.93 s | 0.0433 | 88 ms |
+| 2 | 97 | 2.01 s | 0.0669 | 94 ms |
+| 3 | 93 | 2.21 s | 0.0817 | 140 ms |
+| Target | 90+ | 2.5 s or less | 0.1 or less | 200 ms or less |
+| Result | pass | pass | pass | pass |
+
+### `/login` after the fix (local production build, 21:33 IST)
+
+The production build with the fix, served with `pnpm preview` (`http://localhost:4173/login`), same Lighthouse command, three fresh profiles. The local build has no `VITE_GOOGLE_CLIENT_ID` (CI supplies it), so it showed the "Sign-in isn't available" banner instead of Google's button; its Performance and LCP are not comparable with the live-site run above. CLS is the measure that matters for the fix, and "Install the app" was visible in the final screenshot (the browser had fired `beforeinstallprompt`):
+
+| Run | Performance | LCP | CLS | TBT |
+| --- | --- | --- | --- | --- |
+| 1 | 98 | 2.4 s | 0 | 40 ms |
+| 2 | 98 | 2.4 s | 0 | 20 ms |
+| 3 | 98 | 2.4 s | 0 | 40 ms |
+| Target | 90+ | 2.5 s or less | 0.1 or less | 200 ms or less |
+| Result | pass | pass | pass | pass |
+
+A Chrome 159 probe that dispatched `beforeinstallprompt` after load at 412 × 823, 390 × 844, 360 × 800, 320 × 568, 1024 × 600 and 1366 × 768 measured the button taking the exact reserved slot (77.13 × 20 px, same x and y) with no layout-shift entry and no movement of the headline, card or footer. On 412 × 823 before the fix the synthetic event shifted the card and footer up 44 px; with the fix the footer stays at y 593 and the headline at y 254.73. The live-site `/login` re-run is done after the fix is deployed and recorded here.
+
+Raw results are not committed (one JSON per run, kept outside the repository).
+
+## Measured sizes (14 Dec 2026, `VITE_USE_MOCKS=false`; historical)
 
 Sizes are deterministic and valid on any machine.
 
@@ -50,12 +112,12 @@ Other measured facts (main with this PR):
 
 Findings fixed in this PR: before it, `main.tsx` imported every Fontsource subset, so `dist/` held 29 woff2 files (cyrillic, greek, vietnamese, latin-ext) and nothing was preloaded. Imports are now `latin-*.css` and the preloads were added.
 
-No budget is exceeded on main or on the integration build.
+No size budget is exceeded on main or on the integration build.
 
 ## Not measured yet
 
-- Lighthouse and throttled-network timings. The measuring machine was heavily loaded by other jobs, so any timing taken on it would be meaningless. Run Lighthouse (mobile preset, simulated slow 4G) on `/login` and `/book` against the compose stack on an idle machine (a local compose stack is enough; production is Firebase Hosting + Cloud Run since ADR-013, so repeat it against the deployed site after the first deploy), then record Performance, LCP, CLS and TBT here.
-- Bundle visualiser report. Issue #93 asks for a `rollup-plugin-visualizer` report in the PR; it needs a new dev dependency and was not added. `check-budget` already fails if any of the lazy-only libraries lands in an initial chunk.
+- Lighthouse live re-run of `/login` after the `/login` CLS fix is deployed. `/book` meets all four targets on the live site; `/login` failed CLS (0.1703) before the fix and measured 0 in the local production build after it.
+- Bundle visualiser report. Issue #93 asks for a `rollup-plugin-visualizer` report in the PR; it needs a new dev dependency and was not added. The `check-budget` output above is the recorded measurement, and it already fails if any of the lazy-only libraries lands in an initial chunk.
 - API timing (`GET /slots`, `POST /bookings`, 10 virtual users). The k6 rush test is #102 (PR #248); run its slots and booking scenarios on an idle stack.
 - nginx headers on the running stack (the same headers are set by `firebase.json` on Firebase Hosting, kept in step by `backend/tests/unit/test_firebase_config.py`). Static reading of `deploy/nginx/conf.d/default.conf` and `nginx.conf` shows hashed assets get `public, max-age=31536000, immutable`, `index.html` gets `no-cache`, and gzip is on for static text types and off for the API. Confirm with `curl -I` against the compose stack.
 
