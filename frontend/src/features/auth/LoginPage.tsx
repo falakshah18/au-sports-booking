@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { preconnect, preload } from 'react-dom';
-import { TriangleAlert } from 'lucide-react';
+import { Globe, Mail, Phone, TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router';
 import auLogo from '@/assets/brand/au-logo.webp';
 import auLogoReverse from '@/assets/brand/au-logo-reverse.webp';
@@ -171,6 +171,9 @@ export default function LoginPage() {
   // sits 1px out, so it no longer covers the comma before the phone number.
   const linkClass =
     "cursor-pointer focus-visible:outline-offset-1 text-white/80 underline decoration-white/30 underline-offset-[3px] hover:decoration-white/70 lg:text-ink lg:decoration-ink/30 lg:hover:text-au-red lg:hover:decoration-au-red rounded-au relative after:absolute after:-inset-x-1 after:-inset-y-0.5 pointer-coarse:after:-inset-y-3 after:content-['']";
+  // The help card's number and address below lg: a line of their own, in full weight, with the
+  // card's label line above them. From lg they are the same inline links the list has always had.
+  const helpValueClass = `${linkClass} max-lg:mt-0.5 max-lg:block max-lg:text-[1.0625rem] max-lg:leading-6 max-lg:font-semibold max-lg:break-words max-lg:no-underline max-lg:hover:underline`;
 
   return (
     // max-lg white ring: the blue one is 2.9:1 on the dark page (WCAG 1.4.11); blue again on the
@@ -199,7 +202,9 @@ export default function LoginPage() {
             className="signin-fade block size-full -translate-y-[8%] object-cover object-[56%_50%] lg:translate-y-0 lg:[-webkit-mask-image:none] lg:[mask-image:none]"
           />
         </picture>
-        {/* A soft shade at the top so the white logo reads against the sky. */}
+        {/* A light veil over the whole photo, so the white text below never fights the bright
+            parts of the city, and a soft shade at the top so the logo reads against the sky. */}
+        <div className="absolute inset-0 bg-black/15 lg:hidden" />
         <div className="absolute inset-x-0 top-0 h-[22%] bg-[linear-gradient(180deg,rgb(0_0_0/0.46),rgb(0_0_0/0.14)_55%,rgb(0_0_0/0))] lg:hidden" />
       </figure>
 
@@ -228,7 +233,7 @@ export default function LoginPage() {
             width={150}
             height={54}
             loading="lazy"
-            className="block h-auto w-[150px] lg:hidden"
+            className="block h-auto w-[132px] lg:hidden"
           />
           {/* Desktop: the light column takes AU's full-colour logo (red mark, charcoal wordmark). */}
           <img
@@ -272,11 +277,11 @@ export default function LoginPage() {
               zooms the words inside the card instead of squeezing the card narrower than its
               longest word; the padding also shrinks with the height, so a 1024x600 window
               still fits the footer without scrolling. */}
-            <h1 className="font-display text-[clamp(2.125rem,10vw,2.625rem)] leading-[1.04] font-semibold tracking-[-0.02em] max-lg:[@media(max-height:660px)]:text-[2rem] lg:font-bold lg:text-au-red lg:text-[clamp(2rem,4.8dvh,3rem)]">
+            <h1 className="font-display text-[clamp(2.25rem,10.6vw,2.875rem)] leading-[1.04] font-semibold tracking-[-0.02em] max-lg:[@media(max-height:660px)]:text-[2rem] lg:font-bold lg:text-au-red lg:text-[clamp(2rem,4.8dvh,3rem)]">
               Book a court <br />
               on campus.
             </h1>
-            <p className="mt-2.5 max-w-[34ch] text-base leading-[1.45] text-white/85 max-lg:[@media(max-height:660px)]:text-[0.9375rem] lg:mt-4 lg:max-w-none lg:text-charcoal lg:text-[1.0625rem]">
+            <p className="mt-3 max-w-[40ch] text-[1.0625rem] leading-[1.45] text-white/85 max-lg:[@media(max-height:660px)]:text-[0.9375rem] lg:mt-4 lg:max-w-none lg:text-charcoal lg:text-[1.0625rem]">
               Reserve courts and sports facilities on the Ahmedabad University campus, and invite
               fellow students to join you.
             </p>
@@ -286,7 +291,7 @@ export default function LoginPage() {
                 would sit over this button. */}
             <div
               data-install-card-keep-clear=""
-              className="mt-[1.125rem] lg:mt-[clamp(1.25rem,3.5dvh,2rem)]"
+              className="mt-6 lg:mt-[clamp(1.25rem,3.5dvh,2rem)]"
             >
               {/* DEV first, so a production build drops the mock button entirely (check:dist). */}
               {import.meta.env.DEV && env.authMocked ? (
@@ -343,7 +348,7 @@ export default function LoginPage() {
               )}
             </div>
 
-            <p className="mt-2.5 text-[0.8125rem] text-white/65 lg:mt-3 lg:text-sm lg:text-slate">
+            <p className="mt-3 text-center text-sm text-white/60 lg:mt-3 lg:text-left lg:text-sm lg:text-slate">
               Use your official @{AU_EMAIL_DOMAIN} account.
             </p>
 
@@ -383,42 +388,77 @@ export default function LoginPage() {
             ready" sat over Privacy), touch screen or not: the touch padding is for phones and
             tablets only (max-lg; it came later in the stylesheet and won on an iPad held
             sideways, round 2), and the safe area counts. */}
-          <footer className="relative mx-5 mt-4 flex max-w-[400px] flex-col gap-2 border-t border-white/12 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[0.8125rem] text-white/55 min-[440px]:mx-auto min-[440px]:w-full lg:mx-0 lg:gap-2.5 lg:border-line-strong lg:pt-5 lg:pb-[max(2rem,env(safe-area-inset-bottom))] lg:text-slate pointer-coarse:gap-0 pointer-coarse:pt-1 max-lg:pointer-coarse:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-            <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-[18px] gap-y-1 leading-5 pointer-coarse:gap-y-0">
-              <dt className="text-white/60 lg:font-semibold lg:text-charcoal pointer-coarse:py-3">
-                Help Desk
-              </dt>
-              <dd className="m-0 text-white/80 lg:text-ink pointer-coarse:py-3">
-                University Centre,{' '}
-                <a
-                  href={`tel:+91${HELP_DESK_PHONE.replace(/^0|\s/g, '')}`}
-                  className={`${linkClass} whitespace-nowrap`}
-                >
-                  {HELP_DESK_PHONE}
-                </a>
-              </dd>
-              <dt className="text-white/60 lg:font-semibold lg:text-charcoal pointer-coarse:py-3">
-                Sports Office
-              </dt>
-              <dd className="m-0 pointer-coarse:py-3">
-                <a href={`mailto:${SPORTS_OFFICE_EMAIL}`} className={linkClass}>
-                  {SPORTS_OFFICE_EMAIL}
-                </a>
-              </dd>
+          <footer className="relative mx-5 mt-4 flex max-w-[400px] flex-col gap-2 border-t border-white/12 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[0.8125rem] text-white/55 min-[440px]:mx-auto min-[440px]:w-full max-lg:border-t-0 lg:mx-0 lg:gap-2.5 lg:border-line-strong lg:pt-5 lg:pb-[max(2rem,env(safe-area-inset-bottom))] lg:text-slate pointer-coarse:gap-0 pointer-coarse:pt-1 max-lg:pointer-coarse:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            {/* The two official help points. Below lg they are one bordered card: a small label
+                line, the number or address under it in full weight, and the way to use it at the
+                end of the row (the phone, the mail, and the globe that opens the University's
+                sports page). From lg it is the table-like list it has always been: two columns,
+                label then detail, no card. */}
+            <dl className="m-0 flex flex-col overflow-hidden rounded-[20px] border border-white/15 lg:grid lg:grid-cols-[max-content_1fr] lg:gap-x-[18px] lg:gap-y-1 lg:leading-5 lg:overflow-visible lg:rounded-none lg:border-0 lg:pointer-coarse:gap-y-0">
+              <div className="relative max-lg:grid max-lg:py-2 max-lg:pr-2 max-lg:pl-4 lg:contents">
+                <dt className="text-white/60 lg:font-semibold lg:text-charcoal lg:pointer-coarse:py-3">
+                  <span>Help Desk</span>
+                  <span aria-hidden="true" className="mx-1.5 text-white/35 lg:hidden">
+                    ·
+                  </span>
+                  <span className="lg:hidden">University Centre</span>
+                </dt>
+                {/* The way to use the help point, at the row's end below lg (the number and the
+                    address are the links; the icons are decorative). */}
+                <dd className="m-0 min-w-0 max-lg:pr-[96px] lg:text-ink lg:pointer-coarse:py-3">
+                  <span className="hidden lg:inline">University Centre, </span>
+                  <a
+                    href={`tel:+91${HELP_DESK_PHONE.replace(/^0|\s/g, '')}`}
+                    className={helpValueClass}
+                  >
+                    {HELP_DESK_PHONE}
+                  </a>
+                  <span className="absolute top-1/2 right-[8px] flex -translate-y-1/2 items-center text-white/70 lg:hidden">
+                    <span className="grid size-11 place-items-center">
+                      <Phone aria-hidden="true" size={20} strokeWidth={1.75} />
+                    </span>
+                  </span>
+                </dd>
+              </div>
+              <div className="relative max-lg:grid max-lg:border-t max-lg:border-white/15 max-lg:py-2 max-lg:pr-2 max-lg:pl-4 lg:contents">
+                <dt className="text-white/60 lg:font-semibold lg:text-charcoal lg:pointer-coarse:py-3">
+                  <span>Sports Office</span>
+                </dt>
+                <dd className="m-0 min-w-0 max-lg:pr-[96px] lg:text-ink lg:pointer-coarse:py-3">
+                  <a href={`mailto:${SPORTS_OFFICE_EMAIL}`} className={helpValueClass}>
+                    {SPORTS_OFFICE_EMAIL}
+                  </a>
+                  <span className="absolute top-1/2 right-[8px] flex -translate-y-1/2 items-center text-white/70 lg:hidden">
+                    <span className="grid size-11 place-items-center">
+                      <Mail aria-hidden="true" size={20} strokeWidth={1.75} />
+                    </span>
+                    <a
+                      href={SPORTS_PAGE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Sports at Ahmedabad University"
+                      className="-ml-2 grid size-11 place-items-center rounded-full hover:bg-white/10 hover:text-white focus-visible:outline-offset-2"
+                    >
+                      <Globe aria-hidden="true" size={20} strokeWidth={1.75} />
+                    </a>
+                  </span>
+                </dd>
+              </div>
             </dl>
-            <div className="mt-1.5 border-t border-white/12 pt-1.5 pointer-coarse:mt-0 pointer-coarse:pt-0 lg:border-line-strong">
+            <div className="mt-1.5 border-t border-white/12 pt-1.5 pointer-coarse:mt-0 pointer-coarse:pt-0 max-lg:mt-0 max-lg:border-t-0 max-lg:pt-0 lg:border-line-strong">
               {/* Both footer rows wrap (24 Dec 2026; left-aligned 25 Dec 2026): on one nowrap line, "Sports at Ahmedabad
                   University" + "Install the app" + "Privacy · Terms" is wider than a phone (and
                   than the 400px desktop column). Every item hangs on the same left edge —
                   Privacy/Terms wraps onto its own line instead of floating to the right — and
                   each wrapped line keeps the 44px touch pitch on coarse pointers: this row's
-                  py-3 + 24px gap match each link's ::after hit area. */}
-              <div className="flex flex-wrap items-baseline gap-x-[18px] gap-y-1 leading-5 pointer-coarse:gap-y-6 pointer-coarse:py-3">
+                  py-3 + 24px gap match each link's ::after hit area. Below lg the three links are
+                  centred (they are the page's last words, not a list to scan). */}
+              <div className="flex flex-wrap items-baseline justify-center gap-x-7 gap-y-1 leading-5 pointer-coarse:gap-y-6 pointer-coarse:py-3 lg:justify-start lg:gap-x-[18px]">
                 <a
                   href={SPORTS_PAGE_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={linkClass}
+                  className={`${linkClass} hidden lg:inline`}
                 >
                   Sports at Ahmedabad University
                 </a>
@@ -442,7 +482,7 @@ export default function LoginPage() {
                       privacyLink.current?.focus();
                       void install();
                     }}
-                    className={linkClass}
+                    className={`${linkClass} font-semibold lg:font-normal`}
                   >
                     Install the app
                   </button>
@@ -456,17 +496,20 @@ export default function LoginPage() {
                     <span
                       aria-hidden="true"
                       data-install-slot=""
-                      className={`${linkClass} invisible`}
+                      className={`${linkClass} invisible font-semibold lg:font-normal`}
                     >
                       Install the app
                     </span>
                   )
                 )}
-                <div className="flex shrink-0 items-baseline gap-2.5 whitespace-nowrap">
+                <div className="flex shrink-0 items-baseline gap-2.5 whitespace-nowrap max-lg:gap-7">
                   <Link ref={privacyLink} to="/privacy" className={linkClass}>
                     Privacy
                   </Link>
-                  <span aria-hidden="true" className="text-white/35 lg:text-slate/60">
+                  <span
+                    aria-hidden="true"
+                    className="hidden text-white/35 lg:inline lg:text-slate/60"
+                  >
                     ·
                   </span>
                   <Link to="/terms" className={linkClass}>
@@ -474,13 +517,13 @@ export default function LoginPage() {
                   </Link>
                 </div>
               </div>
-              {/* One left-aligned line: "Developed by CLeF · Centre for Learning Futures" —
-                  never one phrase at each edge of the row (25 Dec 2026). The · has no space on
-                  either side (its gap is a margin), so no line can break next to it: with the
-                  three parts as separate flex items, 130% text on a 320px phone left
+              {/* One line: "Developed by CLeF · Centre for Learning Futures" — never one phrase at
+                  each edge of the row (25 Dec 2026); centred below lg with the links above it. The
+                  · has no space on either side (its gap is a margin), so no line can break next to
+                  it: with the three parts as separate flex items, 130% text on a 320px phone left
                   "Developed by CLeF ·" alone on its line. */}
-              <div className="mt-1.5 flex items-center border-t border-white/12 pt-1.5 leading-5 pointer-coarse:mt-0 pointer-coarse:min-h-11 pointer-coarse:border-t-0 pointer-coarse:pt-0 lg:border-line-strong">
-                <p>
+              <div className="mt-1.5 flex items-center justify-center border-t border-white/12 pt-1.5 leading-5 pointer-coarse:mt-0 pointer-coarse:min-h-11 pointer-coarse:border-t-0 pointer-coarse:pt-0 max-lg:border-t-0 lg:justify-start lg:border-line-strong">
+                <p className="text-center lg:text-left">
                   <span>Developed by </span>
                   <a
                     href={CLEF_PAGE_URL}

@@ -181,16 +181,17 @@ describe('LoginPage (S01)', () => {
 
   it('ends with the official help points: Help Desk phone and Sports Office email', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
-    const help = Object.fromEntries(
-      [...document.querySelectorAll('footer dl dt')].map((dt) => [
-        dt.textContent,
-        dt.nextElementSibling?.textContent,
+    // One row per help point: the label (with its place, below lg) and the detail under it.
+    const rows = [...document.querySelectorAll('footer dl > div')];
+    expect(
+      rows.map((row) => [
+        row.querySelector('dt')!.textContent,
+        row.querySelector('dd')!.textContent,
       ]),
-    );
-    expect(help).toEqual({
-      'Help Desk': 'University Centre, 079 6191 1001',
-      'Sports Office': 'sports@ahduni.edu.in',
-    });
+    ).toEqual([
+      ['Help Desk·University Centre', 'University Centre, 079 6191 1001'],
+      ['Sports Office', 'sports@ahduni.edu.in'],
+    ]);
     // Tappable: the number dials from any phone (+91, no leading 0), the email opens mail.
     expect(screen.getByRole('link', { name: '079 6191 1001' })).toHaveAttribute(
       'href',
@@ -204,12 +205,16 @@ describe('LoginPage (S01)', () => {
 
   it('links to Sports, Privacy, Terms and CLeF with the final footer targets', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
-    const sports = screen.getByRole('link', { name: 'Sports at Ahmedabad University' });
-    expect(sports.getAttribute('href')).toMatch(
-      /^https:\/\/ahduni\.edu\.in\/.*sports-and-athletics\/$/,
-    );
-    expect(sports).toHaveAttribute('target', '_blank');
-    expect(sports).toHaveAttribute('rel', 'noopener noreferrer');
+    // Two ways to the same page: the card's globe (phones) and the text link (from lg).
+    const sportsLinks = screen.getAllByRole('link', { name: 'Sports at Ahmedabad University' });
+    expect(sportsLinks).toHaveLength(2);
+    for (const sports of sportsLinks) {
+      expect(sports.getAttribute('href')).toMatch(
+        /^https:\/\/ahduni\.edu\.in\/.*sports-and-athletics\/$/,
+      );
+      expect(sports).toHaveAttribute('target', '_blank');
+      expect(sports).toHaveAttribute('rel', 'noopener noreferrer');
+    }
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
     expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
     const clef = screen.getByRole('link', { name: 'CLeF' });
@@ -235,16 +240,16 @@ describe('LoginPage (S01)', () => {
   it('wraps the footer rows instead of squeezing them off narrow screens (24 Dec 2026)', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     // With "Install the app" showing, one nowrap row is wider than a phone (and than the 400px
-    // desktop column): Privacy/Terms must wrap as a unit onto its own line, left-aligned with
-    // the rows above — never clipped, never floated to the right edge.
-    const sports = screen.getByRole('link', { name: 'Sports at Ahmedabad University' });
-    expect(sports.parentElement).toHaveClass('flex-wrap');
+    // desktop column): the row wraps — centred below lg, where the links are the page's last
+    // words, and left-aligned from lg — never clipped, never floated to the right edge.
+    const row = screen.getByRole('link', { name: 'Privacy' }).parentElement!.parentElement!;
+    expect(row).toHaveClass('flex-wrap', 'justify-center', 'lg:justify-start');
     const group = screen.getByRole('link', { name: 'Terms' }).parentElement!;
     expect(group).toHaveClass('shrink-0', 'whitespace-nowrap');
     expect(group).not.toHaveClass('ml-auto');
     const creditRow = screen.getByText('Centre for Learning Futures').closest('div')!;
     // One paragraph of text (its own lines wrap by word), still a 44px row on touch screens.
-    expect(creditRow).toHaveClass('pointer-coarse:min-h-11');
+    expect(creditRow).toHaveClass('pointer-coarse:min-h-11', 'justify-center', 'lg:justify-start');
     expect(screen.getByText('Centre for Learning Futures')).not.toHaveClass('ml-auto');
   });
   it('keeps the Privacy/Terms separator out of the accessible names', () => {
@@ -253,9 +258,10 @@ describe('LoginPage (S01)', () => {
     expect(screen.getByRole('link', { name: 'Terms' })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Privacy' })).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
-    // The Privacy · Terms dot and the credit's CLeF · Centre dot are both decorative.
+    // The card's Help Desk · University Centre dot, the Privacy · Terms dot (from lg) and the
+    // credit's CLeF · Centre dot are all decorative.
     const separators = screen.getAllByText('·');
-    expect(separators).toHaveLength(2);
+    expect(separators).toHaveLength(3);
     for (const separator of separators) {
       expect(separator).toHaveAttribute('aria-hidden', 'true');
     }
@@ -331,11 +337,10 @@ describe('LoginPage (S01)', () => {
     const button = await screen.findByRole('button', { name: 'Install the app' });
     expect(document.querySelector('[data-install-slot]')).toBeNull();
     expect(document.querySelectorAll('footer')).toHaveLength(1);
-    expect(
-      screen
-        .getByRole('link', { name: 'Sports at Ahmedabad University' })
-        .parentElement!.querySelectorAll(':scope > button, :scope > [data-install-slot]'),
-    ).toHaveLength(1);
+    const linksRow = screen.getByRole('link', { name: 'Privacy' }).parentElement!.parentElement!;
+    expect(linksRow.querySelectorAll(':scope > button, :scope > [data-install-slot]')).toHaveLength(
+      1,
+    );
     act(() => {
       window.dispatchEvent(new Event('appinstalled'));
     });
@@ -684,11 +689,17 @@ describe('LoginPage layout (rater fixes)', () => {
   it('gives each footer link a 44px tap target on touch screens, with no overlap, and keeps the number whole', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     const phone = screen.getByRole('link', { name: '079 6191 1001' });
-    expect(phone).toHaveClass('whitespace-nowrap');
+    // Long values wrap inside the card at large text instead of being cut off by it.
+    expect(phone).toHaveClass('max-lg:break-words');
+    // The card's globe is a 44px box of its own; the text links get their row from the ::after.
+    const [globe, sportsText] = screen.getAllByRole('link', {
+      name: 'Sports at Ahmedabad University',
+    });
+    expect(globe).toHaveClass('size-11');
     const links = [
       phone,
       screen.getByRole('link', { name: 'sports@ahduni.edu.in' }),
-      screen.getByRole('link', { name: 'Sports at Ahmedabad University' }),
+      sportsText,
       screen.getByRole('link', { name: 'Privacy' }),
     ];
     for (const link of links) {
@@ -696,9 +707,13 @@ describe('LoginPage layout (rater fixes)', () => {
       // exactly the 24px row pitch, so neighbours never overlap.
       expect(link).toHaveClass('pointer-coarse:after:-inset-y-3', 'after:-inset-y-0.5');
     }
-    const rows = [...document.querySelectorAll('footer dl > *')];
-    for (const row of rows) expect(row).toHaveClass('pointer-coarse:py-3');
-    expect(document.querySelector('footer dl')).toHaveClass('leading-5', 'pointer-coarse:gap-y-0');
+    // The rows' touch pitch from lg; below lg the card's own padding and the 44px icons do it.
+    const rows = [...document.querySelectorAll('footer dl > div > dt')];
+    for (const row of rows) expect(row).toHaveClass('lg:pointer-coarse:py-3');
+    expect(document.querySelector('footer dl')).toHaveClass(
+      'lg:leading-5',
+      'lg:pointer-coarse:gap-y-0',
+    );
   });
 
   // Cross-browser report (23 Dec 2026): mobile LCP 3.8 s, the photo found only after three script
