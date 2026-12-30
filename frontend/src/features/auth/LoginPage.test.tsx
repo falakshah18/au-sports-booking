@@ -203,7 +203,7 @@ describe('LoginPage (S01)', () => {
     );
   });
 
-  it('links to Sports, Privacy, Terms and CLeF with the final footer targets', () => {
+  it('links to Sports, Privacy, Terms and the Centre for Learning Futures', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     // Two ways to the same page: the card's globe (phones) and the text link (from lg).
     const sportsLinks = screen.getAllByRole('link', { name: 'Sports at Ahmedabad University' });
@@ -217,21 +217,19 @@ describe('LoginPage (S01)', () => {
     }
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
     expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
-    const clef = screen.getByRole('link', { name: 'CLeF' });
+    const clef = screen.getByRole('link', { name: 'the Centre for Learning Futures' });
     expect(clef).toHaveAttribute(
       'href',
       'https://ahduni.edu.in/academics/schools-centres/centre-for-learning-futures/',
     );
     expect(clef).toHaveAttribute('target', '_blank');
     expect(clef).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(screen.getByText('Centre for Learning Futures')).toBeInTheDocument();
   });
 
-  it('ends with the organized CLeF credit inside main so nothing is skipped', () => {
+  it('ends with the credit line inside main so nothing is skipped', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     const footer = document.querySelector('footer')!;
-    expect(footer).toHaveTextContent('Developed by CLeF');
-    expect(footer).toHaveTextContent('Centre for Learning Futures');
+    expect(footer).toHaveTextContent('Developed by the Centre for Learning Futures');
     expect(footer).not.toHaveTextContent(/© \d{4} Ahmedabad University/);
     expect(screen.getByRole('main')).toContainElement(footer);
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
@@ -247,10 +245,16 @@ describe('LoginPage (S01)', () => {
     const group = screen.getByRole('link', { name: 'Terms' }).parentElement!;
     expect(group).toHaveClass('shrink-0', 'whitespace-nowrap');
     expect(group).not.toHaveClass('ml-auto');
-    const creditRow = screen.getByText('Centre for Learning Futures').closest('div')!;
+    // On a phone the pair takes a line of its own and is centred in it: sharing a line with
+    // "Install the app" (or its invisible placeholder) put it 54px right of the middle, under a
+    // credit line that is centred (30 Dec 2026).
+    expect(group).toHaveClass('max-lg:basis-full', 'max-lg:justify-center');
+    expect(group).not.toHaveClass('max-lg:justify-start');
+    const credit = screen.getByRole('link', { name: 'the Centre for Learning Futures' });
+    const creditRow = credit.closest('div')!;
     // One paragraph of text (its own lines wrap by word), still a 44px row on touch screens.
     expect(creditRow).toHaveClass('pointer-coarse:min-h-11', 'justify-center', 'lg:justify-start');
-    expect(screen.getByText('Centre for Learning Futures')).not.toHaveClass('ml-auto');
+    expect(credit).not.toHaveClass('ml-auto');
   });
   it('keeps the Privacy/Terms separator out of the accessible names', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
@@ -258,34 +262,34 @@ describe('LoginPage (S01)', () => {
     expect(screen.getByRole('link', { name: 'Terms' })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Privacy' })).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
-    // The card's Help Desk · University Centre dot, the Privacy · Terms dot (from lg) and the
-    // credit's CLeF · Centre dot are all decorative.
+    // The card's Help Desk · University Centre dot and the Privacy · Terms dot (from lg) are
+    // decorative.
     const separators = screen.getAllByText('·');
-    expect(separators).toHaveLength(3);
+    expect(separators).toHaveLength(2);
     for (const separator of separators) {
       expect(separator).toHaveAttribute('aria-hidden', 'true');
     }
   });
 
-  it('glues the credit’s · to its words, so a wrapped line never starts or ends with it', () => {
+  it('keeps the credit to one line of words, so a wrapped line breaks only at a space', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
-    const phrase = screen.getByText('Centre for Learning Futures');
-    const credit = phrase.closest('p')!;
-    const separator = credit.querySelector('[aria-hidden="true"]')!;
-    // No space either side of the ·, so the line can only break between words: at 130% text on
-    // a 320px phone (and at 200% anywhere) a break beside the · left "Developed by CLeF ·" alone.
-    expect(separator.previousSibling).toBe(screen.getByRole('link', { name: 'CLeF' }));
-    expect(separator.nextSibling).toBe(phrase);
-    expect(credit.textContent).toBe('Developed by CLeF·Centre for Learning Futures');
-    // One paragraph of text in the row, so it wraps by words rather than as separate blocks.
+    const credit = screen
+      .getByRole('link', { name: 'the Centre for Learning Futures' })
+      .closest('p')!;
+    expect(credit.textContent).toBe('Developed by the Centre for Learning Futures');
+    // One paragraph of text in the row, so it wraps by words rather than as separate blocks, and
+    // nothing separates the two parts but a space (30 Dec 2026: no middot to strand at an edge).
     expect(credit.parentElement!.children).toHaveLength(1);
+    expect(credit.children).toHaveLength(2);
+    expect(credit.querySelector('[aria-hidden="true"]')).toBeNull();
   });
 
-  it('puts the CLeF credit on its own footer row, after the links', () => {
+  it('puts the credit on its own footer row, after the links', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
-    const clef = screen.getByRole('link', { name: 'CLeF' });
-    const credit = clef.closest('p')!;
-    expect(credit).toHaveTextContent('Developed by CLeF');
+    const credit = screen
+      .getByRole('link', { name: 'the Centre for Learning Futures' })
+      .closest('p')!;
+    expect(credit).toHaveTextContent('Developed by the Centre for Learning Futures');
     expect(
       credit.compareDocumentPosition(screen.getByRole('link', { name: 'Terms' })) &
         Node.DOCUMENT_POSITION_PRECEDING,

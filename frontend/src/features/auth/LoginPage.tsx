@@ -4,6 +4,7 @@ import { Globe, Mail, Phone, TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router';
 import auLogo from '@/assets/brand/au-logo.webp';
 import auLogoReverse from '@/assets/brand/au-logo-reverse.webp';
+import { CLEF_PAGE_URL } from '@/components/brand/SiteCredit';
 import { CAMPUS_PHOTO, CAMPUS_PHOTO_PORTRAIT } from '@/components/brand/sportMeta';
 import { Banner, Button } from '@/components/ui';
 import {
@@ -56,8 +57,6 @@ function GoogleG() {
 /** Ahmedabad University's official sports page (Office of the Dean of Students). */
 const SPORTS_PAGE_URL =
   'https://ahduni.edu.in/academics/schools-centres/office-of-the-dean-of-students/student-life/sports-and-athletics/';
-const CLEF_PAGE_URL =
-  'https://ahduni.edu.in/academics/schools-centres/centre-for-learning-futures/';
 /** Help points from the Sports Handbook 2026-27: bookings and equipment go through the Help Desk. */
 const HELP_DESK_PHONE = '079 6191 1001';
 const SPORTS_OFFICE_EMAIL = 'sports@ahduni.edu.in';
@@ -502,7 +501,11 @@ export default function LoginPage() {
                     </span>
                   )
                 )}
-                <div className="flex shrink-0 items-baseline gap-2.5 whitespace-nowrap max-lg:gap-7">
+                {/* Below lg the pair takes a line of its own, centred: sharing a line with
+                    "Install the app" (or with its invisible placeholder while the browser's
+                    prompt has not fired) put it 54px right of the middle of the page, under a
+                    credit line that is centred (30 Dec 2026). */}
+                <div className="flex shrink-0 items-baseline gap-2.5 whitespace-nowrap max-lg:basis-full max-lg:justify-center max-lg:gap-7">
                   <Link ref={privacyLink} to="/privacy" className={linkClass}>
                     Privacy
                   </Link>
@@ -517,26 +520,21 @@ export default function LoginPage() {
                   </Link>
                 </div>
               </div>
-              {/* One line: "Developed by CLeF · Centre for Learning Futures" — never one phrase at
-                  each edge of the row (25 Dec 2026); centred below lg with the links above it. The
-                  · has no space on either side (its gap is a margin), so no line can break next to
-                  it: with the three parts as separate flex items, 130% text on a 320px phone left
-                  "Developed by CLeF ·" alone on its line. */}
+              {/* One line, "Developed by the Centre for Learning Futures" (30 Dec 2026): the phrase
+                  is the link to the Centre's page, so a wrapped line can only break between its
+                  words and no separator is ever left at an edge. Centred below lg with the links
+                  above it, one paragraph of text so its own lines wrap by word. */}
               <div className="mt-1.5 flex items-center justify-center border-t border-white/12 pt-1.5 leading-5 pointer-coarse:mt-0 pointer-coarse:min-h-11 pointer-coarse:border-t-0 pointer-coarse:pt-0 max-lg:border-t-0 lg:justify-start lg:border-line-strong">
                 <p className="text-center lg:text-left">
-                  <span>Developed by </span>
+                  <span className="text-white/60 lg:text-slate">Developed by </span>
                   <a
                     href={CLEF_PAGE_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className={`${linkClass} font-semibold`}
+                    className={linkClass}
                   >
-                    CLeF
+                    the Centre for Learning Futures
                   </a>
-                  <span aria-hidden="true" className="mx-2.5 text-white/35 lg:text-slate/60">
-                    ·
-                  </span>
-                  <span className="text-white/60 lg:text-slate">Centre for Learning Futures</span>
                 </p>
               </div>
             </div>

@@ -140,3 +140,22 @@ describe("StudentLayout's bar publishes its height", () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('StudentLayout: the credit line every page ends with', () => {
+  it('is the last thing in main, so the tabs and a toast stay clear of it', () => {
+    renderLayout();
+    const main = screen.getByRole('main');
+    const credit = document.querySelector<HTMLElement>('[data-site-credit]')!;
+    expect(credit).not.toBeNull();
+    expect(credit.closest('main')).toBe(main);
+    expect(main.lastElementChild).toBe(credit);
+    expect(credit.textContent).toBe('Developed by the Centre for Learning Futures');
+    // The room under the page (the tabs, the home indicator, a toast) is still main's own padding.
+    expect(main.className).toContain('pb-[max(calc(var(--spacing-tabbar)');
+  });
+
+  it('shows on the desktop bar too (one page, one credit line)', () => {
+    renderLayout();
+    expect(document.querySelectorAll('[data-site-credit]')).toHaveLength(1);
+  });
+});

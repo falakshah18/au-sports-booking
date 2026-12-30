@@ -91,3 +91,18 @@ describe('OnboardingLayout: large text (F-06) and toasts (F-10)', () => {
     expect(main.className).toMatch(/(^|\s)break-words(\s|$)/);
   });
 });
+
+describe('OnboardingLayout: the credit line every page ends with', () => {
+  it.each([
+    ['status pages', undefined],
+    ['step pages', { title: 'Set up your account', step: 1, totalSteps: 3 }],
+    ['step pages with a back link', { title: 'Your ID card', backTo: '/onboarding/photos' }],
+  ])('%s end in the credit line, inside main', (_, handle) => {
+    renderAt(handle);
+    const main = screen.getByRole('main');
+    const credit = document.querySelector<HTMLElement>('[data-site-credit]')!;
+    expect(credit.textContent).toBe('Developed by the Centre for Learning Futures');
+    expect(credit.closest('main')).toBe(main);
+    expect(main.lastElementChild).toBe(credit);
+  });
+});

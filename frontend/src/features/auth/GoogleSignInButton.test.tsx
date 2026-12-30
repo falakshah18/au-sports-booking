@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -205,11 +205,34 @@ describe('GoogleSignInButton', () => {
  * while Google loaded its fallback button and its iframe showed stacked, then jumped up 42px.
  */
 describe('GoogleSignInButton layout', () => {
-  it("starts at the text column's left edge, in a fixed 52px row", () => {
+  it("starts at the text column's left edge, in a row at least 52px tall", () => {
     const { container } = setup();
     const row = container.querySelector('[data-gis-row]')!;
-    expect(row).toHaveClass('h-[52px]', 'justify-start');
+    // At least 52px: the row grows if Google draws its taller personalized button.
+    expect(row).toHaveClass('min-h-[52px]', 'justify-start');
     expect(row).not.toHaveClass('justify-center');
+  });
+
+  it('fits Google\'s personalized "Continue as <name>" button: the box takes its height', async () => {
+    // A browser signed in to a Google account gets a taller button than the 40px one, and the
+    // fixed 44px box cut its bottom edge off (F-11, 30 Dec 2026).
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ height: 44 } as DOMRect);
+    try {
+      const { container } = setup();
+      const clip = container.querySelector<HTMLElement>('[data-gis-clip]')!;
+      // 44 + Google's 2px margin above and below.
+      await waitFor(() => expect(clip.style.height).toBe('48px'));
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("keeps Google's own 44px box until a height is known", () => {
+    const { container } = setup();
+    // jsdom reports 0 for every box: nothing to measure, so the class's 44px stands.
+    expect(container.querySelector<HTMLElement>('[data-gis-clip]')!.style.height).toBe('');
   });
 
   it("shows only one button while Google's loads: the box clips anything stacked below it", () => {

@@ -8,6 +8,12 @@ import { GOOGLE_LOCALE } from './googleLocale';
 /** Google draws its button at most 400px wide. */
 export const GOOGLE_MAX_WIDTH = 400;
 
+/** Google's "large" button is 40px tall. Its personalized "Continue as <name>" button is taller. */
+export const GOOGLE_BUTTON_HEIGHT = 40;
+
+/** Google's iframe adds a 2px margin above and below the button. */
+const GOOGLE_BUTTON_MARGIN = 2;
+
 /** How long to wait for Google's script to draw its button before saying it couldn't load. */
 export const GOOGLE_LOAD_TIMEOUT_MS = 8000;
 
@@ -49,6 +55,11 @@ function buttonWidth(box: HTMLElement | null): number | undefined {
  * 52px row, and only one button ever shows (Google briefly stacks its fallback above its iframe).
  * If the script fails, or nothing is drawn after 8 s, the page says so and a Try again button asks
  * for the script again; the notice clears itself if the button turns up after all.
+ *
+ * The box fits the height Google actually draws. It was a fixed 44px (Google's 40px button plus
+ * its iframe's 2px margins), which cut the bottom off Google's personalized "Continue as <name>"
+ * button — the one a signed-in Google account gets (F-11, 30 Dec 2026: a narrow, taller button with
+ * its rounded bottom edge missing).
  */
 export default function GoogleSignInButton({
   clientId,
@@ -70,6 +81,14 @@ export default function GoogleSignInButton({
   const [attempt, setAttempt] = useState(0);
   const [drawn, setDrawn] = useState(false);
   const [failed, setFailed] = useState(false);
+  // What Google drew, in px: 40 for its "large" button, more for the personalized one.
+  const [buttonHeight, setButtonHeight] = useState(GOOGLE_BUTTON_HEIGHT);
+
+  const measureButton = useCallback((element: HTMLElement) => {
+    const height = Math.ceil(element.getBoundingClientRect().height);
+    // 0 in jsdom, and before layout in a browser: keep Google's own 40px until it is drawn.
+    if (height > 0) setButtonHeight((current) => (current === height ? current : height));
+  }, []);
 
   useLayoutEffect(() => {
     const element = box.current;
@@ -112,10 +131,14 @@ export default function GoogleSignInButton({
   }, []);
 
   // Google draws an iframe (or a div[role=button]) inside the box once it has loaded, whenever
-  // that is: watched for, so a notice shown in the meantime goes away again.
+  // that is: watched for, so a notice shown in the meantime goes away again. Every change is also
+  // measured, because Google swaps in its personalized "Continue as <name>" button (taller than
+  // the 40px one) when the browser is signed in to a Google account.
   const checkDrawn = useCallback(() => {
+    const drawnElement = box.current?.querySelector<HTMLElement>('iframe, [role="button"]');
+    if (drawnElement) measureButton(drawnElement);
     if (drawnRef.current) return true;
-    if (!box.current?.querySelector('iframe, [role="button"]')) return false;
+    if (!drawnElement) return false;
     drawnRef.current = true;
     keepFocus();
     setDrawn(true);
@@ -125,7 +148,7 @@ export default function GoogleSignInButton({
       callbacks.current.onRecovered?.();
     }
     return true;
-  }, [keepFocus]);
+  }, [keepFocus, measureButton]);
 
   useEffect(() => {
     const element = box.current;
@@ -135,6 +158,17 @@ export default function GoogleSignInButton({
     observer.observe(element, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [checkDrawn]);
+
+  // The first look can come before Google's button has its size; this catches the rest (a rotation,
+  // a later swap to the personalized button).
+  useEffect(() => {
+    if (!drawn) return;
+    const element = box.current?.querySelector<HTMLElement>('iframe, [role="button"]');
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => measureButton(element));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [drawn, measureButton]);
 
   // One timer per request for the script (the first, and each Try again).
   useEffect(() => {
@@ -166,14 +200,21 @@ export default function GoogleSignInButton({
         ref={row}
         tabIndex={-1}
         data-gis-row=""
-        className="relative flex h-[52px] items-center justify-start outline-none"
+        className="relative flex min-h-[52px] items-center justify-start outline-none"
       >
-        {/* 44px: Google's 40px button and its iframe's 2px margins. Anything Google stacks below
-            while loading is clipped; sideways nothing is (the iframe reaches 10px past each
-            side). Google's in-page button draws no focus ring in Firefox and Safari, so the box
-            draws one for keyboard focus (white on the dark page, blue on the light column). */}
+        {/* 44px by default: Google's 40px button and its iframe's 2px margins. Anything Google
+            stacks below while loading is clipped; sideways nothing is (the iframe reaches 10px
+            past each side). The personalized "Continue as <name>" button is taller, so the box is
+            given that height once Google has drawn it. Google's in-page button draws no focus ring
+            in Firefox and Safari, so the box draws one for keyboard focus (white on the dark page,
+            blue on the light column). */}
         <div
           data-gis-clip=""
+          style={
+            buttonHeight === GOOGLE_BUTTON_HEIGHT
+              ? undefined
+              : { height: buttonHeight + 2 * GOOGLE_BUTTON_MARGIN }
+          }
           className="h-11 w-full overflow-y-clip rounded-[4px] py-0.5 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-white lg:has-[:focus-visible]:outline-blue"
         >
           {/* The nonce lets Google's injected <style> through the CSP (#31, security.md). A new

@@ -490,3 +490,16 @@ describe('StaffLayout — short screens (400% zoom, a phone on its side)', () =>
     );
   });
 });
+
+describe('StaffLayout: the credit line every page ends with', () => {
+  it('is the last thing in main, inside the page column', () => {
+    renderAt('/admin');
+    const main = screen.getByRole('main');
+    const credit = document.querySelector<HTMLElement>('[data-site-credit]')!;
+    expect(credit.textContent).toBe('Developed by the Centre for Learning Futures');
+    expect(credit.closest('main')).toBe(main);
+    expect(credit.parentElement!.className).toContain('max-w-6xl');
+    expect(credit.parentElement!.lastElementChild).toBe(credit);
+    expect(document.querySelectorAll('[data-site-credit]')).toHaveLength(1);
+  });
+});

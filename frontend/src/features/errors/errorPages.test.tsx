@@ -140,6 +140,15 @@ describe('NotFoundPage', () => {
     expect(document.body.textContent).not.toMatch(/\bAU\b/);
   });
 
+  it('ends in the credit line, left-aligned with the page text', () => {
+    const router = createMemoryRouter([{ path: '*', element: <NotFoundPage /> }]);
+    render(<RouterProvider router={router} />);
+    const credit = document.querySelector<HTMLElement>('[data-site-credit]')!;
+    expect(credit.textContent).toBe('Developed by the Centre for Learning Futures');
+    expect(credit).toHaveClass('text-left');
+    expect(credit.closest('main')).toBe(screen.getByRole('main'));
+  });
+
   it("clears the status bar on an iPhone's installed app (safe area at the top)", () => {
     const router = createMemoryRouter([{ path: '*', element: <NotFoundPage /> }]);
     render(<RouterProvider router={router} />);

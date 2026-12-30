@@ -1,6 +1,7 @@
 import { ChevronLeft } from 'lucide-react';
 import { Link, Outlet } from 'react-router';
 import { useSession } from '@/auth/useSession';
+import { SiteCredit } from '@/components/brand/SiteCredit';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { ProgressBar } from '@/components/ui';
 import { UserMenu } from './components/UserMenu';
@@ -54,6 +55,7 @@ export function OnboardingLayout() {
         </header>
         <main id="main" className={MAIN}>
           <Outlet />
+          <SiteCredit />
         </main>
       </div>
     );
@@ -107,6 +109,7 @@ export function OnboardingLayout() {
       </header>
       <main id="main" className={MAIN}>
         <Outlet />
+        <SiteCredit />
       </main>
     </div>
   );

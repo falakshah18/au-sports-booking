@@ -1,0 +1,41 @@
+import { cn } from '@/lib/cn';
+
+/** The Centre for Learning Futures page (Ahmedabad University). */
+export const CLEF_PAGE_URL =
+  'https://ahduni.edu.in/academics/schools-centres/centre-for-learning-futures/';
+
+/**
+ * The credit line that ends every page: "Developed by the Centre for Learning Futures", the same
+ * words the sign-in page's help footer has (LoginPage). It sits at the end of the page's own
+ * content, inside the scroll area, so the bottom tabs, a decision bar, a toast or the install card
+ * stay clear of it — the page's bottom padding (StudentLayout / StaffLayout / OnboardingLayout)
+ * already keeps that room, and is not changed by it.
+ *
+ * A `<footer>` inside `<main>` is not a `contentinfo` landmark (HTML-AAM), so it adds no second
+ * banner-like landmark to the page. The linked phrase is the only control; its `::after` gives it
+ * a 40px tap area without a second line, which is what WCAG 2.5.8 asks (24px) and what the sign-in
+ * footer's links get.
+ */
+export function SiteCredit({ className }: { className?: string }) {
+  return (
+    <footer
+      data-site-credit=""
+      className={cn(
+        'mt-10 border-t border-line pt-5 text-center text-[0.8125rem] leading-5 text-slate',
+        className,
+      )}
+    >
+      <p>
+        <span>Developed by </span>
+        <a
+          href={CLEF_PAGE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="relative rounded-au font-semibold text-charcoal underline decoration-line-strong underline-offset-[3px] after:absolute after:-inset-x-1 after:-inset-y-2.5 after:content-[''] hover:text-au-red hover:decoration-au-red focus-visible:outline-offset-1"
+        >
+          the Centre for Learning Futures
+        </a>
+      </p>
+    </footer>
+  );
+}

@@ -2,6 +2,7 @@ import '@fontsource/playfair-display/latin-400.css';
 import { useRef } from 'react';
 import { Link, NavLink, Outlet } from 'react-router';
 import { useSession } from '@/auth/useSession';
+import { SiteCredit } from '@/components/brand/SiteCredit';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { SurfaceContext } from '@/components/ui';
 import { isStaffRole } from '@/lib/api/types';
@@ -109,6 +110,7 @@ export function StudentLayout() {
           )}
         >
           <Outlet />
+          <SiteCredit />
         </main>
 
         <BottomTabs tabs={tabs} className="lg:hidden" />

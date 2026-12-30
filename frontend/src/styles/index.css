@@ -211,6 +211,18 @@
     }
   }
 
+  /* The credit line every page ends with (SiteCredit, components/brand) clears a fixed bottom bar
+     the same way: the bar sits over main's own bottom padding, so the last line ended up behind
+     it (ID checks' Approve / Reject 45 px at 390 x 844, Booking rules' save bar 69 px, the photos
+     step's Send bar 80 px). A page's spacer covers its content, not this line, which follows it.
+     8rem is the save bar's own estimate above, and it grows with the text as the bars do. On a
+     short screen every bar joins the page, so nothing is over the credit there. */
+  @media (min-height: 501px) {
+    :root:has([data-action-bar], [data-action-bar-spacer]) [data-site-credit] {
+      margin-bottom: 8rem;
+    }
+  }
+
   /* On AU-red bars the ring turns white so it stays visible. */
   .on-dark :focus-visible {
     outline-color: var(--color-white);

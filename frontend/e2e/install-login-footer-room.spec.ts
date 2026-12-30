@@ -4,7 +4,7 @@ import { waitForAnimations } from './helpers/a11y';
 /*
  * F-05 (cross-browser run, 25 Dec 2026): on an iPhone 15 Pro and an iPhone SE (WebKit), with the
  * "Install the app" card up on the sign-in page, the footer (sports@ahduni.edu.in, "Sports at
- * Ahmedabad University", "Install the app", Privacy, Terms, CLeF) sat under the card and the page
+ * Ahmedabad University", "Install the app", Privacy, Terms, the credit line) sat under the card and the page
  * was said not to scroll ("max scroll 0").
  *
  * The page does keep room under the card in WebKit: the sign-in page scrolls inside its own
