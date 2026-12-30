@@ -170,9 +170,9 @@ export default function LoginPage() {
   // sits 1px out, so it no longer covers the comma before the phone number.
   const linkClass =
     "cursor-pointer focus-visible:outline-offset-1 text-white/80 underline decoration-white/30 underline-offset-[3px] hover:decoration-white/70 lg:text-ink lg:decoration-ink/30 lg:hover:text-au-red lg:hover:decoration-au-red rounded-au relative after:absolute after:-inset-x-1 after:-inset-y-0.5 pointer-coarse:after:-inset-y-3 after:content-['']";
-  // The help card's number and address below lg: a line of their own, in full weight, with the
-  // card's label line above them. From lg they are the same inline links the list has always had.
-  const helpValueClass = `${linkClass} max-lg:mt-0.5 max-lg:block max-lg:text-[1.0625rem] max-lg:leading-6 max-lg:font-semibold max-lg:break-words max-lg:no-underline max-lg:hover:underline`;
+  // The help card's number and address below lg: the readable line under the card's label, in
+  // full weight and near-white. From lg they are the same inline links the list has always had.
+  const helpValueClass = `${linkClass} max-lg:mt-0 max-lg:block max-lg:text-[0.75rem] max-lg:leading-[1.05rem] max-lg:font-semibold max-lg:break-words max-lg:text-white max-lg:no-underline max-lg:hover:underline`;
 
   return (
     // max-lg white ring: the blue one is 2.9:1 on the dark page (WCAG 1.4.11); blue again on the
@@ -387,63 +387,72 @@ export default function LoginPage() {
             ready" sat over Privacy), touch screen or not: the touch padding is for phones and
             tablets only (max-lg; it came later in the stylesheet and won on an iPad held
             sideways, round 2), and the safe area counts. */}
-          <footer className="relative mx-5 mt-4 flex max-w-[400px] flex-col gap-2 border-t border-white/12 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[0.8125rem] text-white/55 min-[440px]:mx-auto min-[440px]:w-full max-lg:border-t-0 lg:mx-0 lg:gap-2.5 lg:border-line-strong lg:pt-5 lg:pb-[max(2rem,env(safe-area-inset-bottom))] lg:text-slate pointer-coarse:gap-0 pointer-coarse:pt-1 max-lg:pointer-coarse:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-            {/* The two official help points. Below lg they are one bordered card: a small label
-                line, the number or address under it in full weight, and the way to use it at the
-                end of the row (the phone, the mail, and the globe that opens the University's
-                sports page). From lg it is the table-like list it has always been: two columns,
-                label then detail, no card. */}
-            <dl className="m-0 flex flex-col overflow-hidden rounded-[20px] border border-white/15 lg:grid lg:grid-cols-[max-content_1fr] lg:gap-x-[18px] lg:gap-y-1 lg:leading-5 lg:overflow-visible lg:rounded-none lg:border-0 lg:pointer-coarse:gap-y-0">
-              <div className="relative max-lg:grid max-lg:py-2 max-lg:pr-2 max-lg:pl-4 lg:contents">
-                <dt className="text-white/60 lg:font-semibold lg:text-charcoal lg:pointer-coarse:py-3">
-                  <span>Help Desk</span>
-                  <span aria-hidden="true" className="mx-1.5 text-white/35 lg:hidden">
-                    ·
-                  </span>
-                  <span className="lg:hidden">University Centre</span>
-                </dt>
-                {/* The way to use the help point, at the row's end below lg (the number and the
-                    address are the links; the icons are decorative). */}
-                <dd className="m-0 min-w-0 max-lg:pr-[96px] lg:text-ink lg:pointer-coarse:py-3">
-                  <span className="hidden lg:inline">University Centre, </span>
-                  <a
-                    href={`tel:+91${HELP_DESK_PHONE.replace(/^0|\s/g, '')}`}
-                    className={helpValueClass}
-                  >
-                    {HELP_DESK_PHONE}
-                  </a>
-                  <span className="absolute top-1/2 right-[8px] flex -translate-y-1/2 items-center text-white/70 lg:hidden">
-                    <span className="grid size-11 place-items-center">
-                      <Phone aria-hidden="true" size={20} strokeWidth={1.75} />
-                    </span>
-                  </span>
-                </dd>
-              </div>
-              <div className="relative max-lg:grid max-lg:border-t max-lg:border-white/15 max-lg:py-2 max-lg:pr-2 max-lg:pl-4 lg:contents">
-                <dt className="text-white/60 lg:font-semibold lg:text-charcoal lg:pointer-coarse:py-3">
-                  <span>Sports Office</span>
-                </dt>
-                <dd className="m-0 min-w-0 max-lg:pr-[96px] lg:text-ink lg:pointer-coarse:py-3">
-                  <a href={`mailto:${SPORTS_OFFICE_EMAIL}`} className={helpValueClass}>
-                    {SPORTS_OFFICE_EMAIL}
-                  </a>
-                  <span className="absolute top-1/2 right-[8px] flex -translate-y-1/2 items-center text-white/70 lg:hidden">
-                    <span className="grid size-11 place-items-center">
-                      <Mail aria-hidden="true" size={20} strokeWidth={1.75} />
-                    </span>
+          <footer className="relative mx-5 mt-7 flex max-w-[400px] flex-col gap-2 border-t border-white/12 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[0.8125rem] text-white/55 min-[440px]:mx-auto min-[440px]:w-full max-lg:border-t-0 lg:mx-0 lg:mt-4 lg:gap-2.5 lg:border-line-strong lg:pt-5 lg:pb-[max(2rem,env(safe-area-inset-bottom))] lg:text-slate pointer-coarse:gap-0 pointer-coarse:pt-1 max-lg:pointer-coarse:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            {/* The two official help points. Below lg they are one bordered card on a single row
+                (30 Dec 2026, the condensed footer): the phone icon and Help Desk with its number
+                and place, the mail icon and Sports Office with its address, then the globe that
+                opens the University's sports page, divided by hairlines. A 320px phone is too
+                narrow for the icons, so they step aside there and the address keeps its room.
+                From lg it is the table-like list it has always been:
+                two columns, label then detail, no card. The globe stays outside the list: a dl
+                holds only terms and their definitions. */}
+            <div className="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:overflow-hidden max-lg:rounded-2xl max-lg:border max-lg:border-white/15 lg:contents">
+              <dl className="m-0 flex flex-col max-lg:grid max-lg:grid-cols-[auto_minmax(0,1fr)] lg:grid lg:grid-cols-[max-content_1fr] lg:gap-x-[18px] lg:gap-y-1 lg:leading-5 lg:pointer-coarse:gap-y-0">
+                <div className="max-lg:grid max-lg:grid-cols-[auto_minmax(0,1fr)] max-lg:content-center max-lg:items-center max-lg:gap-x-2 max-lg:py-2 max-lg:pr-2.5 max-lg:pl-3 lg:contents">
+                  <Phone
+                    aria-hidden="true"
+                    size={18}
+                    strokeWidth={1.75}
+                    className="shrink-0 text-white/65 max-lg:col-start-1 max-lg:row-span-2 max-[359px]:hidden lg:hidden"
+                  />
+                  <dt className="text-white/60 max-lg:col-start-2 max-lg:text-[0.6875rem] max-lg:leading-4 lg:font-semibold lg:text-charcoal lg:pointer-coarse:py-3">
+                    Help Desk
+                  </dt>
+                  <dd className="m-0 min-w-0 max-lg:col-start-2 lg:text-ink lg:pointer-coarse:py-3">
+                    <span className="hidden lg:inline">University Centre, </span>
                     <a
-                      href={SPORTS_PAGE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label="Sports at Ahmedabad University"
-                      className="-ml-2 grid size-11 place-items-center rounded-full hover:bg-white/10 hover:text-white focus-visible:outline-offset-2"
+                      href={`tel:+91${HELP_DESK_PHONE.replace(/^0|\s/g, '')}`}
+                      className={helpValueClass}
                     >
-                      <Globe aria-hidden="true" size={20} strokeWidth={1.75} />
+                      {HELP_DESK_PHONE}
                     </a>
-                  </span>
-                </dd>
+                    <span className="block text-white/45 max-lg:text-[0.6875rem] max-lg:leading-4 lg:hidden">
+                      University Centre
+                    </span>
+                  </dd>
+                </div>
+                <div className="max-lg:grid max-lg:grid-cols-[auto_minmax(0,1fr)] max-lg:content-center max-lg:items-center max-lg:gap-x-2 max-lg:border-l max-lg:border-white/15 max-lg:py-2 max-lg:pr-2.5 max-lg:pl-3 lg:contents">
+                  <Mail
+                    aria-hidden="true"
+                    size={18}
+                    strokeWidth={1.75}
+                    className="shrink-0 text-white/65 max-lg:col-start-1 max-lg:row-span-2 max-[359px]:hidden lg:hidden"
+                  />
+                  <dt className="text-white/60 max-lg:col-start-2 max-lg:text-[0.6875rem] max-lg:leading-4 lg:font-semibold lg:text-charcoal lg:pointer-coarse:py-3">
+                    Sports Office
+                  </dt>
+                  <dd className="m-0 min-w-0 max-lg:col-start-2 lg:text-ink lg:pointer-coarse:py-3">
+                    <a href={`mailto:${SPORTS_OFFICE_EMAIL}`} className={helpValueClass}>
+                      sports@
+                      <wbr />
+                      ahduni.edu.in
+                    </a>
+                  </dd>
+                </div>
+              </dl>
+              {/* The card's own cell below lg: the globe, with a 44px tap area. */}
+              <div className="max-lg:grid max-lg:place-items-center max-lg:border-l max-lg:border-white/15 max-lg:px-0.5 lg:hidden">
+                <a
+                  href={SPORTS_PAGE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Sports at Ahmedabad University"
+                  className="grid size-11 place-items-center rounded-full text-white/70 hover:bg-white/10 hover:text-white focus-visible:outline-offset-2"
+                >
+                  <Globe aria-hidden="true" size={20} strokeWidth={1.75} />
+                </a>
               </div>
-            </dl>
+            </div>
             <div className="mt-1.5 border-t border-white/12 pt-1.5 pointer-coarse:mt-0 pointer-coarse:pt-0 max-lg:mt-0 max-lg:border-t-0 max-lg:pt-0 lg:border-line-strong">
               {/* Both footer rows wrap (24 Dec 2026; left-aligned 25 Dec 2026): on one nowrap line, "Sports at Ahmedabad
                   University" + "Install the app" + "Privacy · Terms" is wider than a phone (and
@@ -501,11 +510,11 @@ export default function LoginPage() {
                     </span>
                   )
                 )}
-                {/* Below lg the pair takes a line of its own, centred: sharing a line with
-                    "Install the app" (or with its invisible placeholder while the browser's
-                    prompt has not fired) put it 54px right of the middle of the page, under a
-                    credit line that is centred (30 Dec 2026). */}
-                <div className="flex shrink-0 items-baseline gap-2.5 whitespace-nowrap max-lg:basis-full max-lg:justify-center max-lg:gap-7">
+                {/* Below lg the three links sit on one centred line, as the design has them
+                    (30 Dec 2026): "Install the app", then the pair, never pushed to the right
+                    edge. The pair keeps its two words on one line, so a narrow screen wraps it
+                    whole rather than splitting it. */}
+                <div className="flex shrink-0 items-baseline gap-2.5 whitespace-nowrap max-lg:gap-7">
                   <Link ref={privacyLink} to="/privacy" className={linkClass}>
                     Privacy
                   </Link>
@@ -520,20 +529,21 @@ export default function LoginPage() {
                   </Link>
                 </div>
               </div>
-              {/* One line, "Developed by the Centre for Learning Futures" (30 Dec 2026): the phrase
-                  is the link to the Centre's page, so a wrapped line can only break between its
-                  words and no separator is ever left at an edge. Centred below lg with the links
-                  above it, one paragraph of text so its own lines wrap by word. */}
+              {/* One line, "Developed by the Centre for Learning Futures" (30 Dec 2026): only the name
+                  is the link to the Centre's page ("the" stays outside the underline), so a wrapped
+                  line can only break between its words and no separator is ever left at an edge.
+                  Centred below lg with the links above it, one paragraph of text so its own lines
+                  wrap by word. */}
               <div className="mt-1.5 flex items-center justify-center border-t border-white/12 pt-1.5 leading-5 pointer-coarse:mt-0 pointer-coarse:min-h-11 pointer-coarse:border-t-0 pointer-coarse:pt-0 max-lg:border-t-0 lg:justify-start lg:border-line-strong">
                 <p className="text-center lg:text-left">
-                  <span className="text-white/60 lg:text-slate">Developed by </span>
+                  <span className="text-white/60 lg:text-slate">Developed by the </span>
                   <a
                     href={CLEF_PAGE_URL}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={linkClass}
                   >
-                    the Centre for Learning Futures
+                    Centre for Learning Futures
                   </a>
                 </p>
               </div>

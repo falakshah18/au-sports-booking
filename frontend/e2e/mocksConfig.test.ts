@@ -42,6 +42,7 @@ describe('playwright.mocks.config.ts', () => {
       'layout-text-zoom.spec.ts',
       'layout-toast-room.spec.ts',
       'super-admin-native-fields.spec.ts',
+      'credit-line.spec.ts',
     ]) {
       expect(forMocks).toContain(name);
     }
