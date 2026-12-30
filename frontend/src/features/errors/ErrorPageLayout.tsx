@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react';
+import { SiteCredit } from '@/components/brand/SiteCredit';
 
 /**
  * The public pages' look (as the privacy notice): the University line in red, a Playfair page
@@ -24,6 +25,7 @@ export function ErrorPageLayout({
         </h1>
         <p className="mt-3 max-w-[34rem] text-base leading-[1.5] text-charcoal">{text}</p>
         <div className="mt-6 flex flex-wrap gap-3">{actions}</div>
+        <SiteCredit className="mt-10 text-left" />
       </div>
     </main>
   );

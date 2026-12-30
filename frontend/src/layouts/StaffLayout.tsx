@@ -4,6 +4,7 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { can } from '@/auth/permissions';
 import { useSession } from '@/auth/useSession';
+import { SiteCredit } from '@/components/brand/SiteCredit';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { RoleTag } from '@/components/RoleTag';
 import { SurfaceContext } from '@/components/ui';
@@ -201,6 +202,7 @@ export function StaffLayout() {
         >
           <div className="mx-auto max-w-6xl">
             <Outlet />
+            <SiteCredit />
           </div>
         </main>
 
