@@ -242,6 +242,8 @@ describe('GoogleSignInButton layout', () => {
       await act(async () => {
         clip.querySelector('iframe')!.remove();
         clip.querySelector('[data-gis-container]')!.appendChild(document.createElement('iframe'));
+        // Lets the MutationObserver run, so the new height is measured inside this act().
+        await Promise.resolve();
       });
       await waitFor(() => expect(clip.style.height).toBe('54px'));
     } finally {
