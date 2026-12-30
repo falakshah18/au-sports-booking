@@ -43,6 +43,7 @@ interface PageWindow {
   document: {
     documentElement: { scrollHeight: number };
     querySelector: (selector: string) => PageElement | null;
+    querySelectorAll: (selector: string) => ArrayLike<PageElement>;
     elementFromPoint: (x: number, y: number) => PageElement | null;
   };
 }
@@ -75,6 +76,11 @@ function footerAtTheEnd(page: Page) {
   return page.evaluate(() => {
     const win = globalThis as unknown as PageWindow;
     const doc = win.document;
+    // The dev-only "Mock persona" pill (src/dev/PersonaSwitcher.tsx) floats above the install card
+    // and so sits on the footer's last line here; it is not part of the page nor of a real build,
+    // and it would be the element a tap lands on.
+    for (const dev of Array.from(doc.querySelectorAll('[data-mock-persona-switcher]')))
+      (dev as unknown as { style: { display: string } }).style.display = 'none';
     const footer = doc.querySelector('main footer')!;
     const card = doc.querySelector('[data-install-card]')!.getBoundingClientRect();
     let box = footer.parentElement;

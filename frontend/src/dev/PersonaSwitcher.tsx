@@ -69,6 +69,8 @@ export default function PersonaSwitcher() {
   return (
     <div
       ref={containerRef}
+      // Names the dev-only pill, so an e2e hit test can set it aside (it floats over the page).
+      data-mock-persona-switcher=""
       // Also above the install card while it shows (--install-card-space, features/install).
       className="fixed right-3 bottom-[max(calc(var(--spacing-tabbar)+4.75rem+env(safe-area-inset-bottom)),calc(var(--install-card-space,0px)+0.5rem))] z-[65] lg:right-4 lg:bottom-[max(1rem,calc(var(--install-card-space,0px)+0.5rem))]"
     >

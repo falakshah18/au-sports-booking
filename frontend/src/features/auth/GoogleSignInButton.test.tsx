@@ -229,6 +229,26 @@ describe('GoogleSignInButton layout', () => {
     }
   });
 
+  it('grows again when Google swaps in its taller personalized button', async () => {
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ height: 44 } as DOMRect);
+    try {
+      const { container } = setup();
+      const clip = container.querySelector<HTMLElement>('[data-gis-clip]')!;
+      await waitFor(() => expect(clip.style.height).toBe('48px'));
+      // Signed in to Google: a taller button replaces the first one after it has been drawn.
+      rect.mockReturnValue({ height: 50 } as DOMRect);
+      await act(async () => {
+        clip.querySelector('iframe')!.remove();
+        clip.querySelector('[data-gis-container]')!.appendChild(document.createElement('iframe'));
+      });
+      await waitFor(() => expect(clip.style.height).toBe('54px'));
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it("keeps Google's own 44px box until a height is known", () => {
     const { container } = setup();
     // jsdom reports 0 for every box: nothing to measure, so the class's 44px stands.
