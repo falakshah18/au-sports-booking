@@ -104,5 +104,8 @@ describe('OnboardingLayout: the credit line every page ends with', () => {
     expect(credit.textContent).toBe('Developed by the Centre for Learning Futures');
     expect(credit.closest('main')).toBe(main);
     expect(main.lastElementChild).toBe(credit);
+    // The step grows to fill the window, so a short page's credit sits at the bottom (30 Dec 2026).
+    expect(main.className).toContain('flex-col');
+    expect(credit.previousElementSibling!.className).toContain('flex-1');
   });
 });

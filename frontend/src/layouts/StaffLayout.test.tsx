@@ -500,6 +500,9 @@ describe('StaffLayout: the credit line every page ends with', () => {
     expect(credit.closest('main')).toBe(main);
     expect(credit.parentElement!.className).toContain('max-w-6xl');
     expect(credit.parentElement!.lastElementChild).toBe(credit);
+    // The page grows to fill the window, so a short page's credit sits at the bottom (30 Dec 2026).
+    expect(credit.parentElement!.className).toContain('flex-col');
+    expect(credit.previousElementSibling!.className).toContain('flex-1');
     expect(document.querySelectorAll('[data-site-credit]')).toHaveLength(1);
   });
 });

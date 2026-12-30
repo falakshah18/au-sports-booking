@@ -20,7 +20,7 @@ const BAR_LOGO = 'h-[40px]! min-w-0 shrink! object-contain object-left';
  * a word fits. Its end keeps room for a toast while one shows (F-10).
  */
 const MAIN =
-  'mx-auto w-full max-w-xl flex-1 px-4 pt-6 pb-[max(2.5rem,var(--toast-space,0px))] break-words';
+  'mx-auto flex w-full max-w-xl flex-1 flex-col px-4 pt-6 pb-[max(2.5rem,var(--toast-space,0px))] break-words';
 
 /**
  * Shell for sign-up steps and status pages (/onboarding/*, /pending, /rejected, /reverify,
@@ -54,7 +54,9 @@ export function OnboardingLayout() {
           </div>
         </header>
         <main id="main" className={MAIN}>
-          <Outlet />
+          <div className="w-full flex-1">
+            <Outlet />
+          </div>
           <SiteCredit />
         </main>
       </div>
@@ -108,7 +110,9 @@ export function OnboardingLayout() {
         )}
       </header>
       <main id="main" className={MAIN}>
-        <Outlet />
+        <div className="w-full flex-1">
+          <Outlet />
+        </div>
         <SiteCredit />
       </main>
     </div>

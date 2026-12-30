@@ -181,17 +181,17 @@ describe('LoginPage (S01)', () => {
 
   it('ends with the official help points: Help Desk phone and Sports Office email', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
-    // One row per help point: the label (with its place, below lg) and the detail under it.
-    const rows = [...document.querySelectorAll('footer dl > div')];
-    expect(
-      rows.map((row) => [
-        row.querySelector('dt')!.textContent,
-        row.querySelector('dd')!.textContent,
-      ]),
-    ).toEqual([
-      ['Help Desk·University Centre', 'University Centre, 079 6191 1001'],
-      ['Sports Office', 'sports@ahduni.edu.in'],
-    ]);
+    // One cell per help point (the card's third cell is the globe, which has no dt/dd): the label,
+    // the detail under it, and below lg the place under that.
+    const cells = [...document.querySelectorAll('footer dl > div')].filter((cell) =>
+      cell.querySelector('dt'),
+    );
+    expect(cells).toHaveLength(2);
+    expect(cells[0]).toHaveTextContent('Help Desk');
+    expect(cells[0]).toHaveTextContent('079 6191 1001');
+    expect(cells[0]).toHaveTextContent('University Centre');
+    expect(cells[1]).toHaveTextContent('Sports Office');
+    expect(cells[1]).toHaveTextContent('sports@ahduni.edu.in');
     // Tappable: the number dials from any phone (+91, no leading 0), the email opens mail.
     expect(screen.getByRole('link', { name: '079 6191 1001' })).toHaveAttribute(
       'href',
@@ -217,7 +217,7 @@ describe('LoginPage (S01)', () => {
     }
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
     expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
-    const clef = screen.getByRole('link', { name: 'the Centre for Learning Futures' });
+    const clef = screen.getByRole('link', { name: 'Centre for Learning Futures' });
     expect(clef).toHaveAttribute(
       'href',
       'https://ahduni.edu.in/academics/schools-centres/centre-for-learning-futures/',
@@ -245,12 +245,12 @@ describe('LoginPage (S01)', () => {
     const group = screen.getByRole('link', { name: 'Terms' }).parentElement!;
     expect(group).toHaveClass('shrink-0', 'whitespace-nowrap');
     expect(group).not.toHaveClass('ml-auto');
-    // On a phone the pair takes a line of its own and is centred in it: sharing a line with
-    // "Install the app" (or its invisible placeholder) put it 54px right of the middle, under a
-    // credit line that is centred (30 Dec 2026).
-    expect(group).toHaveClass('max-lg:basis-full', 'max-lg:justify-center');
+    // On a phone the three links share one centred line, as the design has them: the pair keeps
+    // its words together, so a line too narrow for all three wraps it whole.
+    expect(group).toHaveClass('max-lg:gap-7');
     expect(group).not.toHaveClass('max-lg:justify-start');
-    const credit = screen.getByRole('link', { name: 'the Centre for Learning Futures' });
+    expect(group).not.toHaveClass('ml-auto');
+    const credit = screen.getByRole('link', { name: 'Centre for Learning Futures' });
     const creditRow = credit.closest('div')!;
     // One paragraph of text (its own lines wrap by word), still a 44px row on touch screens.
     expect(creditRow).toHaveClass('pointer-coarse:min-h-11', 'justify-center', 'lg:justify-start');
@@ -262,10 +262,10 @@ describe('LoginPage (S01)', () => {
     expect(screen.getByRole('link', { name: 'Terms' })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Privacy' })).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Terms' })).toHaveLength(1);
-    // The card's Help Desk · University Centre dot and the Privacy · Terms dot (from lg) are
-    // decorative.
+    // The Privacy · Terms dot (from lg) is decorative; below lg the three links are separated by
+    // space alone.
     const separators = screen.getAllByText('·');
-    expect(separators).toHaveLength(2);
+    expect(separators).toHaveLength(1);
     for (const separator of separators) {
       expect(separator).toHaveAttribute('aria-hidden', 'true');
     }
@@ -274,7 +274,7 @@ describe('LoginPage (S01)', () => {
   it('keeps the credit to one line of words, so a wrapped line breaks only at a space', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     const credit = screen
-      .getByRole('link', { name: 'the Centre for Learning Futures' })
+      .getByRole('link', { name: 'Centre for Learning Futures' })
       .closest('p')!;
     expect(credit.textContent).toBe('Developed by the Centre for Learning Futures');
     // One paragraph of text in the row, so it wraps by words rather than as separate blocks, and
@@ -287,7 +287,7 @@ describe('LoginPage (S01)', () => {
   it('puts the credit on its own footer row, after the links', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     const credit = screen
-      .getByRole('link', { name: 'the Centre for Learning Futures' })
+      .getByRole('link', { name: 'Centre for Learning Futures' })
       .closest('p')!;
     expect(credit).toHaveTextContent('Developed by the Centre for Learning Futures');
     expect(

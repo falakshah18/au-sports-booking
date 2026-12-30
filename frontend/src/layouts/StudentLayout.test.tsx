@@ -150,6 +150,10 @@ describe('StudentLayout: the credit line every page ends with', () => {
     expect(credit.closest('main')).toBe(main);
     expect(main.lastElementChild).toBe(credit);
     expect(credit.textContent).toBe('Developed by the Centre for Learning Futures');
+    // The page grows to fill the window, so on a short page the credit sits at the bottom of the
+    // screen instead of floating halfway down (30 Dec 2026).
+    expect(main.className).toContain('flex-col');
+    expect(credit.previousElementSibling!.className).toContain('flex-1');
     // The room under the page (the tabs, the home indicator, a toast) is still main's own padding.
     expect(main.className).toContain('pb-[max(calc(var(--spacing-tabbar)');
   });

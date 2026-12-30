@@ -10,6 +10,8 @@ import { defineConfig, devices } from '@playwright/test';
  * - layout-*: 200% text on 393 and 320 px phones, the staff phone bar and History's column names
  *   (also 900 and 1280 px), the room pages keep under toasts (the desktop sign-in page from 1024
  *   to 1600 px, with classic scrollbars in a desktop Chrome the spec launches itself).
+ * - credit-*: the credit line at the end of every page — only the name is the link, and the line
+ *   keeps the bottom of a window taller than the page (a phone in Chromium and WebKit, a desktop).
  * - super-admin-native-fields: the browser's own date and time fields; 200% text in WebKit (iPhone
  *   Safari draws them widest), the focus ring on every part in desktop Chromium (a keyboard check:
  *   it skips phone projects).
@@ -28,6 +30,8 @@ const webkitPath = process.env.E2E_WEBKIT_PATH;
 export const PHONE_SPECS = /(install|history|layout)-.*\.spec\.ts/;
 /** The native-fields spec: WebKit for its 200% text check, desktop Chromium for its focus ring. */
 export const NATIVE_FIELDS_SPEC = /super-admin-native-fields\.spec\.ts/;
+/** The credit line: a phone (Chromium and WebKit) and a desktop, since each shell has a footer. */
+export const CREDIT_SPEC = /credit-.*\.spec\.ts/;
 
 const chromium = chromiumChannel ? { channel: chromiumChannel } : {};
 
@@ -56,7 +60,7 @@ export default defineConfig({
   projects: [
     {
       name: 'android-chromium',
-      testMatch: PHONE_SPECS,
+      testMatch: [PHONE_SPECS, CREDIT_SPEC],
       use: {
         ...devices['Pixel 7'],
         viewport: { width: 390, height: 844 },
@@ -65,7 +69,7 @@ export default defineConfig({
     },
     {
       name: 'iphone-webkit',
-      testMatch: [PHONE_SPECS, NATIVE_FIELDS_SPEC],
+      testMatch: [PHONE_SPECS, NATIVE_FIELDS_SPEC, CREDIT_SPEC],
       use: {
         ...devices['iPhone 16'],
         ...(webkitPath ? { launchOptions: { executablePath: webkitPath } } : {}),
@@ -73,7 +77,7 @@ export default defineConfig({
     },
     {
       name: 'desktop-chromium',
-      testMatch: NATIVE_FIELDS_SPEC,
+      testMatch: [NATIVE_FIELDS_SPEC, CREDIT_SPEC],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 }, ...chromium },
     },
   ],
