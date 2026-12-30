@@ -147,6 +147,8 @@ describe('NotFoundPage', () => {
     expect(credit.textContent).toBe('Developed by the Centre for Learning Futures');
     expect(credit).toHaveClass('text-left');
     expect(credit.closest('main')).toBe(screen.getByRole('main'));
+    // It keeps the bottom of the window on a short page (30 Dec 2026).
+    expect(credit.previousElementSibling!.className).toContain('flex-1');
   });
 
   it("clears the status bar on an iPhone's installed app (safe area at the top)", () => {

@@ -21,9 +21,12 @@ describe('SiteCredit: the line every page ends with', () => {
     expect(credit().tagName).toBe('FOOTER');
   });
 
-  it('the phrase opens the Centre for Learning Futures page in a new tab', () => {
+  it('only the name is the link: "Developed by the" stays outside the underline', () => {
     render(<SiteCredit />);
-    const link = screen.getByRole('link', { name: 'the Centre for Learning Futures' });
+    const link = screen.getByRole('link', { name: 'Centre for Learning Futures' });
+    expect(link.textContent).toBe('Centre for Learning Futures');
+    // The words before it are plain text, so a screen reader reads one sentence.
+    expect(credit().querySelector('p')!.firstElementChild!.textContent).toBe('Developed by the ');
     expect(link).toHaveAttribute('href', CLEF_PAGE_URL);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');

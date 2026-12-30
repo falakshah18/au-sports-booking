@@ -70,7 +70,7 @@ export function StaffLayout() {
     <SurfaceContext.Provider value="native">
       {/* data-staff-shell: on a short screen this shell's tabs and decision bars join the page,
           so index.css drops the toasts' lift (student tabs stay fixed and keep it). */}
-      <div data-staff-shell="" className="staff-shell min-h-dvh">
+      <div data-staff-shell="" className="staff-shell flex min-h-dvh flex-col">
         {/* Desktop top bar: AU Red, as the staff panel has always had it. */}
         <header className="on-dark fixed inset-x-0 top-0 z-30 hidden h-16 bg-au-red text-white lg:block">
           <div className="flex h-full min-w-0 items-center gap-4 px-6">
@@ -197,11 +197,15 @@ export function StaffLayout() {
             // (features/install, useToastSpace), whichever is more. On a short phone screen the
             // tabs scroll with the page, so only 2rem; a short desktop window keeps the desktop's
             // padding (max-lg).
-            'pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px),var(--toast-space,0px))] pl-[max(1.25rem,env(safe-area-inset-left))] max-lg:[@media(max-height:500px)]:pb-[max(2rem,var(--install-card-space,0px),var(--toast-space,0px))] lg:pt-[calc(4rem+2.5rem)] lg:pr-10 lg:pb-[max(4rem,var(--toast-space,0px))] lg:pl-[calc(var(--spacing-sidebar)+2.5rem)]',
+            'flex flex-1 flex-col pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px),var(--toast-space,0px))] pl-[max(1.25rem,env(safe-area-inset-left))] max-lg:[@media(max-height:500px)]:pb-[max(2rem,var(--install-card-space,0px),var(--toast-space,0px))] lg:pt-[calc(4rem+2.5rem)] lg:pr-10 lg:pb-[max(4rem,var(--toast-space,0px))] lg:pl-[calc(var(--spacing-sidebar)+2.5rem)]',
           )}
         >
-          <div className="mx-auto max-w-6xl">
-            <Outlet />
+          <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col">
+            {/* The page grows to fill the window, so a short page's credit sits at the bottom of
+                the screen (30 Dec 2026). */}
+            <div className="w-full flex-1">
+              <Outlet />
+            </div>
             <SiteCredit />
           </div>
         </main>

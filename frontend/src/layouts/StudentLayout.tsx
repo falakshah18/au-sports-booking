@@ -103,13 +103,17 @@ export function StudentLayout() {
             // the install card's or a toast's space while one shows (features/install,
             // useToastSpace), whichever is more. Wider on big screens so the board shows more
             // hours (desktop D01).
-            'mx-auto w-full max-w-6xl flex-1 px-5 pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px),var(--toast-space,0px))] lg:px-6 lg:pt-10 lg:pb-[max(4rem,var(--toast-space,0px))] xl:max-w-7xl',
+            'mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px),var(--toast-space,0px))] lg:px-6 lg:pt-10 lg:pb-[max(4rem,var(--toast-space,0px))] xl:max-w-7xl',
             // Phones: the same space above every page's first line (Book's eyebrow, the titles of
             // My bookings and Profile), and clear of the status bar in the installed app.
             staff ? 'pt-5' : 'pt-[max(1.75rem,calc(env(safe-area-inset-top)+0.75rem))]',
           )}
         >
-          <Outlet />
+          {/* The page grows to fill the window, so on a short page the credit sits at the bottom of
+              the screen instead of under the content halfway down (30 Dec 2026). */}
+          <div className="w-full flex-1">
+            <Outlet />
+          </div>
           <SiteCredit />
         </main>
 
